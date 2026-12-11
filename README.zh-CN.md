@@ -115,6 +115,16 @@ cd desktop && npm ci && npx electron-builder --publish never
 
 桌面版的选项见 [desktop/README.md](desktop/README.md)。
 
+## 试用示例项目
+
+[examples/demo-project](examples/demo-project) 是一个虚构的小项目（海岸调查团队的图资应用，含图片、3D 模型、音频、视频、文档与工作单元），让你不必打开自己的文件就能试用 Repograph。在本仓库的克隆中构建完成后：
+
+```sh
+./target/release/repograph serve examples/demo-project --read-only
+```
+
+桌面版则直接打开 `examples/demo-project` 文件夹。去掉 `--read-only` 即可一并试用整理与清理；之后运行 `git restore examples/demo-project && git clean -fdx examples/demo-project` 即可还原文件夹。
+
 ## 命令行
 
 同一份索引也开放给脚本和编程代理使用，多数命令支持 `--json`。

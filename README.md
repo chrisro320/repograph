@@ -115,6 +115,16 @@ cd desktop && npm ci && npx electron-builder --publish never
 
 See [desktop/README.md](desktop/README.md) for desktop options.
 
+## Try the demo project
+
+[examples/demo-project](examples/demo-project) is a small fictional project — a coastal survey team's atlas with images, a 3D model, audio, video, documents and work items — for trying Repograph without opening your own files. From a clone of this repository, after building:
+
+```sh
+./target/release/repograph serve examples/demo-project --read-only
+```
+
+In the desktop app, open the `examples/demo-project` folder instead. Drop `--read-only` to try organizing and cleanup as well; `git restore examples/demo-project && git clean -fdx examples/demo-project` puts the folder back.
+
 ## Command line
 
 The same index is available to scripts and coding agents. Most commands accept `--json`.
