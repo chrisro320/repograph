@@ -102,7 +102,7 @@ impl Config {
             ensure!(slug(id), "structure.paths.id「{id}」只能使用小寫英文、數字、底線與連字號。");
             ensure!(structure_ids.insert(id), "structure.paths.id「{id}」重複。");
             let glob = &rule.glob.pattern;
-            ensure!(!glob.trim().is_empty() && normalize(glob).is_ok_and(|p| p == glob.as_str()),
+            ensure!(!glob.trim().is_empty() && crate::paths::normalize_pattern(glob).is_ok_and(|p| p == glob.as_str()),
                 "結構路徑規則「{id}」的 glob 必須是正規化的專案相對檔案樣式。");
             ensure!(rule.key.len() <= 4096 && rule.key.split('.').all(|part| !part.trim().is_empty()
                 && part.trim() == part && (part == "*" || !part.contains(['*', '\0', '\r', '\n']))),
@@ -117,7 +117,7 @@ impl Config {
         )?;
         for g in &self.scan.include {
             let p = &g.pattern;
-            ensure!(!p.is_empty() && normalize(p).context("scan.include")?.as_ref() == p,
+            ensure!(!p.is_empty() && crate::paths::normalize_pattern(p).context("scan.include")?.as_ref() == p,
                 "scan.include: expected a normalized repo-relative path or glob: {p:?}");
         }
         for p in &self.scan.noise_files {

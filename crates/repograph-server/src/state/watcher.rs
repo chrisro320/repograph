@@ -104,12 +104,16 @@ impl Events {
             let rel = rel.as_str();
             if same_path(std::path::Path::new(rel), std::path::Path::new(".git/info/exclude")) { return rules.gitignore; }
             if below(rel, ".repograph") || rules.excluded(rel) || (cfg!(windows) && repograph_core::paths::name(rel).eq_ignore_ascii_case(".catalog.lock")) { return false; }
+            let watches = |ignores: &IgnoreRules, root: &std::path::Path| {
+                if cfg!(target_os = "linux") { ignores.watches(path) }
+                else { ignores.watches(&root.join(rel)) }
+            };
             if let Some(index) = &phase.index {
                 let repo = &index.repo;
                 !repo.settings.is_metadata(rel) && (!rules.gitignore
-                    || repo.file(rel).is_some() || repo.dirs.contains_key(rel) || repo.ignores.watches(path))
+                    || repo.file(rel).is_some() || repo.dirs.contains_key(rel) || watches(&repo.ignores, &repo.root))
             } else {
-                !rules.gitignore || self.initial_ignores.watches(path)
+                !rules.gitignore || watches(&self.initial_ignores, &self.root)
             }
         });
         drop(phase);

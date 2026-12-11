@@ -33,8 +33,10 @@ pub fn repo_key(path: &Path) -> Option<String> {
 }
 
 pub fn relative_path<'a>(path: &'a Path, base: &Path) -> Option<&'a Path> {
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     { path.strip_prefix(base).ok() }
+    #[cfg(target_os = "macos")]
+    { path.strip_prefix(base).ok().or_else(|| apple_relative_path(path, base)) }
     #[cfg(windows)]
     {
         use std::path::Prefix;
@@ -59,6 +61,16 @@ pub fn relative_path<'a>(path: &'a Path, base: &Path) -> Option<&'a Path> {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn apple_relative_path<'a>(path: &'a Path, base: &Path) -> Option<&'a Path> {
+    fn system_path(path: &Path) -> Option<&Path> {
+        let relative = path.strip_prefix("/").ok()?;
+        let private = relative.strip_prefix("private").ok();
+        Some(private.filter(|p| p.starts_with("var") || p.starts_with("tmp")).unwrap_or(relative))
+    }
+    system_path(path)?.strip_prefix(system_path(base)?).ok()
+}
+
 pub fn same_path(a: &Path, b: &Path) -> bool {
     relative_path(a, b).is_some_and(|tail| tail.as_os_str().is_empty())
 }
@@ -76,14 +88,19 @@ pub(crate) fn windows_component_valid(name: &str) -> bool {
 }
 
 pub fn normalize(path: &str) -> Result<Cow<'_, str>, DomainError> {
+    if cfg!(windows) && path.split('/').filter(|s| !matches!(*s, "" | "." | "..")).any(|name| !windows_component_valid(name)) {
+        return Err(DomainError::BadPath(path.into()));
+    }
+    normalize_pattern(path)
+}
+
+pub(crate) fn normalize_pattern(path: &str) -> Result<Cow<'_, str>, DomainError> {
     let bytes = path.as_bytes();
     if path.starts_with('/')
         || path.contains(['\\', '\0'])
-        || (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && &bytes[1..3] == b":/")
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+            && (cfg!(windows) || bytes.get(2) == Some(&b'/')))
     {
-        return Err(DomainError::BadPath(path.into()));
-    }
-    if cfg!(windows) && path.split('/').filter(|s| !matches!(*s, "" | "." | "..")).any(|name| !windows_component_valid(name)) {
         return Err(DomainError::BadPath(path.into()));
     }
     if path.is_empty() || !path.split('/').any(|p| matches!(p, "" | "." | "..")) {
@@ -104,6 +121,28 @@ pub fn normalize(path: &str) -> Result<Cow<'_, str>, DomainError> {
         }
     }
     Ok(Cow::Owned(out))
+}
+
+#[cfg(test)]
+#[test]
+fn normalizes_globs_without_treating_them_as_disk_paths() {
+    assert_eq!(normalize_pattern("./**/Cargo.toml").unwrap(), "**/Cargo.toml");
+    assert_eq!(normalize_pattern("src/?[ab].rs").unwrap(), "src/?[ab].rs");
+    assert!(normalize_pattern("../*.md").is_err());
+    assert!(normalize_pattern("C:/*.md").is_err());
+    #[cfg(windows)]
+    assert!(normalize("**/Cargo.toml").is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn matches_macos_system_directory_aliases_without_disk_access() {
+    let path = Path::new("/var/folders/repo/nested/removed.log");
+    let base = Path::new("/private/var/folders/repo");
+    assert_eq!(apple_relative_path(path, base), Some(Path::new("nested/removed.log")));
+    assert_eq!(apple_relative_path(Path::new("/private/tmp/repo"), Path::new("/tmp/repo")), Some(Path::new("")));
+    assert!(apple_relative_path(Path::new("/private/elsewhere"), Path::new("/elsewhere")).is_none());
+    assert!(apple_relative_path(path, Path::new("var/folders/repo")).is_none());
 }
 
 #[cfg(test)]
