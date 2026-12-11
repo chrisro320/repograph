@@ -11,7 +11,7 @@ import { indexRoles, initialFolderSetSelection, memberCaptions, membersByRole } 
 
 const labels = indexRoles([{ id: 'concept', label: '概念圖' }, { id: 'render', label: '渲染' }, { id: 'model', label: '模型' }, { id: 'image', label: '圖片' }]);
 
-const [barracks, keyArt, beacon] = setSamples;
+const [receiver, keyArt, beacon] = setSamples;
 
 test('role groups use display order and keep file order within one role', () => {
   const rows: { path: string; role: SetRole }[] = [
@@ -58,26 +58,26 @@ test('group endpoints send revisioned writes and preserve the embedded read filt
     return Response.json({ revision: 'r2', item: null });
   });
   await http.assets({ sets: 'collapse', status: ['draft', 'unreviewed'] });
-  await http.sets({ state: 'proposed', q: '渡口' });
-  await http.set(barracks.id);
+  await http.sets({ state: 'proposed', q: 'Estuary' });
+  await http.set(receiver.id);
   await http.setSimilar(keyArt.id, 24);
   await http.setFolder('UserSpace/pic/char/White_OWL/Pasted Image.png');
-  await http.createSet({ title: '兵營外觀', paths: barracks.members }, 'r0');
-  await http.stackSet({ source: { path: 'front.png' }, target: { set: barracks.id } }, 'r1');
-  assert.deepEqual(await http.patchSet(barracks.id, { remove: [barracks.members[0]] }, 'r1'), { revision: 'r2', item: null });
-  await http.confirmSet(barracks.id, { category: null }, 'r2');
-  await http.deleteSet(barracks.id, 'r3');
+  await http.createSet({ title: 'Survey receiver', paths: receiver.members }, 'r0');
+  await http.stackSet({ source: { path: 'front.png' }, target: { set: receiver.id } }, 'r1');
+  assert.deepEqual(await http.patchSet(receiver.id, { remove: [receiver.members[0]] }, 'r1'), { revision: 'r2', item: null });
+  await http.confirmSet(receiver.id, { category: null }, 'r2');
+  await http.deleteSet(receiver.id, 'r3');
   assert.deepEqual(requests, [
     ['/api/assets', { sets: 'collapse', status: 'draft,unreviewed' }, 'GET', null, null],
-    ['/api/sets', { state: 'proposed', q: '渡口' }, 'GET', null, null],
-    ['/api/set', { id: barracks.id }, 'GET', null, null],
+    ['/api/sets', { state: 'proposed', q: 'Estuary' }, 'GET', null, null],
+    ['/api/set', { id: receiver.id }, 'GET', null, null],
     ['/api/set/similar', { id: keyArt.id, limit: '24' }, 'GET', null, null],
     ['/api/sets/folder', { path: 'UserSpace/pic/char/White_OWL/Pasted Image.png' }, 'GET', null, null],
-    ['/api/sets', {}, 'POST', 'r0', { title: '兵營外觀', paths: barracks.members }],
-    ['/api/sets/stack', {}, 'POST', 'r1', { source: { path: 'front.png' }, target: { set: barracks.id } }],
-    ['/api/set', { id: barracks.id }, 'PATCH', 'r1', { remove: [barracks.members[0]] }],
-    ['/api/set/confirm', { id: barracks.id }, 'POST', 'r2', { category: null }],
-    ['/api/set', { id: barracks.id }, 'DELETE', 'r3', null],
+    ['/api/sets', {}, 'POST', 'r0', { title: 'Survey receiver', paths: receiver.members }],
+    ['/api/sets/stack', {}, 'POST', 'r1', { source: { path: 'front.png' }, target: { set: receiver.id } }],
+    ['/api/set', { id: receiver.id }, 'PATCH', 'r1', { remove: [receiver.members[0]] }],
+    ['/api/set/confirm', { id: receiver.id }, 'POST', 'r2', { category: null }],
+    ['/api/set', { id: receiver.id }, 'DELETE', 'r3', null],
   ]);
 });
 
@@ -92,12 +92,12 @@ test('the sets scenario returns matching representatives and dispatches batch wr
   assert.equal((await mock.assets(galleryRequest(archiveQuery, true))).total, 1);
   assert.equal((await mock.assets(galleryRequest({ ...archiveQuery, status: ['archived'] }, false))).total, 1);
 
-  const page = await mock.assets({ sets: 'collapse', q: 'building-barracks.png' });
+  const page = await mock.assets({ sets: 'collapse', q: 'widget-receiver.png' });
   assert.equal(page.total, 1);
-  assert.equal(page.items[0].path, barracks.members[2]);
+  assert.equal(page.items[0].path, receiver.members[2]);
   assert.equal(page.items[0].set?.size, 3);
   assert.equal(page.items[0].set?.matching_size, 1);
-  assert.deepEqual(page.items[0].set?.matching_members, [barracks.members[2]]);
+  assert.deepEqual(page.items[0].set?.matching_members, [receiver.members[2]]);
   assert.deepEqual(page.items[0].set?.previews, []);
   const wallQuery = { sets: 'collapse' as const };
   const wall = await mock.assets({ ...wallQuery, limit: 500 });
@@ -109,7 +109,7 @@ test('the sets scenario returns matching representatives and dispatches batch wr
     assert.equal(cursor.next_set, setPositions[i + 1]);
     assert.deepEqual(cursor.items, []);
   }
-  const model = 'art-lab/windmill-nrftw/experiments/windmill-lod-test.glb';
+  const model = 'design/models/survey-buoy.glb';
   const image = similarSetSamples[0].path;
   const mixed = await mock.createSet({ title: '混合素材', paths: [image, model] });
   await mock.patchSet(mixed.item.id, { cover: image }, mixed.revision);
@@ -135,19 +135,19 @@ test('the sets scenario returns matching representatives and dispatches batch wr
   await t.test('stacking in the gallery fixture always has one undo and retains the surviving state', async () => {
     const baseline = (await mock.sets()).revision;
     const files = similarSetSamples.slice(0, 2).map(item => ({ path: item.path }));
-    const a = { set: barracks.id }, b = { set: keyArt.id };
-    const receiver = barracks.members.length > keyArt.members.length ? barracks : keyArt;
+    const a = { set: receiver.id }, b = { set: keyArt.id };
+    const survivingSet = receiver.members.length > keyArt.members.length ? receiver : keyArt;
     for (const [source, target, size, id] of [
-      [files[0], files[1], 2, null], [files[0], a, barracks.members.length + 1, a.set],
-      [a, files[1], barracks.members.length + 1, a.set], [a, b, barracks.members.length + keyArt.members.length, receiver.id],
+      [files[0], files[1], 2, null], [files[0], a, receiver.members.length + 1, a.set],
+      [a, files[1], receiver.members.length + 1, a.set], [a, b, receiver.members.length + keyArt.members.length, survivingSet.id],
     ] as const) {
       const result = await mock.stackSet({ source, target }, baseline);
       assert.equal(result.item.size, size);
       if (id) assert.equal(result.item.id, id);
       else assert.ok(!result.item.title.endsWith('.png'), 'the target stem has no final extension');
-      assert.equal((await mock.set(result.item.id)).state, id === barracks.id ? barracks.state : id === keyArt.id ? keyArt.state : 'confirmed');
+      assert.equal((await mock.set(result.item.id)).state, id === receiver.id ? receiver.state : id === keyArt.id ? keyArt.state : 'confirmed');
       assert.equal((await mock.undo()).revision, baseline);
-      assert.deepEqual((await mock.set(barracks.id)).members, barracks.members);
+      assert.deepEqual((await mock.set(receiver.id)).members, receiver.members);
       assert.deepEqual((await mock.set(keyArt.id)).members, keyArt.members);
     }
   });
@@ -179,12 +179,12 @@ test('the sets scenario returns matching representatives and dispatches batch wr
   assert.equal(taxonomy.counts.assets.suggested_sets, (await mock.assets({ sets: 'collapse', suggested: true, include_noise: false })).total);
   assert.equal(taxonomy.counts.assets.suggested, (await mock.assets({ suggested: true, include_noise: false })).total);
   assert.equal(taxonomy.counts.docs.suggested_sets, taxonomy.counts.docs.suggested);
-  const filtered = await mock.assets({ sets: 'collapse', suggestion: 'building/functional/command' });
-  assert.deepEqual(new Set(filtered.items.flatMap(item => item.set ? [item.set.id] : [])), new Set([barracks.id, beacon.id]));
-  const byMemberCategory = { q: barracks.title, suggested: true, suggestion: 'reference' } as const;
+  const filtered = await mock.assets({ sets: 'collapse', suggestion: 'instrument/station/survey' });
+  assert.deepEqual(new Set(filtered.items.flatMap(item => item.set ? [item.set.id] : [])), new Set([receiver.id, beacon.id]));
+  const byMemberCategory = { q: receiver.title, suggested: true, suggestion: 'reference' } as const;
   assert.equal((await mock.assets({ ...byMemberCategory, sets: 'collapse' })).total, 0);
-  const draft = await mock.set(barracks.id);
-  assert.equal(draft.items.find(item => item.path === barracks.members[1])?.suggestion?.category, 'reference');
+  const draft = await mock.set(receiver.id);
+  assert.equal(draft.items.find(item => item.path === receiver.members[1])?.suggestion?.category, 'reference');
 
   const calls: unknown[][] = [];
   const state = createApiState({ ...mock,
@@ -202,11 +202,11 @@ test('the sets scenario returns matching representatives and dispatches batch wr
   const expanded = await state.api.collectAssetSuggestions({ include_noise: false }, signal);
   assert.equal(collapsed.revision, expanded.revision);
   const targets = splitSuggestionBatch(collapsed.items, true);
-  assert.deepEqual(new Set(targets.proposals.map(set => set.id)), new Set([barracks.id, beacon.id]));
+  assert.deepEqual(new Set(targets.proposals.map(set => set.id)), new Set([receiver.id, beacon.id]));
   assert.ok(!collapsed.items.some(item => item.set?.state === 'confirmed'));
-  assert.ok(!targets.files.has(barracks.members[0]));
+  assert.ok(!targets.files.has(receiver.members[0]));
   const individual = splitSuggestionBatch(expanded.items, false);
-  assert.ok(barracks.members.slice(0, 2).every(path => individual.files.has(path)));
+  assert.ok(receiver.members.slice(0, 2).every(path => individual.files.has(path)));
 
   const accepted = await applySuggestionBatch(state.api, targets, 'accept', collapsed.revision);
   assert.equal(accepted.error, undefined);
@@ -215,12 +215,12 @@ test('the sets scenario returns matching representatives and dispatches batch wr
   assert.notEqual(calls[1][2], calls[0][2]);
   assert.notEqual(calls[2][2], calls[1][2]);
   assert.deepEqual(calls.at(-1)?.slice(0, 2), ['accept', [...targets.files.keys()]]);
-  const approved = await mock.set(barracks.id);
+  const approved = await mock.set(receiver.id);
   assert.equal(approved.state, 'confirmed');
   assert.ok(approved.items.every(item => item.suggestion === null));
   assert.ok(!(await mock.assets({ sets: 'collapse', suggested: true, include_noise: false })).items.some(item => item.set?.state === 'confirmed'));
 
-  const selected = [barracks.members[0], beacon.members[0]];
+  const selected = [receiver.members[0], beacon.members[0]];
   const selection = new GallerySelection(state.api, () => '#/assets');
   const revision = (await mock.planned()).revision;
   const ordered = await Promise.all(selected.map(path => mock.asset(path)));
@@ -228,13 +228,13 @@ test('the sets scenario returns matching representatives and dispatches batch wr
   selection.toggle(ordered, 0, false);
   selection.toggle(ordered, 1, false);
   const selectionDraft = selection.snapshot().draft!;
-  const created = (await selection.perform(revision, selectionDraft, () => state.api.createSet({ title: '重新分組', category: 'building', paths: [...selectionDraft.paths] }, revision)))?.item;
+  const created = (await selection.perform(revision, selectionDraft, () => state.api.createSet({ title: '重新分組', category: 'instrument', paths: [...selectionDraft.paths] }, revision)))?.item;
   assert.ok(created);
   assert.equal(created.title, '重新分組');
   assert.equal(created.state, 'confirmed');
   assert.deepEqual(created.members, selected);
   assert.equal(selection.snapshot().draft, null);
-  assert.equal((await mock.set(barracks.id)).members.length, 2);
+  assert.equal((await mock.set(receiver.id)).members.length, 2);
   assert.equal((await mock.asset(selected[0])).category_source, 'set');
   await assert.rejects(mock.patchSet(created.id, { title: '舊版本' }, 'stale'), { status: 409 });
   const noOp = await mock.patchSet(created.id, { title: created.title }, created.revision);
@@ -248,7 +248,7 @@ test('the sets scenario returns matching representatives and dispatches batch wr
 
   const matches = await mock.sets({ q: beacon.title });
   assert.deepEqual(matches.items.map(item => item.id), [beacon.id]);
-  const path = barracks.members[1];
+  const path = receiver.members[1];
   selection.enter(matches.revision);
   assert.equal(await selection.perform(matches.revision, selection.snapshot().draft!, assert.fail), null);
   selection.toggle([await mock.asset(path)], 0, false);
@@ -258,7 +258,7 @@ test('the sets scenario returns matching representatives and dispatches batch wr
   assert.ok(joined.members.includes(path));
   assert.equal(selection.snapshot().draft, null);
   assert.equal((await mock.asset(path)).set?.id, beacon.id);
-  await assert.rejects(mock.set(barracks.id), { status: 404 });
+  await assert.rejects(mock.set(receiver.id), { status: 404 });
   const candidate = similarSetSamples[0].path;
   const added = await mock.patchSet(keyArt.id, { add: [candidate] }, joined.revision);
   assert.ok(added.item?.members.includes(candidate));
@@ -287,9 +287,9 @@ test('bulk ignore dissolves proposed groups and only dismisses matching file sug
     acceptSuggestions: async () => assert.fail('ignore must not accept files'),
     confirmSet: async () => assert.fail('ignore must not confirm sets'),
   }, {
-    proposals: [{ id: barracks.id, title: barracks.title, kinds: ['image'], previews: [], role: 'render', state: 'proposed', size: 3 }], files,
+    proposals: [{ id: receiver.id, title: receiver.title, kinds: ['image'], previews: [], role: 'render', state: 'proposed', size: 3 }], files,
   }, 'dismiss', 'r0');
-  assert.deepEqual(writes, [['delete', barracks.id, 'r0'], ['dismiss', ['loose.png'], 'r1']]);
+  assert.deepEqual(writes, [['delete', receiver.id, 'r0'], ['dismiss', ['loose.png'], 'r1']]);
   assert.deepEqual(result.receipt, { groups: 1, files: 1, skipped: [] });
 });
 
@@ -304,9 +304,9 @@ test('folder set dialog preselects all members for subject folders and keeps col
     owlItems.map(item => item.path),
   );
   const portraitItems = [
-    { path: 'docs/art/portraits/portrait-architect.png' },
-    { path: 'docs/art/portraits/portrait-blacksmith.png' },
-    { path: 'docs/art/portraits/portrait-marcus.png' },
+    { path: 'design/portraits/portrait-hydrographer.png' },
+    { path: 'design/portraits/portrait-technician.png' },
+    { path: 'design/portraits/portrait-inspector.png' },
   ];
   assert.deepEqual(
     [...initialFolderSetSelection({ subject_folder: false, items: portraitItems }, [portraitItems[0].path])],

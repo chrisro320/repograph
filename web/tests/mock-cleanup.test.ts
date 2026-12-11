@@ -1,20 +1,21 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import { demoSource } from './demoFixture';
 import { map, mapHash, openCleanup, previousBatch, study } from './mockCleanupFixture';
 
-const approved = 'docs/art/style-reference/07-night-ford-golden-frame.jpg';
-const disclosed = 'docs/art/review-batch/key-art/candidate-A-last-stand.jpg';
-const used = 'art-lab/buildings-v1/overview.jpg';
-const a = 'art-lab/buildings-v1/previews/beacon-d1.jpg';
-const b = 'art-lab/buildings-v1/previews/barricade-d1.jpg';
-const fog = '.oil-diff/assets/shots/ch1-r2/fog-village-night.png';
-const dist = 'prototype/dist/ui/base/build-barricade.png';
-const original = 'prototype/public/ui/base/build-barricade.png';
-const mapDir = 'ref/wc3-zombie-island';
+const approved = 'design/palette/estuary-dusk.jpg';
+const disclosed = 'design/covers/cover-a-dusk.jpg';
+const used = 'design/studies/overview.jpg';
+const a = 'design/studies/previews/beacon-front.jpg';
+const b = 'design/studies/previews/tripod-study.jpg';
+const fog = 'scratch/shots/rain-overlay.png';
+const dist = 'viewer/dist/controls/scale-toggle.png';
+const original = 'viewer/public/controls/scale-toggle.png';
+const mapDir = 'reference';
 const notFound = { status: 404, code: 'not_found' };
 
-test('two-stage cleanup on the captured project', async t => {
+test('two-stage cleanup in the field atlas', async t => {
   const { api, mockControls } = await openCleanup(t, 'mockReadOnly=1');
   const initial = await api.cleanupPlan();
   const plan = await api.planned();
@@ -22,14 +23,14 @@ test('two-stage cleanup on the captured project', async t => {
 
   await t.test('a read-only room shows real protection, references, duplicates, fingerprints, sidecars and risks', async () => {
     const safe = initial.items.find(i => i.path === map)!;
-    assert.deepEqual([safe.risk, safe.sha256, safe.size, safe.git], ['safe', mapHash, 2_081_361 + 951, 'tracked']);
+    assert.deepEqual([safe.risk, safe.sha256, safe.size, safe.git], ['safe', mapHash, demoSource(map).length + demoSource(`${map}.import`).length, 'tracked']);
     assert.deepEqual(safe.sidecars, [`${map}.import`]);
     assert.match(safe.notes.join(' '), /Git/);
     const weak = initial.items.find(i => i.path === fog)!;
     assert.deepEqual([weak.risk, weak.reasons, weak.git], ['review', [], 'ignored']);
     assert.match(weak.notes.join(' '), /過程檔/);
     const shot = await api.asset(fog);
-    assert.ok(shot.refs.some(ref => ref.match === 'exact' && ref.from.startsWith('.oil-diff/')));
+    assert.ok(shot.refs.some(ref => ref.match === 'exact' && ref.from.startsWith('scratch/')));
     assert.equal(shot.inbound, shot.refs.length);
     assert.deepEqual(shot.protect, []);
     assert.equal(initial.items.find(i => i.path === study)?.risk, 'review');
@@ -39,9 +40,9 @@ test('two-stage cleanup on the captured project', async t => {
     assert.match(copy.notes.join(' '), /1 份相同內容/);
     assert.equal(copy.risk, 'review');
     assert.deepEqual((await api.asset(used)).protect, ['used']);
-    assert.ok((await api.asset(used)).refs.some(ref => ref.match === 'exact' && ref.from === 'art-lab/buildings-v1/README.md'));
+    assert.ok((await api.asset(used)).refs.some(ref => ref.match === 'exact' && ref.from === 'design/studies/README.md'));
     assert.deepEqual(initial.items.find(i => i.path === approved)?.reasons, ['used', 'approved', 'protected_zone']);
-    assert.deepEqual((await api.asset(disclosed)).protect, ['protected_zone', 'field:steam_ai_disclose']);
+    assert.deepEqual((await api.asset(disclosed)).protect, ['protected_zone', 'field:published_credit']);
     assert.equal(initial.protected, initial.items.filter(i => i.risk === 'protected').length);
     assert.equal(initial.bytes, initial.items.reduce((sum, i) => sum + (i.reasons.length ? 0 : i.size), 0));
     assert.equal(trash.batches[0].id, previousBatch);
@@ -51,7 +52,7 @@ test('two-stage cleanup on the captured project', async t => {
     const readonly = { status: 403, code: 'read_only' };
     const writes = [api.patchAsset(a, { cleanup: 'to_clean' }), api.patchAssets({ paths: [a], patch: { cleanup: 'to_clean' } }, 'stale'),
       api.addPlan({ title: '讀取', target_path: a }), api.patchPlan(plan.items[0].id, { title: '不應儲存' }), api.deletePlan(plan.items[0].id),
-      api.patchDoc('DECISIONS.md', { maturity: null }, plan.revision), api.acceptSuggestions([]), api.dismissSuggestions(['missing']),
+      api.patchDoc('docs/decisions.md', { maturity: null }, plan.revision), api.acceptSuggestions([]), api.dismissSuggestions(['missing']),
       api.applyCleanup({ items: initial.items, reason: '' }), api.restoreTrash({ batch_id: previousBatch }),
       api.purgeTrash({ batch_id: previousBatch, confirm: previousBatch })];
     await Promise.all(writes.map(write => assert.rejects(write, readonly)));
@@ -74,7 +75,7 @@ test('two-stage cleanup on the captured project', async t => {
     const mixed = await api.patchAssets({ paths: [a, used, b, a, disclosed], patch }, revision);
     const brief = (rejected: typeof mixed.item.rejected) => rejected.map(({ path, reasons }) => ({ path, reasons }));
     assert.deepEqual(mixed.item.updated, [a, b]);
-    assert.deepEqual(brief(mixed.item.rejected), [{ path: used, reasons: ['used'] }, { path: disclosed, reasons: ['protected_zone', 'field:steam_ai_disclose'] }]);
+    assert.deepEqual(brief(mixed.item.rejected), [{ path: used, reasons: ['used'] }, { path: disclosed, reasons: ['protected_zone', 'field:published_credit'] }]);
     assert.equal(BigInt(`0x${mixed.revision}`), BigInt(`0x${revision}`) + 1n);
     await assert.rejects(api.patchAssets({ paths: [a, b], patch: { cleanup: null } }, revision), { status: 409, code: 'conflict', message: new RegExp(mixed.revision) });
     assert.equal((await api.asset(a)).cleanup, 'to_clean');
@@ -83,8 +84,8 @@ test('two-stage cleanup on the captured project', async t => {
     assert.deepEqual(unchanged.item.updated, [a, b]);
     assert.deepEqual(brief(unchanged.item.rejected), [{ path: used, reasons: ['used'] }]);
     assert.equal(unchanged.item.updated.length + unchanged.item.rejected.length, new Set([used, a, b]).size);
-    await api.patchAsset(b, { fields: { steam_ai_disclose: true } });
-    assert.deepEqual((await api.asset(b)).protect, ['field:steam_ai_disclose']);
+    await api.patchAsset(b, { fields: { published_credit: true } });
+    assert.deepEqual((await api.asset(b)).protect, ['field:published_credit']);
     assert.equal((await api.cleanupPlan()).items.find(i => i.path === b)?.risk, 'protected');
   });
 
@@ -100,7 +101,7 @@ test('two-stage cleanup on the captured project', async t => {
     const size = row(map).size + row(dist).size;
     const baseTree = await api.tree(mapDir, true), baseGallery = (await api.assets()).total;
     const sidecar = await api.text(`${map}.import`), data = await api.asset(map), url = api.fileUrl(map);
-    assert.equal(createHash('sha256').update(sidecar.content).digest('hex'), 'de35d9a65cc49250ab52c7d8992f0aa8cf336dec6718c53dcbddd8848a8dc594');
+    assert.equal(createHash('sha256').update(sidecar.content).digest('hex'), createHash('sha256').update(demoSource(`${map}.import`)).digest('hex'));
     const invalid = [row(study), row(a), { ...row(fog), sha256: mapHash }, { path: 'gone.png', sha256: mapHash }];
     const skipped = [{ path: study, reason: 'protected' }, { path: a, reason: 'not_in_basket' }, { path: fog, reason: 'changed' }, { path: 'gone.png', reason: 'missing' }];
     assert.deepEqual(await api.applyCleanup({ items: invalid, reason: '' }), { batch: null, skipped });

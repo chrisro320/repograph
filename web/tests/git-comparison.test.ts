@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -9,6 +8,7 @@ import { FileList } from '../src/features/git/FileList';
 import { sideUrl, worktreeGroups } from '../src/features/git/changes';
 import { gitHref, HISTORY_LIMIT, readGitLocation } from '../src/features/git/gitRoutes';
 import { parseHash } from '../src/routes';
+import { checkDiffPreview, contourCommit, contourPath } from './demoFixture';
 
 const route = (hash: string) => readGitLocation(parseHash(hash).params);
 const working = route('#/git?worktree=1');
@@ -29,28 +29,26 @@ test('historical and dirty-worktree comparisons read four real images from their
   const { api } = await import('../src/api/mock');
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(3000);
-  const sha = '9f5dbb6427598899be2449f84a2d1e59da7b6314';
+  const { sha } = contourCommit;
   const first = await api.gitLog({ limit: HISTORY_LIMIT, skip: 0 });
   assert.equal(first.has_more, true);
   const second = await api.gitLog({ limit: HISTORY_LIMIT, skip: HISTORY_LIMIT });
   assert.ok(second.commits.some(commit => commit.sha === sha));
-  const path = '.tasks/11-25-ch1-playable-level/research/buildings-r3/forge-d/tower-holyfire-lv2-closeup.png';
-  const historical = await api.gitDiff(path, sha);
+  const historical = await api.gitDiff(contourPath, sha);
   const [{ path: workingPath, staged }] = (await api.gitStatus()).changes;
   assert.equal(staged, false);
   const current = await api.gitDiff(workingPath, 'WORKTREE');
-  assert.equal(workingPath, 'ref/wc3-zombie-island/map_blp.png');
+  assert.equal(workingPath, 'reference/pier-chart.png');
   assert.equal(current.before?.rev, 'HEAD');
   assert.equal(current.after?.rev, 'WORKTREE');
-  assert.equal(historical.before?.rev, '04b2ccdac3dd1afd5fb969d6040d22e409c21566');
+  assert.equal(historical.before?.rev, contourCommit.parents[0]);
   assert.equal(historical.after?.rev, sha);
   for (const diff of [historical, current]) {
     const before = sideUrl(diff.before, api), after = sideUrl(diff.after, api);
     assert.ok(before && after && before !== after);
-    const root = new URL('../mock/media/', import.meta.url);
-    const old = readFileSync(new URL(before, root)), next = readFileSync(new URL(after, root));
-    assert.equal(old.toString('ascii', 8, 12), 'WEBP');
-    assert.equal(next.toString('ascii', 8, 12), 'WEBP');
+    assert.ok(diff.before && diff.after);
+    const old = checkDiffPreview(before, diff.before.rev, diff.before.path);
+    const next = checkDiffPreview(after, diff.after.rev, diff.after.path);
     assert.ok(!old.equals(next));
   }
 });

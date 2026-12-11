@@ -7,7 +7,7 @@ test('first authorized catalog write stays pending for 600 ms, fails atomically,
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   t.mock.timers.tick(3000);
   const base = await api.planned();
-  const input = { title: '渡口塔樓', target_path: 'docs/art/ford-tower.png' };
+  const input = { title: 'Survey station', target_path: 'design/studies/survey-station.png' };
   let rejected = false;
   const writing = api.addPlan(input, base.revision).catch(error => { rejected = true; throw error; });
   const failure = assert.rejects(writing, { status: 500, code: 'internal' });

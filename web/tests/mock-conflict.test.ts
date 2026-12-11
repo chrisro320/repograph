@@ -6,7 +6,7 @@ test('403 leaves catalog untouched; 409 exposes the concurrent edit until explic
   const { api, mockControls } = await import('../src/api/mock');
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(3000);
-  const path = 'docs/art/review-batch/key-art/candidate-A-last-stand.jpg';
+  const path = 'design/covers/cover-a-dusk.jpg';
   const patch = { review_note: '保留我的草稿。' };
   const base = await api.planned();
   const initial = await api.asset(path);

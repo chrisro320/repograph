@@ -52,7 +52,7 @@ test('rerank takes at most 30 file-backed rows in display order with distinct ke
 });
 
 test('a natural question with no literal matches automatically has a partial query and rankable results', async () => {
-  const query = '素材分類怎麼做？';
+  const query = '潮間帶踏查怎麼做？';
   const literal = searchGroups(await search({ q: query, limit: 6 }));
   assert.equal(isSearchQuestion(query), true);
   assert.equal(literal.some(group => group.hits.length > 0), false);
@@ -62,7 +62,7 @@ test('a natural question with no literal matches automatically has a partial que
   assert.equal(result.match, 'terms');
   const candidates = rerankCandidates(searchGroups(result));
   assert.ok(candidates.length >= 2);
-  assert.ok(result.text.some(hit => hit.ranges.some(([start, end]) => /素材|分類/.test(hit.snippet.slice(start, end)))));
+  assert.ok(result.text.some(hit => hit.ranges.some(([start, end]) => /潮間帶|踏查/.test(hit.snippet.slice(start, end)))));
 });
 
 test('fallback does not replace any literal result or repeat a single search term', () => {

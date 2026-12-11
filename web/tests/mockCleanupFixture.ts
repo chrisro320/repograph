@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import type { TestContext } from 'node:test';
+import { demoSource } from './demoFixture';
 
 export async function openCleanup(t: TestContext, options = '') {
   Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL(`http://mock/?mockScenario=cleanup&${options}`) });
@@ -8,10 +10,10 @@ export async function openCleanup(t: TestContext, options = '') {
   return transport;
 }
 
-export const map = 'ref/wc3-zombie-island/map_blp.png';
-export const annotated = 'ref/wc3-zombie-island/map_blp_annotated.png';
-export const study = 'art-lab/buildings-v1/previews/barracks-d1.jpg';
-export const beacon = 'art-lab/buildings-v1/previews/beacon-d2.jpg';
+export const map = 'reference/pier-chart.png';
+export const annotated = 'reference/pier-chart-markup.png';
+export const study = 'design/studies/previews/receiver-front.jpg';
+export const beacon = 'design/studies/previews/beacon-side.jpg';
 export const previousBatch = 'tr-20261202-093500-4a2f';
-export const mapHash = '2bfb09e5177dab269ec2255353ce241f13b1b55cf5b37e5f0d8b8f02299b4a9c';
-export const annotatedHash = 'fac43bbead5f5f13ad56786dd7e75c2fd6ddc2bcff9c83eff7ab0bc92de4f02d';
+export const mapHash = createHash('sha256').update(demoSource(map)).digest('hex');
+export const annotatedHash = createHash('sha256').update(demoSource(annotated)).digest('hex');

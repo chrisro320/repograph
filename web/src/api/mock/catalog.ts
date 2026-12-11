@@ -18,9 +18,9 @@ const date = () => new Date().toISOString();
 export const entries = new Map(Object.entries(sampleCatalog.assets));
 export const docEntries = new Map(Object.entries(sampleCatalog.docs));
 if (scenario === 'missing-newer-doc') {
-  const path = 'docs/briefs/dialogue-ui-spec.md';
+  const path = 'docs/drafts/layer-picker.md';
   docEntries.set(path, docMeta({ ...docEntries.get(path), suggestion: null, maturity: 'settled', maturity_source: 'human',
-    replaced_by: 'docs/briefs/dialogue-ui-v2.md' }));
+    replaced_by: 'docs/drafts/layer-picker-v2.md' }));
 }
 if (scenario === 'cleanup') {
   for (const path of Object.values(cleanupSample)) {
@@ -29,20 +29,20 @@ if (scenario === 'cleanup') {
 }
 if (scenario === 'sets') {
   entries.set(archivedSetScenarioAsset, assetMeta({ status: 'archived' }));
-  const [barracks, keyArt] = setSamples;
-  const [first, reference] = barracks.members;
+  const [receiver, keyArt] = setSamples;
+  const [first, reference] = receiver.members;
   const proposal = entries.get(first)?.suggestion;
-  if (proposal) entries.set(reference, assetMeta({ suggestion: { ...proposal, category: 'reference', reason: '保留作風格比對。' } }));
+  if (proposal) entries.set(reference, assetMeta({ suggestion: { ...proposal, category: 'reference', reason: 'Keep this side view as a dimension reference.' } }));
   for (const path of keyArt.members) {
     const entry = entries.get(path);
     if (entry?.suggestion) entries.set(path, { ...entry, suggestion: null });
   }
 }
 if (!scenario) {
-  const peer = 'docs/art/review-batch/key-art/candidates-safe-crop-check.jpg';
+  const peer = 'design/covers/cover-crop-check.jpg';
   entries.set(peer, assetMeta({ suggestion: {
-    category: 'illustration/key-art', reason: '封面候選的裁切驗樣，保留了標題與主角的位置。',
-    by: '圖錄校對', confidence: 0.9, at: '2026-12-02T09:35:00Z', tags: [], needs_vision: false, maturity: null, sha256: null,
+    category: 'illustration/key-art', reason: 'The crop keeps both the atlas title and the outer-channel marker.',
+    by: 'Atlas review', confidence: 0.9, at: '2026-12-02T09:35:00Z', tags: [], needs_vision: false, maturity: null, sha256: null,
   } }));
 }
 for (const records of [entries, docEntries]) {
@@ -54,29 +54,29 @@ for (const records of [entries, docEntries]) {
   }
 }
 for (const [path, category, reason] of [
-  ['art-lab/buildings-v1/previews/barracks-d1.jpg', 'reference', '正面與側面並列，是用來比對建模比例的圖。'],
-  ['docs/art/review-batch/key-art/candidate-B-lone-fire.jpg', 'illustration/story', '畫面以夜裡的火光交代劇情，重點不是標題構圖。'],
+  ['design/studies/previews/receiver-front.jpg', 'reference', 'Treat the two views as dimensional reference material.'],
+  ['design/covers/cover-b-mist.jpg', 'illustration/story', 'Prioritize the surveyed route over the cover composition.'],
 ]) {
   const m = entries.get(path);
   if (m?.suggestion?.sha256) m.second_opinion = { sha256: m.suggestion.sha256, suggestion_at: m.suggestion.at,
     category, reason, provider: 'openrouter', model: 'sample-visual-review', confidence: 0.86, judged_at: '2026-12-02T09:42:07Z' };
 }
-const older = entries.get('docs/art/review-batch/key-art/candidate-C-standoff.jpg');
+const older = entries.get('design/covers/cover-c-crossing.jpg');
 if (older?.suggestion?.sha256) {
   older.second_opinion = {
     sha256: older.suggestion.sha256, suggestion_at: '2026-12-01T09:35:00Z', category: 'illustration/key-art',
-    reason: '前一輪把剪影當成封面構圖。', provider: 'openrouter', model: 'sample-visual-review', confidence: 0.81,
+    reason: 'An earlier review assessed this as cover art.', provider: 'openrouter', model: 'sample-visual-review', confidence: 0.81,
     judged_at: '2026-12-01T09:42:07Z',
   };
 }
-const agreed = entries.get('art-lab/model-list/thumbs/field-chest-closed.jpg');
+const agreed = entries.get('design/models/receiver-closed.jpg');
 if (agreed?.sha256 && agreed.category) {
   const at = '2026-12-02T09:35:00Z';
-  const reason = '封閉的箱蓋與把手是遊戲內可互動的道具。';
+  const reason = 'This sealed case is the handheld receiver used in the field.';
   agreed.second_opinion = {
     sha256: agreed.sha256, suggestion_at: at, category: agreed.category, reason,
     provider: 'openrouter', model: 'sample-visual-review', confidence: 0.93, judged_at: '2026-12-02T09:42:07Z',
-    accepted_first: { category: agreed.category, reason, by: '圖錄校對', confidence: 0.92, at,
+    accepted_first: { category: agreed.category, reason, by: 'Atlas review', confidence: 0.92, at,
       tags: [], needs_vision: false, maturity: null, sha256: agreed.sha256 },
   };
 }

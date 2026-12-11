@@ -5,7 +5,7 @@ import { openCleanup } from './mockCleanupFixture';
 
 test('one undo restores the exact basket, including prior archive and protected marks', async t => {
   const { api } = await openCleanup(t, 'mockReadOnly=0');
-  const files = ['art-lab/buildings-v1/previews/beacon-d1.jpg', 'art-lab/buildings-v1/previews/barricade-d1.jpg', 'art-lab/buildings-v1/overview.jpg'];
+  const files = ['design/studies/previews/beacon-front.jpg', 'design/studies/previews/tripod-study.jpg', 'design/studies/overview.jpg'];
   const items = () => Promise.all(files.map(path => api.asset(path)));
   await api.patchAsset(files[0], { cleanup: 'to_clean' });
   await api.patchAsset(files[1], { cleanup: 'to_archive' });

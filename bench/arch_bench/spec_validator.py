@@ -10,10 +10,10 @@ from .fixtures import RepoFixtureSpec
 from .schema_check import is_valid_schema_object, validate_instance
 
 FORBIDDEN_TRUNK_TOKENS = (
-    "rogue-rpg",
-    "rogue",
-    "bledsian",
-    "art-lab",
+    "ternline-atlas",
+    "ternline",
+    "field-atlas",
+    "station-signal",
     "godot",
     "gdscript",
     "tscn",

@@ -1,0 +1,352 @@
+use = ["visual-assets", "frontend-design-system"]
+
+[project]
+name = "Ternline Field Atlas"
+description = "An offline coastal survey atlas with charts, instrument studies, and a tablet viewer."
+key_docs = ["docs/decisions.md", "docs/design/overview.md", "docs/visual-language.md", "docs/design/field-checklist.md"]
+
+[scan]
+exclude = [".git", "node_modules", "__pycache__"]
+noise_dirs = ["dist", "scratch", "work-items"]
+noise_files = ["*.bak"]
+
+[zones.atlas]
+label = "Atlas documentation"
+paths = ["docs","README.md","GUIDE.md"]
+role = "canonical"
+agent_policy = "read_first"
+description = "Protocols, decisions, and field guides"
+
+[zones.archive]
+label = "Superseded documentation"
+paths = ["docs/archive"]
+role = "archive"
+agent_policy = "read_on_demand"
+description = "Earlier chart formats and decisions"
+
+[zones.palette]
+label = "Approved artwork"
+paths = ["design/palette","design/covers"]
+role = "production"
+agent_policy = "read_on_demand"
+description = "Release artwork and contrast references"
+
+[zones.studies]
+label = "Instrument studies"
+paths = ["design"]
+role = "experiment"
+agent_policy = "read_on_demand"
+description = "Concepts, field portraits, training media, and chart studies"
+
+[zones.reference]
+label = "Reference exhibits"
+paths = ["reference"]
+role = "archive"
+agent_policy = "read_on_demand"
+description = "Unpublished reference charts"
+
+[zones.viewer]
+label = "Atlas viewer"
+paths = ["viewer"]
+role = "code"
+agent_policy = "write_here"
+description = "Offline map and station data modules"
+
+[zones.controls]
+label = "Viewer media"
+paths = ["viewer/public", "viewer/public/swatches"]
+role = "production"
+agent_policy = "read_on_demand"
+description = "Interface graphics and swatches"
+
+[zones.build]
+label = "Viewer build output"
+paths = ["viewer/dist"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+description = "Regenerated export"
+
+[zones.tasks]
+label = "Field work items"
+paths = ["work-items"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+description = "Route checks and review packages"
+
+[zones.scratch]
+label = "Export scratch"
+paths = ["scratch"]
+role = "ephemeral"
+agent_policy = "ignore_by_default"
+description = "Temporary visual diagnostics"
+
+[references]
+extensions = ["md", "ts", "json", "css"]
+
+[[references.patterns]]
+id = "atlas_uri"
+label = "Atlas media URI"
+extensions = ["json"]
+regex = '''atlas://([^"\s]+)'''
+
+[cleanup]
+sidecars = ["{path}.import"]
+
+[[review.fields]]
+id = "published_credit"
+label = "Listed in published credits"
+type = "bool"
+protects = true
+protect_label = "Included in the release credits."
+
+[structure]
+paths = [{ id = "survey-entry", glob = "viewer/src/routes.json", key = "legend" }]
+
+[[modules.groups]]
+id = "viewer-render"
+label = "Chart rendering"
+paths = ["viewer/src/render"]
+
+[[modules.groups]]
+id = "viewer-survey"
+label = "Survey data"
+paths = ["viewer/src/sim"]
+
+[[modules.rules]]
+id = "viewer-entry"
+label = "The entry point should call the chart facade"
+from = ["viewer/src/main.ts"]
+to = ["viewer/src/sim"]
+
+[taxonomy]
+guide = "GUIDE.md"
+max_leaf = 6
+
+[[taxonomy.assets]]
+id = "instrument"
+label = "Instruments"
+
+[[taxonomy.assets]]
+id = "instrument/station"
+label = "Survey stations"
+
+[[taxonomy.assets]]
+id = "instrument/station/survey"
+label = "Receivers and beacons"
+
+[[taxonomy.assets]]
+id = "instrument/marker"
+label = "Markers"
+
+[[taxonomy.assets]]
+id = "instrument/marker/waypoint"
+label = "Waypoints"
+
+[[taxonomy.assets]]
+id = "instrument/receiver"
+label = "Handheld receivers"
+
+[[taxonomy.assets]]
+id = "symbol"
+label = "Interface symbols"
+
+[[taxonomy.assets]]
+id = "symbol/equipment"
+label = "Equipment controls"
+
+[[taxonomy.assets]]
+id = "symbol/swatches"
+label = "Palette swatches"
+
+[[taxonomy.assets]]
+id = "crew"
+label = "Field crew"
+
+[[taxonomy.assets]]
+id = "crew/hydrographer"
+label = "Hydrographers"
+
+[[taxonomy.assets]]
+id = "crew/pilot"
+label = "Pilots"
+
+[[taxonomy.assets]]
+id = "crew/technician"
+label = "Technicians"
+
+[[taxonomy.assets]]
+id = "crew/inspector"
+label = "Inspectors"
+
+[[taxonomy.assets]]
+id = "illustration"
+label = "Illustrations"
+
+[[taxonomy.assets]]
+id = "illustration/key-art"
+label = "Release covers"
+
+[[taxonomy.assets]]
+id = "illustration/story"
+label = "Field-story frames"
+
+[[taxonomy.assets]]
+id = "reference"
+label = "References"
+
+[[taxonomy.assets]]
+id = "environment"
+label = "Coastal scenes"
+
+[[taxonomy.assets]]
+id = "training"
+label = "Training media"
+
+[[taxonomy.docs]]
+id = "decision"
+label = "Decisions"
+
+[[taxonomy.docs]]
+id = "design"
+label = "Atlas design"
+
+[[taxonomy.docs]]
+id = "design/overview"
+label = "Overview"
+
+[[taxonomy.docs]]
+id = "design/operations"
+label = "Field operations"
+
+[[taxonomy.docs]]
+id = "design/fieldwork"
+label = "Field checklist"
+
+[[taxonomy.docs]]
+id = "design/instruments"
+label = "Instrument kit"
+
+[[taxonomy.docs]]
+id = "design/data-feed"
+label = "Data feeds"
+
+[[taxonomy.docs]]
+id = "art"
+label = "Visual documentation"
+
+[[taxonomy.docs]]
+id = "schema"
+label = "Format reference"
+
+[[taxonomy.docs]]
+id = "story"
+label = "Field notes"
+
+[[taxonomy.tags]]
+id = "portrait"
+label = "Field portrait"
+
+[[taxonomy.tags]]
+id = "equipment"
+label = "Equipment"
+
+[[taxonomy.tags]]
+id = "pickable"
+label = "Selectable"
+
+[[taxonomy.tags]]
+id = "model-reference"
+label = "Model reference"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "design/covers/**"
+category = "illustration/key-art"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "design/storyboards/**"
+category = "illustration/story"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "design/markers/**"
+category = "instrument/marker/waypoint"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "viewer/public/swatches/**"
+category = "symbol/swatches"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "viewer/public/controls/**"
+category = "symbol/equipment"
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "design/training/**"
+category = "training"
+
+[[taxonomy.rules]]
+scope = "docs"
+glob = "docs/schema/**"
+category = "schema"
+
+[[taxonomy.rules]]
+scope = "docs"
+glob = "docs/design/{overview,offline-sync,field-checklist,instrument-kit}.md"
+category = "design"
+
+[[taxonomy.rules]]
+scope = "docs"
+glob = "docs/visual-language.md"
+category = "art"
+
+[[taxonomy.rules]]
+scope = "docs"
+glob = "docs/archive/**"
+category = "art"
+
+[[taxonomy.rules]]
+scope = "docs"
+glob = "work-items/**"
+category = "story"
+
+[[units]]
+id = "task"
+label = "Field work"
+roots = ["work-items/*", "work-items/review/*", "work-items/archive/*"]
+manifest = "TASK.md"
+title = "frontmatter:title"
+status = "frontmatter:status"
+status_labels = { active = "In progress", paused = "Paused", review = "In review" }
+
+[[units.groups]]
+id = "active"
+label = "In progress"
+status = ["active"]
+on_enter = { move_to = "work-items", set_status = "active", set_checkbox = { label = "Pause", checked = false, intro_only = true } }
+
+[[units.groups]]
+id = "archived"
+label = "Archived"
+under = "work-items/archive"
+on_enter = { move_to = "work-items/archive" }
+
+[[units.groups]]
+id = "review"
+label = "Ready for review"
+status = ["review"]
+on_enter = { move_to = "work-items/review", set_status = "review" }
+
+[[units.groups]]
+id = "paused"
+label = "Paused"
+status = ["paused"]
+on_enter = { move_to = "work-items", set_status = "paused", set_checkbox = { label = "Pause", checked = true, intro_only = true } }
+
+[[taxonomy.rules]]
+scope = "assets"
+glob = "design/palette/tones/**"
+category = "symbol/swatches"

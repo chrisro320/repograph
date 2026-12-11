@@ -14,7 +14,7 @@ import { libraryMethods } from './mock/library';
 import { manageMethods } from './mock/manage';
 import { graphMethods } from './mock/graph';
 import { graphAssistantMethods } from './mock/graphAssistant';
-import { driftHistory, graphDemo, mockAssistant } from './mock/graphFixtures';
+import { mockAssistant } from './mock/graphFixtures';
 import { advanceJudge, judgeMethods } from './mock/judging';
 import { modelReads, modelWrites } from './mock/models';
 import { pluginMethods } from './mock/plugins';
@@ -38,8 +38,7 @@ function assetItems(): AssetItem[] {
 }
 const head = history[0];
 const commitNotes = new Map<string, CommitNote>();
-const commitOf = (sha: string) => history.find(commit => commit.sha.startsWith(sha))
-  ?? (graphDemo ? Object.values(driftHistory).find(commit => commit.sha.startsWith(sha)) : undefined) ?? missing(sha);
+const commitOf = (sha: string) => history.find(commit => commit.sha.startsWith(sha)) ?? missing(sha);
 function workingChanges(): ChangeEntry[] {
   const changes: ChangeEntry[] = [];
   for (const [path, source] of fileEdits) {
@@ -50,8 +49,8 @@ function workingChanges(): ChangeEntry[] {
 }
 const brief = ({ sha, short, date, author, subject }: CommitBrief): CommitBrief => ({ sha, short, date, author, subject });
 const gitSummary = (): GitSummary => ({
-  branch: scenario === 'git-worktree' ? 'fixture/git-worktree' : 'master', upstream: scenario === 'git-worktree' ? null : 'origin/master',
-  ahead: scenario === 'git-worktree' ? 0 : 10, behind: 0, head: brief(head), changed: workingChanges().length, untracked: 0,
+  branch: scenario === 'git-worktree' ? 'fixture/git-worktree' : 'main', upstream: scenario === 'git-worktree' ? null : 'origin/main',
+  ahead: scenario === 'git-worktree' ? 0 : history.length, behind: 0, head: brief(head), changed: workingChanges().length, untracked: 0,
 });
 
 function workingDiff(path: string): FileDiff | undefined {
@@ -292,8 +291,7 @@ export const api: Client = {
   gitStatus: async signal => { await waitForScan(signal); return { changes: workingChanges() }; },
   gitLog: async ({ limit = 50, skip = 0, path } = {}, signal) => {
     await waitForScan(signal);
-    const samples = path && graphDemo ? [...history, ...Object.values(driftHistory)].sort((a, b) => b.date.localeCompare(a.date)) : history;
-    const commits = samples.filter(commit => !path || commit.files.some(file => isUnder(file.path, path)));
+    const commits = history.filter(commit => !path || commit.files.some(file => isUnder(file.path, path)));
     return { commits: commits.slice(skip, skip + limit).map(commit => ({ ...brief(commit), files_changed: commit.files_changed,
       insertions: commit.insertions, deletions: commit.deletions })), has_more: skip + limit < commits.length };
   },
@@ -329,15 +327,6 @@ export const api: Client = {
     await waitForScan(signal);
     if (scenario === 'git-worktree' && rev === 'WORKTREE' && path === worktreeDiff.path) return worktreeDiff;
     if (rev === 'WORKTREE') return workingDiff(path) ?? missing(`${rev}:${path}`);
-    const { removal, move } = driftHistory;
-    if (graphDemo && removal.sha.startsWith(rev) && path === removal.files[0].path) return {
-      path, rev: removal.sha, kind: 'code', binary: false, before: { path, rev: removal.parents[0] }, after: { path, rev: removal.sha },
-      diff: '@@ -1,2 +1 @@\n-export const paintedMaterial = createPaintLayer();\n export const mountScene = () => mountHud();', truncated: false,
-    };
-    if (graphDemo && move.sha.startsWith(rev) && path === move.files[0].path) return {
-      path, rev: move.sha, kind: 'doc', binary: false, before: { path: move.files[0].old_path!, rev: move.parents[0] }, after: { path, rev: move.sha },
-      diff: '', truncated: false,
-    };
     return diffs.find(diff => diff.path === path && diff.rev.startsWith(rev)) ?? missing(`${rev}:${path}`);
   },
   ...pluginMethods,
@@ -346,9 +335,12 @@ export const api: Client = {
   fileBlob: async (path, signal) => (await fetch(fileUrl(path), { signal })).blob(),
   thumbUrl: (path, _w, mtime) => `${mediaUrl(path, '.webp')}?v=${encodeURIComponent(mtime)}`,
   previewFrameUrl: (path, page, frame) => `/api/preview/frame?path=${encodeURIComponent(path)}&page=${page}&v=${encodeURIComponent(frame)}`,
-  blobUrl: (rev, path) => rev === 'WORKTREE' ? fileUrl(path)
-    : (rev === 'HEAD' || rev === head.sha) && scenario !== 'git-worktree' && fileEdits.has(path) ? capturedUrl(path)
-    : localUrl(`blob/${rev === 'HEAD' ? head.sha : rev}/${path}.webp`),
+  blobUrl: (rev, path) => {
+    if (rev === 'WORKTREE') return fileUrl(path);
+    if ((rev === 'HEAD' || rev === head.sha) && scenario !== 'git-worktree' && fileEdits.has(path)) return capturedUrl(path);
+    const kind = originalNodes.get(path)?.kind ?? diffs.find(diff => diff.path === path || diff.before?.path === path)?.kind;
+    return localUrl(`blob/${rev === 'HEAD' ? head.sha : rev}/${path}${kind === 'image' ? '.webp' : ''}`);
+  },
 };
 
 export const judgeTools: typeof HttpTools = modelWrites;

@@ -6,7 +6,7 @@ import type { Client } from '../client';
 import { authorize, docEntries } from './catalog';
 import { currentRefs, isUnder, missing, nodes, refPosition, textEdits, textFile } from './files';
 import type { TextEdit } from './files';
-import { demoDoc, driftHistory, entryPoint, examplePlugin, graphDemo, graphGit, movedDestination, movedRaw, removedName } from './graphFixtures';
+import { demoDoc, driftHistory, entryPoint, examplePlugin, graphDemo, graphGit, movedDestination, movedRaw, removedFrom, removedLine, removedName } from './graphFixtures';
 import { dependencyRows, graphRead, impactRead, managed } from './graphTopology';
 import type { Group } from './graphTopology';
 import { meta, requireWritable, scanAfterMove, waitForScan } from './jobs';
@@ -15,7 +15,7 @@ import { codeExtractInstalled, codeExtractState } from './plugins';
 import { changed, revision } from './revision';
 import { registerUndoSource, runUndoable } from './undo';
 
-const packRule: BoundaryRule = { id: 'prototype-entry', label: '入口不得直接引用模擬內部', from: [entryPoint], to: ['prototype/src/sim'], source: 'pack:prototype', enabled: true };
+const packRule: BoundaryRule = { id: 'viewer-entry', label: 'The entry point should call the chart facade', from: [entryPoint], to: ['viewer/src/sim'], source: 'pack:frontend-design-system', enabled: true };
 const groups = new Map<string, Group>();
 const overrides = new Map<string, BoundaryRule>();
 const rules = () => [...(graphDemo && !overrides.has(packRule.id) ? [packRule] : []), ...overrides.values()];
@@ -92,9 +92,10 @@ async function documentDrift(path: string, evidence: readonly Ref[]): Promise<Do
   if (demoHistory) {
     const nameLine = content.split('\n').findIndex(line => line.includes('`' + removedName + '`')) + 1;
     if (nameLine) findings.push({ kind: 'removed_name', line: nameLine, name: removedName,
-      evidence: { commit: driftCommit(driftHistory.removal), path: 'prototype/src/render/sceneApp.ts', text: 'export const paintedMaterial = createPaintLayer();' } });
+      evidence: { commit: driftCommit(driftHistory.removal), path: removedFrom, text: removedLine } });
     const pointer = evidence.find(row => !row.broken && row.target === entryPoint);
-    if (pointer) findings.push({ kind: 'changed_after', line: pointer.line, target: entryPoint, commits: 3, lines: 92, last: driftCommit(driftHistory.latest) });
+    if (pointer) findings.push({ kind: 'changed_after', line: pointer.line, target: entryPoint, commits: 1,
+      lines: driftHistory.latest.insertions + driftHistory.latest.deletions, last: driftCommit(driftHistory.latest) });
   }
   findings.sort((a, b) => a.line - b.line);
   const sha256 = await hash(content);

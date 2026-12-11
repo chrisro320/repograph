@@ -10,10 +10,10 @@ test('occupied image and occupied sidecar are never overwritten or partially res
   const occupied = await api.asset(beacon);
   assert.equal(api.fileUrl(beacon), api.fileUrl(study));
   const sidecar = await api.text(`${annotated}.import`);
-  assert.match(sidecar.content, /source_file="[^"\n]+\/map_blp\.png"/);
+  assert.match(sidecar.content, /source_file="reference\/pier-chart\.png"/);
   const result = await api.restoreTrash({ batch_id: original.id });
   assert.deepEqual(result.skipped, [{ path: annotated, reason: 'occupied' }, { path: beacon, reason: 'occupied' }]);
-  assert.deepEqual(result.restored, ['art-lab/buildings-v1/previews/barracks-d2.jpg']);
+  assert.deepEqual(result.restored, ['design/studies/previews/receiver-side.jpg']);
   t.mock.timers.tick(2000);
   assert.deepEqual(await api.asset(beacon), occupied);
   await assert.rejects(api.asset(annotated), { status: 404 });

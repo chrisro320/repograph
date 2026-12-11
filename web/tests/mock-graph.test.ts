@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { api, mockControls } from '../src/api/mock';
 
-const scene = 'prototype/src/render';
-const sim = 'prototype/src/sim';
-const guide = 'docs/art/art-bible.md';
+const scene = 'viewer/src/render';
+const sim = 'viewer/src/sim';
+const guide = 'docs/visual-language.md';
 
 test('the mock joins existing groups in a single journal step and signs rule violations', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
@@ -13,7 +13,7 @@ test('the mock joins existing groups in a single journal step and signs rule vio
   const original = await api.modules();
   const a = (await api.saveModuleGroup({ label: '畫面', paths: [scene] })).item.id;
   const b = (await api.saveModuleGroup({ label: '模擬', paths: [sim] })).item.id;
-  await api.saveModuleGroup({ id: a, label: '原型核心', paths: [scene, sim] });
+  await api.saveModuleGroup({ id: a, label: 'Chart core', paths: [scene, sim] });
   let graph = await api.modules();
   assert.deepEqual(graph.nodes.find(node => node.id === `group:${a}`)?.paths, [scene, sim]);
   assert.ok(!graph.nodes.some(node => node.id === `group:${b}`));
@@ -43,8 +43,8 @@ test('the demo publishes code references and keeps drift transactions separate f
   assert.equal((await api.modules()).coverage.pending, true);
   t.mock.timers.tick(1600);
   assert.ok((await api.modules()).cycles.some(cycle => cycle.includes(sim) && cycle.includes(scene)));
-  const impact = await api.impact(`${sim}/world.ts`);
-  assert.ok(impact.second.groups.some(group => group.items.some(item => item.via.some(path => path.endsWith('/hud.ts')))));
+  const impact = await api.impact(`${sim}/survey.ts`);
+  assert.ok(impact.second.groups.some(group => group.items.some(item => item.via.some(path => path.endsWith('/readout.ts')))));
 
   assert.equal((await api.drift(guide)).state, 'running');
   t.mock.timers.tick(1600);

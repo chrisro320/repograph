@@ -608,11 +608,9 @@ fn config_embedded_resolvers_resolve_real_tokens_and_ignore_ambiguous_keys() {
 fn config_pack_one_preserves_legacy_roots_and_sidecars() {
     let d = tempfile::tempdir().unwrap();
     let r = d.path();
-    put(r, "repograph.toml", "use=['godot','omp-tasks','steam-ai','web-public']");
-    for name in ["omp-tasks", "steam-ai"] {
-        let preset = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../presets/rogue-rpg/packs/{name}.toml"));
-        put(r, &format!("packs/{name}.toml"), &fs::read_to_string(preset).unwrap());
-    }
+    put(r, "repograph.toml", "use=['godot','field-work','public-credits','web-public']");
+    put(r, "packs/field-work.toml", "[pack]\nname='field-work'\nlabel='Field work'\ndescription='Index field work manifests.'\ndetect=['work-items/*/TASK.md']\n[[units]]\nid='field-work'\nlabel='Field work'\nroots=['work-items/*']\nmanifest='TASK.md'");
+    put(r, "packs/public-credits.toml", "[pack]\nname='public-credits'\nlabel='Public credits'\ndescription='Protect material included in public credits.'\ndetect=[]\n[[review.fields]]\nid='published_credit'\nlabel='Published credit'\ntype='bool'\nprotects=true");
     put(r, "game/project.godot", "");
     put(r, "game/item.png", "");
     put(r, "game/main.gd", "load(\"res://item.png\")");

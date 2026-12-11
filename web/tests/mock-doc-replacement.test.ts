@@ -6,7 +6,7 @@ test('a newer document with no prior record follows a move; a missing target sta
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   const { api } = await import('../src/api/mock');
   const { setFileSource } = await import('../src/api/mock/files');
-  const old = 'DECISIONS.md', current = 'docs/levels/level-format.md', moved = 'docs/archive/README.md';
+  const old = 'docs/decisions.md', current = 'docs/schema/chart-format.md', moved = 'docs/archive/README.md';
   setFileSource(moved, null);
   t.mock.timers.tick(1100);
   await api.meta();

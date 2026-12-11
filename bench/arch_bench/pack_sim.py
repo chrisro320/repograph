@@ -46,8 +46,15 @@ def _validate_pack_table(data: dict[str, Any], path: Path) -> list[str]:
         return [f"{path.name}: missing [pack] table"]
     for req in ("name", "label", "description"):
         val = pack.get(req)
-        if not isinstance(val, str) or not val.strip():
-            errs.append(f"{path.name}: [pack].{req} must be non-empty string")
+        if isinstance(val, str) and val.strip():
+            continue
+        if req != "name" and isinstance(val, dict) and val and all(
+            locale in ("en", "zh-CN", "zh-TW") and isinstance(text, str) and text.strip()
+            for locale, text in val.items()
+        ):
+            continue
+        expected = "a non-empty string" if req == "name" else "non-empty text or a locale table"
+        errs.append(f"{path.name}: [pack].{req} must be {expected}")
     if isinstance(pack.get("name"), str) and pack["name"] != path.stem:
         errs.append(f"{path.name}: pack.name {pack['name']!r} must match stem {path.stem!r}")
     try:
@@ -513,8 +520,8 @@ def evaluate_packs_against_repos(
 
     builtin_compat_ok = True
     builtin_compat_errors: list[str] = []
-    for folder, name in (("packs", "godot.toml"), ("presets/rogue-rpg/packs", "omp-tasks.toml"), ("presets/rogue-rpg/packs", "steam-ai.toml"), ("packs", "web-public.toml")):
-        p = repo_root / folder / name
+    for name in ("godot.toml", "visual-assets.toml", "frontend-design-system.toml", "web-public.toml"):
+        p = repo_root / "packs" / name
         if not p.is_file():
             builtin_compat_ok = False
             builtin_compat_errors.append(f"missing builtin pack {name}")
@@ -529,13 +536,12 @@ def evaluate_packs_against_repos(
             builtin_compat_ok = False
             builtin_compat_errors.append(f"{name}: {exc}")
 
-    preset = repo_root / "presets" / "rogue-rpg" / "repograph.toml"
-    if preset.is_file():
-        try:
-            tomllib.loads(preset.read_text(encoding="utf-8"))
-        except Exception as exc:
-            builtin_compat_ok = False
-            builtin_compat_errors.append(f"presets/rogue-rpg/repograph.toml: {exc}")
+    demo_config = repo_root / "examples" / "demo-project" / "repograph.toml"
+    try:
+        tomllib.loads(demo_config.read_text(encoding="utf-8"))
+    except Exception as exc:
+        builtin_compat_ok = False
+        builtin_compat_errors.append(f"{demo_config.relative_to(repo_root)}: {exc}")
 
     summary = {
         "total_packs_loaded": len(valid_packs),

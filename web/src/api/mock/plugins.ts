@@ -46,9 +46,7 @@ export function codeExtractState() {
 export const codeExtractInstalled = () => installed.has(codeSymbols.id);
 
 const projectPacks = new Set(configuredMeta.packs.map(p => p.name));
-if (scenario === 'sets') projectPacks.add('visual-assets');
 const extraPacks: PackInfo[] = [
-  { name: 'visual-assets', label: '視覺素材製作', description: '依製作檔命名挑選封面、辨識素材組角色與同主體檔案。', recommended_plugins: [] },
   { name: 'docs-knowledge', label: '文件庫與知識營運倉庫', description: '解析文件導覽配置與圖表、簡報、PDF 報告連結，排除靜態站台輸出目錄。', recommended_plugins: ['docs-office-suite', 'notebook-data-workbench', 'vlm-semantic-judge'] },
   { name: 'unity', label: 'Unity 引擎', description: '解析 Unity 場景與預製件的 .meta GUID 參照，排除快取目錄並配對 .meta 附屬檔。', recommended_plugins: ['unity-bridge', 'media-3d-pipeline', 'vlm-semantic-judge'] },
 ];

@@ -40,7 +40,7 @@ function move(items: CleanupCandidate[], reason: string, created_at: string, id:
 
 if (scenario === 'cleanup') {
   const held = [sample.oldMap, sample.oldBeacon, sample.oldStudy].map(path => candidate(path, entries.get(path)!));
-  const batch = move(held, '回收前一輪地圖標註與建築草圖', '2026-12-02T09:35:00Z', 'tr-20261202-093500-4a2f');
+  const batch = move(held, 'Remove the previous chart markup and instrument studies', '2026-12-02T09:35:00Z', 'tr-20261202-093500-4a2f');
   if (cleanupRace === 'occupied') {
     setFileSource(sample.oldBeacon, sample.study);
     setFileSource(held[0].sidecars[0], candidate(sample.map, entries.get(sample.map)!).sidecars[0]);

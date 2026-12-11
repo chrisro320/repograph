@@ -38,7 +38,7 @@ test('default catalogs live outside the project and match the server naming', ()
   const taken = [{ root: '/elsewhere/Game', catalog: '/data/repograph/game/catalog.json' }];
   assert.equal(defaultCatalog('/work/game', taken, data), '/data/repograph/game-75ff269b/catalog.json');
   assert.equal(defaultCatalog('/elsewhere/Game', taken, data), '/data/repograph/game/catalog.json');
-  assert.equal(defaultCatalog('/work/血蝕症', [], data), '/data/repograph/project-89ad879b/catalog.json');
+  assert.equal(defaultCatalog('/work/潮汐圖', [], data), '/data/repograph/project-4e9649cf/catalog.json');
 });
 
 test('second-instance arguments use the invoking directory and preserve read-only', () => {

@@ -45,9 +45,9 @@ function render(screen: ComponentType<SectionProps & { duplicateAccess: Duplicat
 }
 
 test('the real scan keeps the same byte totals, group membership and diagnostic headline eligibility', t => {
-  assert.equal(real.hotspots.length, 30);
-  assert.equal(real.duplicates.length, 241);
-  assert.equal(real.duplicate_wasted_bytes, 187439520);
+  assert.equal(real.hotspots.length, 29);
+  assert.equal(real.duplicates.length, 2);
+  assert.equal(real.duplicate_wasted_bytes, 31_748);
   let copies = 0, occupied = 0;
   for (const group of real.duplicates) {
     assert.ok(group.size > 0);
@@ -55,17 +55,17 @@ test('the real scan keeps the same byte totals, group membership and diagnostic 
     occupied += group.wasted; copies += group.paths.length;
   }
   assert.equal(occupied, real.duplicate_wasted_bytes);
-  assert.equal(copies, 611);
+  assert.equal(copies, 5);
   const quiet = partitionOrphans(real.orphans, false), all = partitionOrphans(real.orphans, true);
-  assert.deepEqual([quiet.silent.length, quiet.indirect.length, quiet.noise], [4, 645, 2750]);
-  assert.deepEqual([all.silent.length, all.indirect.length], [37, 3362]);
+  assert.deepEqual([quiet.silent.length, quiet.indirect.length, quiet.noise], [132, 5, 5]);
+  assert.deepEqual([all.silent.length, all.indirect.length], [134, 8]);
   const clean = groupBroken(real.broken, false), full = groupBroken(real.broken, true);
-  assert.deepEqual([clean.total, clean.groups.length, clean.noise], [21, 10, 226]);
-  assert.deepEqual([full.total, full.groups.length], [247, 47]);
-  assert.equal(clean.groups[0].refs.length, 9);
+  assert.deepEqual([clean.total, clean.groups.length, clean.noise], [4, 3, 1]);
+  assert.deepEqual([full.total, full.groups.length], [5, 4]);
+  assert.equal(clean.groups.find(group => group.path === 'docs/visual-language.md')?.refs.length, 2);
   assert.equal(real.naming.length, 0);
   const formats = managedEntries(real.format_mismatches, false);
-  assert.deepEqual([formats.items.length, formats.noise, real.format_mismatches.length], [7, 39, 46]);
+  assert.deepEqual([formats.items.length, formats.noise, real.format_mismatches.length], [1, 1, 2]);
   t.diagnostic(`${real.hotspots.length} hotspots; ${real.duplicates.length} groups / ${copies} files / ${occupied} B; ` +
     `orphans ${quiet.silent.length} + ${quiet.indirect.length} (${quiet.noise} hidden); broken ${clean.total} in ${clean.groups.length} sources (${clean.noise} hidden); ` +
     `format mismatches ${formats.items.length} (${formats.noise} hidden); naming ${real.naming.length}`);
@@ -135,13 +135,16 @@ test('selection and both page levels round-trip; section/filter changes reset in
 });
 
 test('duplicates have bounded group and copy pages and exact byte counts', () => {
-  const copies = Array.from({ length: 2 * DETAIL_SIZE + 1 }, (_, i) => `prototype/copy-${i}.png`);
+  const copies = Array.from({ length: 2 * DETAIL_SIZE + 1 }, (_, i) => `viewer/copy-${i}.png`);
   const head = { hash: 'a'.repeat(64), size: 2049, paths: copies, wasted: 2049 * (copies.length - 1) };
-  const report = { ...real, duplicates: [head, ...real.duplicates], duplicate_wasted_bytes: real.duplicate_wasted_bytes + head.wasted };
+  const extra = Array.from({ length: LIST_SIZE }, (_, i) => ({ hash: (i + 256).toString(16).padStart(64, '0'),
+    size: 32, paths: [`copy-${i}/a.png`, `copy-${i}/b.png`], wasted: 32, noise: false }));
+  const report = { ...real, duplicates: [head, ...real.duplicates, ...extra],
+    duplicate_wasted_bytes: real.duplicate_wasted_bytes + head.wasted + extra.length * 32 };
   const html = render(Duplicates, report, `#/hygiene?section=duplicates&selected=${head.hash}&detailPage=3`);
   assert.equal((html.match(/data-radar-row=/g) ?? []).length, LIST_SIZE);
-  assert.match(html, /prototype\/copy-12.png/);
-  assert.doesNotMatch(html, /prototype\/copy-11.png/);
+  assert.match(html, /viewer\/copy-12.png/);
+  assert.doesNotMatch(html, /viewer\/copy-11.png/);
   assert.match(html, /2,049 位元組/);
   assert.match(html, /24,588 位元組/);
   assert.match(html, /重複占用/);
@@ -182,9 +185,9 @@ test('pending, running and failed jobs pass through usable sections and never ca
   for (const state of ['pending', 'running', 'error'] as const) {
     const partial = { ...empty(state), hotspots: real.hotspots, broken: real.broken, duplicates: real.duplicates.slice(0, 1),
       naming: [{ path: 'Bad NAME.md', rule: '^[a-z]+$', zone: 'docs' }] };
-    assert.match(render(Hotspots, partial, '#/hygiene'), /data-radar-inspect="\.tasks"/);
-    assert.match(render(Broken, partial, '#/hygiene?section=broken'), /docs\/gdd\/hero-equipment-catalog.md/);
-    assert.match(render(Duplicates, partial, '#/hygiene?section=duplicates'), /20,843,170 位元組/);
+    assert.match(render(Hotspots, partial, '#/hygiene'), /data-radar-inspect="design"/);
+    assert.match(render(Broken, partial, '#/hygiene?section=broken'), /docs\/visual-language.md/);
+    assert.ok(render(Duplicates, partial, '#/hygiene?section=duplicates').includes(`${real.duplicates[0].wasted.toLocaleString('en-US')} 位元組`));
     assert.match(render(Naming, partial, '#/hygiene?section=naming'), /\^\[a-z\]\+\$/);
     const noGroups = render(Duplicates, empty(state), '#/hygiene?section=duplicates');
     assert.match(noGroups, /尚無檢查結果/);
@@ -198,14 +201,15 @@ test('pending, running and failed jobs pass through usable sections and never ca
 test('large orphan and naming lists stay bounded with full paths, measures and rule evidence on the selected page', () => {
   const orphans = Array.from({ length: 2 * LIST_SIZE + 1 }, (_, i) => orphan(`art/unused-${i}.png`, 0, 0));
   const naming = orphans.map(item => ({ path: item.path, zone: 'art', rule: '^IMG_[0-9]+$' }));
-  const report = { ...empty('ready'), ref_scope: real.ref_scope, orphans: [...orphans, orphan('dist/b.png', 1, 1, true)], naming };
+  const ref_scope = { ...real.ref_scope, skipped: [...real.ref_scope.skipped, { ext: 'json', files: 1, reason: 'too_large' as const }] };
+  const report = { ...empty('ready'), ref_scope, orphans: [...orphans, orphan('dist/b.png', 1, 1, true)], naming };
   const html = render(Orphans, report, '#/hygiene?section=orphans&page=2');
   assert.equal((html.match(/data-radar-row=/g) ?? []).length, LIST_SIZE);
   assert.match(html, /data-radar-inspect="art\/unused-8.png"/);
   assert.match(html, /17 件/);
   assert.match(html, /已分析來源中未發現引用/);
-  assert.match(html, /已分析：md 312、ts 80、json 45/);
-  assert.match(html, /未分析：py 12（副檔名未設定）、json 1（超過 2 MiB）/);
+  assert.ok(html.includes(`已分析：${ref_scope.analysed.map(({ ext, files }) => `${ext} ${files}`).join('、')}`));
+  assert.match(html, /未分析：toml 1（副檔名未設定）、json 1（超過 2 MiB）/);
   assert.match(html, /僅被資料夾或過程檔提到/);
   assert.match(html, /<span>含過程檔與第三方<\/span><small>1 件<\/small>/);
   assert.match(html, /href="#\/assets\?path=art%2Funused-8.png&amp;preview=1"/);

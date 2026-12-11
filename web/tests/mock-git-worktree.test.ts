@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { worktreePreview } from '../mock/snapshot/git';
+import { checkDiffPreview, checkPreview } from './demoFixture';
 
 test('fixture branch shows one unstaged map edit, with a real HEAD blob and a different working file', async t => {
   Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockScenario=git-worktree&mockReadOnly=1') });
@@ -15,7 +16,7 @@ test('fixture branch shows one unstaged map edit, with a real HEAD blob and a di
   assert.ok(summary.head);
   assert.equal((await api.gitLog({ limit: 1 })).commits[0].sha, summary.head.sha);
   assert.deepEqual((await api.overview()).git, summary);
-  const path = 'ref/wc3-zombie-island/map_blp.png';
+  const path = 'reference/pier-chart.png';
   const status = await api.gitStatus();
   assert.deepEqual(status.changes, [{ path, old_path: null, status: 'modified', staged: false, kind: 'image' }]);
 
@@ -36,12 +37,9 @@ test('fixture branch shows one unstaged map edit, with a real HEAD blob and a di
   assert.equal(api.blobUrl(diff.after.rev, path), after);
   assert.notEqual(before, after);
 
-  const root = new URL('../mock/media/', import.meta.url);
-  const original = readFileSync(new URL(before, root));
-  const edited = readFileSync(new URL(after, root));
-  assert.equal(original.toString('ascii', 8, 12), 'WEBP');
-  assert.equal(edited.toString('ascii', 8, 12), 'WEBP');
+  const original = checkDiffPreview(before, diff.before.rev, diff.before.path);
+  const edited = checkDiffPreview(after, diff.after.rev, diff.after.path);
   assert.ok(!original.equals(edited));
-  assert.ok(original.equals(readFileSync(new URL(`assets-local/file/${path}.webp`, root))));
-  assert.ok(edited.equals(readFileSync(new URL('assets-local/file/ref/wc3-zombie-island/map_blp_annotated.png.webp', root))));
+  assert.ok(original.equals(checkPreview(`./assets-local/file/${path}.webp`, `file/${path}.webp`, path, 'image')));
+  assert.ok(edited.equals(checkPreview(`./assets-local/file/${worktreePreview}.webp`, `file/${worktreePreview}.webp`, worktreePreview, 'image')));
 });

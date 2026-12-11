@@ -336,6 +336,6 @@ mod tests {
         let taken = [json!({"root": "/elsewhere/Game", "catalog": "/data/repograph/game/catalog.json"})];
         assert_eq!(default_catalog(data, Path::new("/work/game"), &taken), data.join("game-75ff269b/catalog.json"));
         assert_eq!(default_catalog(data, Path::new("/elsewhere/Game"), &taken), data.join("game/catalog.json"));
-        assert_eq!(default_catalog(data, Path::new("/work/血蝕症"), &[]), data.join("project-89ad879b/catalog.json"));
+        assert_eq!(default_catalog(data, Path::new("/work/潮汐圖"), &[]), data.join("project-4e9649cf/catalog.json"));
     }
 }

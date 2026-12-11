@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { comparePath } from '../src/api/mock/order';
+import { checkDiffPreview, checkPreview, contourCommit } from './demoFixture';
 
 const bytes = (a: string, b: string) => Buffer.from(a).compare(Buffer.from(b));
-
-function media(url: string) {
-  const file = new URL(url, new URL('../mock/media/', import.meta.url));
-  file.search = '';
-  return readFileSync(file);
-}
 
 test('collation follows UTF-8 even where locale and UTF-16 disagree', () => {
   const names = ['🚀', '\uE000', '𠀀', '章', 'a', 'A', '_a', '.a', 'é', 'e\u0301', '🚀a', ''];
@@ -27,7 +21,7 @@ test('paging switch lists real, addressable images past 120, in backend order', 
   const second = await api.assets({ offset: 120 });
   assert.equal(first.offset, 0);
   assert.equal(first.items.length, 120);
-  assert.equal(first.total, 146);
+  assert.equal(first.total, 145);
   assert.equal(second.total, first.total);
   assert.equal(second.offset, 120);
   assert.equal(second.items.length, second.total - 120);
@@ -57,33 +51,25 @@ test('paging switch lists real, addressable images past 120, in backend order', 
   }
   for (const row of items) {
     assert.ok(row.size > 0 && Number.isFinite(Date.parse(row.mtime)), row.path);
-    const file = media(api.fileUrl(row.path));
-    if (row.kind === 'model') {
-      assert.equal(file.toString('ascii', 0, 4), 'glTF');
-    } else {
-      if (row.kind === 'video') assert.equal(file.toString('ascii', 4, 8), 'ftyp');
-      else {
-        assert.ok(row.width && row.height, row.path);
-        assert.equal(file.toString('ascii', 8, 12), 'WEBP');
-      }
+    checkPreview(api.fileUrl(row.path), `file/${row.path}${row.kind === 'image' ? '.webp' : ''}`, row.path, row.kind);
+    if (row.kind === 'image' || row.kind === 'video') {
+      if (row.kind === 'image') assert.ok(row.width && row.height, row.path);
       const thumbnail = api.thumbUrl(row.path, 320, row.mtime);
       assert.equal(new URL(thumbnail, 'http://mock/').searchParams.get('v'), row.mtime);
       assert.notEqual(thumbnail, api.thumbUrl(row.path, 320, row.mtime + '.next'));
-      assert.equal(media(thumbnail).toString('ascii', 8, 12), 'WEBP', row.path);
+      checkPreview(thumbnail, `file/${row.path}.webp`, row.path, row.kind);
     }
   }
-  const path = second.items.find(row => row.path.startsWith('prototype/public/ui/'))!.path;
+  const path = second.items.find(row => row.path.startsWith('viewer/public/swatches/'))!.path;
   const { revision } = await api.planned();
   await api.patchAsset(path, { status: 'approved' }, revision);
   assert.equal((await api.asset(path)).meta?.status, 'approved');
 
-  const comparison = await api.gitCommit('9f5dbb6');
+  const comparison = await api.gitCommit(contourCommit.short);
   const image = comparison.files.find(file => file.binary && file.kind === 'image')!;
   const diff = await api.gitDiff(image.path, comparison.sha);
   assert.ok(diff.before && diff.after);
-  const before = media(api.blobUrl(diff.before.rev, diff.before.path));
-  const after = media(api.blobUrl(diff.after.rev, diff.after.path));
-  assert.equal(before.toString('ascii', 8, 12), 'WEBP');
-  assert.equal(after.toString('ascii', 8, 12), 'WEBP');
+  const before = checkDiffPreview(api.blobUrl(diff.before.rev, diff.before.path), diff.before.rev, diff.before.path);
+  const after = checkDiffPreview(api.blobUrl(diff.after.rev, diff.after.path), diff.after.rev, diff.after.path);
   assert.ok(!before.equals(after), 'each side represents its own revision');
 });

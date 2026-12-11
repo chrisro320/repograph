@@ -6,29 +6,29 @@ import { catalog } from './cli-messages.mjs';
 
 const mock = catalog['zh-TW'].mock;
 
-const OVERVIEW = 'art-lab/buildings-v1/overview.jpg';
-const PREVIEWS = 'art-lab/buildings-v1/previews/';
-const BUILD_COMMAND = 'building/functional/command';
+const OVERVIEW = 'design/studies/overview.jpg';
+const PREVIEWS = 'design/studies/previews/';
+const STATION_CATEGORY = 'instrument/station/survey';
 const ROUTER_MODEL = 'perplexity/pplx-decider-v1.3-20261112';
 const OPENAI_MODEL = 'gpt-6-luna-mock';
 const scenarios = {
-  [OVERVIEW]: { router: 'building', confidence: 0.8 },
-  [`${PREVIEWS}barracks-d1.jpg`]: { router: 'building/enemy' },
-  [`${PREVIEWS}barracks-d2.jpg`]: { router: 'refusal', openai: 'building/functional/landmark', cost: 0.0003 },
-  [`${PREVIEWS}barricade-d1.jpg`]: { router: 502, openai: 'building/functional/gates-obstacles' },
-  [`${PREVIEWS}beacon-d1.jpg`]: { router: BUILD_COMMAND, confidence: 0.7 },
-  [`${PREVIEWS}beacon-d2.jpg`]: { router: 'invalid-category', openai: 'building/functional/landmark' },
-  [`${PREVIEWS}blight-forge-d1.jpg`]: { router: 'building/functional/crafting', retry: 429 },
-  [`${PREVIEWS}blight-forge-d2.jpg`]: { router: 'unclear' },
-  [`${PREVIEWS}gatehouse-d1.jpg`]: { router: 'refusal', openai: 'refusal' },
+  [OVERVIEW]: { router: 'instrument', confidence: 0.8 },
+  [`${PREVIEWS}receiver-front.jpg`]: { router: 'instrument/receiver' },
+  [`${PREVIEWS}receiver-side.jpg`]: { router: 'refusal', openai: 'instrument/marker', cost: 0.0003 },
+  [`${PREVIEWS}tripod-study.jpg`]: { router: 502, openai: 'instrument/station' },
+  [`${PREVIEWS}beacon-front.jpg`]: { router: STATION_CATEGORY, confidence: 0.7 },
+  [`${PREVIEWS}beacon-side.jpg`]: { router: 'invalid-category', openai: 'instrument/marker' },
+  'design/markers/waypoint-diamond.png': { router: 'instrument/marker/waypoint', retry: 429 },
+  'design/studies/station-proof.png': { router: 'unclear' },
+  'design/models/receiver-closed.jpg': { router: 'refusal', openai: 'refusal' },
 };
 const groupScenarios = {
-  'logo-keyed-preview.jpg': { router: 'illustration/key-art', subject: 'yes' },
-  'final-with-logo-720p-check.jpg': { router: 'illustration/key-art', subject: 'no' },
-  'u7-choice-card.png': { router: 'ui/display', subject: 'yes', subjectConfidence: 0.6 },
-  'keep-levels-d1.jpg': { router: BUILD_COMMAND, openai: BUILD_COMMAND, subject: 'refusal' },
-  'bar-fill-gold.png': { router: 'ui/display', subject: 'yes', retry: 429 },
-  'oakford_windmill_concept_v1.png': { router: 'building/functional/landmark', subject: 'yes', subjectConfidence: 0.6 },
+  'cover-mark-preview.jpg': { router: 'illustration/key-art', subject: 'yes' },
+  'cover-export-check.jpg': { router: 'illustration/key-art', subject: 'no' },
+  'widget-receiver.png': { router: 'symbol/equipment', subject: 'yes', subjectConfidence: 0.6 },
+  'beacon-front.jpg': { router: STATION_CATEGORY, openai: STATION_CATEGORY, subject: 'refusal' },
+  'scale-toggle.png': { router: 'symbol/equipment', subject: 'yes', retry: 429 },
+  'waypoint-ring.png': { router: 'instrument/marker/waypoint', subject: 'yes', subjectConfidence: 0.6 },
 };
 const stats = { normal: { openrouter: [], openai: [] }, disable: { openrouter: [], openai: [] }, invalid: 0 };
 const port = Number(process.argv[2] ?? 7912);
@@ -193,7 +193,7 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1] ?? '')) createSer
     const { common, path, category, subject, basis, ...members } = requestParts(payload, router);
     assert.match(common, subject ? mock.setPrompt : mock.assetPrompt);
     assert.equal(category.size, 47);
-    assert.match(category.get(BUILD_COMMAND), mock.category);
+    assert.match(category.get(STATION_CATEGORY), mock.category);
     assert.ok(category.has('unclear'));
 
     const disabled = Boolean(route[1]);

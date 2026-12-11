@@ -3,13 +3,13 @@ use common::send;
 use serde_json::{Value, json};
 use std::{fs, net::SocketAddr, path::Path};
 fn fixture(root: &Path) {
-    fs::write(root.join("repograph.toml"),"use=['steam-ai']\n[zones.lab]\npaths=['lab']\nrole='experiment'\n[zones.official]\npaths=['official']\nrole='production'\n[zones.guide]\npaths=['guide']\nrole='canonical'\n[zones.src]\npaths=['src']\nrole='code'\n").unwrap();
+    fs::write(root.join("repograph.toml"),"use=['public-credits']\n[zones.lab]\npaths=['lab']\nrole='experiment'\n[zones.official]\npaths=['official']\nrole='production'\n[zones.guide]\npaths=['guide']\nrole='canonical'\n[zones.src]\npaths=['src']\nrole='code'\n").unwrap();
     fs::create_dir_all(root.join("packs")).unwrap();
-    fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets/rogue-rpg/packs/steam-ai.toml"), root.join("packs/steam-ai.toml")).unwrap();
+    fs::write(root.join("packs/public-credits.toml"), "[pack]\nname='public-credits'\nlabel='Public credits'\ndescription='Protect credited artwork.'\ndetect=[]\n[[review.fields]]\nid='published_credit'\nlabel='Published credit'\ntype='bool'\nprotects=true").unwrap();
     for p in [
         "lab/used.png",
         "lab/approved.png",
-        "lab/steam.png",
+        "lab/credited.png",
         "official/tile.png",
         "guide/tile.png",
         "src/tile.png",
@@ -55,15 +55,15 @@ async fn protected_flow(root: &Path) {
     let (s, _) = json_req(
         addr,
         "PATCH",
-        &format!("{by_path}lab/steam.png"),
-        json!({"fields":{"steam_ai_disclose":true}}),
+        &format!("{by_path}lab/credited.png"),
+        json!({"fields":{"published_credit":true}}),
     )
     .await;
     assert_eq!(s, 200);
     let pairs = [
         ("lab/used.png", "used"),
         ("lab/approved.png", "approved"),
-        ("lab/steam.png", "field:steam_ai_disclose"),
+        ("lab/credited.png", "field:published_credit"),
         ("official/tile.png", "protected_zone"),
         ("guide/tile.png", "protected_zone"),
         ("src/tile.png", "protected_zone"),

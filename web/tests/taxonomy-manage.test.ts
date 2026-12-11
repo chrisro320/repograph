@@ -278,13 +278,13 @@ test('mock project edits and a complete judge proposal batch can each be undone'
   assert.equal(movedDetail.category_source, 'human');
   assert.equal(movedDetail.suggestion, null);
 
-  const reparented = await mock.patchAssetCategory(created.item.id, { parent: 'props' });
-  assert.ok(reparented.item.id.startsWith('props/'));
+  const reparented = await mock.patchAssetCategory(created.item.id, { parent: 'instrument' });
+  assert.ok(reparented.item.id.startsWith('instrument/'));
   assert.equal((await mock.asset(sample.path)).category, reparented.item.id);
 
   const deleted = await mock.deleteAssetCategory(reparented.item.id);
-  assert.deepEqual(deleted.item, { id: 'props' });
-  assert.equal((await mock.asset(sample.path)).category, 'props');
+  assert.deepEqual(deleted.item, { id: 'instrument' });
+  assert.equal((await mock.asset(sample.path)).category, 'instrument');
 
   await mock.undo();
   assert.equal((await mock.asset(sample.path)).category, reparented.item.id);
@@ -299,7 +299,7 @@ test('mock project edits and a complete judge proposal batch can each be undone'
   await assert.rejects(mock.undo(), { status: 409, code: 'conflict' });
 
   const temp = await mock.createAssetCategory({ parent: null, label: '暫存測試類' });
-  const job = await mock.startRehome({ target: temp.item.id, sources: ['building', 'props', '_none'] });
+  const job = await mock.startRehome({ target: temp.item.id, sources: ['illustration', 'instrument', '_none'] });
   t.mock.timers.tick(300);
   const mid = await mock.judge();
   assert.equal(mid.state, 'running');

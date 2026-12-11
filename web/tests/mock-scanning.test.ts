@@ -18,20 +18,20 @@ test('a canceled scan wait consumes no fault; a timed-out read gets 503 and can 
   assert.equal((await api.meta()).scan.state, 'running');
   const retry = api.assets();
   t.mock.timers.tick(1000);
-  assert.equal((await retry).total, 66);
+  assert.equal((await retry).total, 55);
   assert.equal((await api.meta()).scan.version, 1);
 
   const rebuilding = await api.rescan();
   assert.equal(rebuilding.scan.state, 'running');
   assert.equal(rebuilding.scan.version, 1);
-  assert.equal((await api.assets()).total, 66, 'does not wait for the second scan');
+  assert.equal((await api.assets()).total, 55, 'does not wait for the second scan');
   t.mock.timers.tick(1000);
   assert.equal((await api.meta()).scan.version, 2);
   const ctrl = new AbortController();
   const s = ctrl.signal;
   ctrl.abort();
-  const pending = [api.overview(s), api.tree('', undefined, s), api.text('DECISIONS.md', s), api.refs('', s),
-    api.assets(undefined, s), api.asset('example', s), api.planned(s), api.docs(s), api.doc('DECISIONS.md', s),
+  const pending = [api.overview(s), api.tree('', undefined, s), api.text('docs/decisions.md', s), api.refs('', s),
+    api.assets(undefined, s), api.asset('example', s), api.planned(s), api.docs(s), api.doc('docs/decisions.md', s),
     api.taxonomy(s), api.units(s), api.unit('missing', 'missing', s),
     api.hygiene(s), api.gitSummary(s), api.gitStatus(s), api.gitLog(undefined, s), api.gitCommit('missing', s),
     api.gitDiff('missing', undefined, s)];

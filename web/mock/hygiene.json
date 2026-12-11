@@ -1,0 +1,1802 @@
+{
+  "state": "ready",
+  "progress": {
+    "state": "ready",
+    "done": 70,
+    "total": 70,
+    "error": null
+  },
+  "hotspots": [
+    {
+      "path": "design",
+      "bytes": 700434,
+      "files": 44,
+      "zone": "studies",
+      "role": "experiment",
+      "noise": false
+    },
+    {
+      "path": "design/covers",
+      "bytes": 180692,
+      "files": 7,
+      "zone": "palette",
+      "role": "production",
+      "noise": false
+    },
+    {
+      "path": "design/studies",
+      "bytes": 170447,
+      "files": 9,
+      "zone": "studies",
+      "role": "experiment",
+      "noise": false
+    },
+    {
+      "path": "viewer",
+      "bytes": 125890,
+      "files": 106,
+      "zone": "viewer",
+      "role": "code",
+      "noise": false
+    },
+    {
+      "path": "viewer/public",
+      "bytes": 124242,
+      "files": 93,
+      "zone": "controls",
+      "role": "production",
+      "noise": false
+    },
+    {
+      "path": "design/studies/previews",
+      "bytes": 108943,
+      "files": 5,
+      "zone": "studies",
+      "role": "experiment",
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches",
+      "bytes": 95604,
+      "files": 90,
+      "zone": "controls",
+      "role": "production",
+      "noise": false
+    },
+    {
+      "path": "design/palette",
+      "bytes": 84313,
+      "files": 12,
+      "zone": "palette",
+      "role": "production",
+      "noise": false
+    },
+    {
+      "path": "design/storyboards",
+      "bytes": 81517,
+      "files": 3,
+      "zone": "studies",
+      "role": "experiment",
+      "noise": false
+    },
+    {
+      "path": "reference",
+      "bytes": 68380,
+      "files": 8,
+      "zone": "reference",
+      "role": "archive",
+      "noise": false
+    },
+    {
+      "path": "design/training",
+      "bytes": 63957,
+      "files": 2,
+      "zone": "studies",
+      "role": "experiment",
+      "noise": false
+    },
+    {
+      "path": "design/portraits",
+      "bytes": 51652,
+      "files": 5,
+      "zone": "studies",
+      "role": "experiment",
+      "noise": false
+    },
+    {
+      "path": "work-items",
+      "bytes": 36841,
+      "files": 7,
+      "zone": "tasks",
+      "role": "ephemeral",
+      "noise": true
+    },
+    {
+      "path": "design/markers",
+      "bytes": 30426,
+      "files": 3,
+      "zone": "studies",
+      "role": "experiment",
+      "noise": false
+    },
+    {
+      "path": "viewer/public/controls",
+      "bytes": 28638,
+      "files": 3,
+      "zone": "controls",
+      "role": "production",
+      "noise": false
+    },
+    {
+      "path": "design/models",
+      "bytes": 27807,
+      "files": 2,
+      "zone": "studies",
+      "role": "experiment",
+      "noise": false
+    },
+    {
+      "path": "scratch",
+      "bytes": 23515,
+      "files": 3,
+      "zone": "scratch",
+      "role": "ephemeral",
+      "noise": true
+    },
+    {
+      "path": "design/widgets",
+      "bytes": 9623,
+      "files": 1,
+      "zone": "studies",
+      "role": "experiment",
+      "noise": false
+    },
+    {
+      "path": "viewer/dist",
+      "bytes": 9474,
+      "files": 1,
+      "zone": "build",
+      "role": "ephemeral",
+      "noise": true
+    },
+    {
+      "path": "design/palette/tones",
+      "bytes": 8590,
+      "files": 8,
+      "zone": "palette",
+      "role": "production",
+      "noise": false
+    },
+    {
+      "path": "docs",
+      "bytes": 3447,
+      "files": 11,
+      "zone": "atlas",
+      "role": "canonical",
+      "noise": false
+    },
+    {
+      "path": "viewer/src",
+      "bytes": 1584,
+      "files": 12,
+      "zone": "viewer",
+      "role": "code",
+      "noise": false
+    },
+    {
+      "path": "docs/design",
+      "bytes": 1567,
+      "files": 5,
+      "zone": "atlas",
+      "role": "canonical",
+      "noise": false
+    },
+    {
+      "path": "viewer/src/sim",
+      "bytes": 472,
+      "files": 4,
+      "zone": "viewer",
+      "role": "code",
+      "noise": false
+    },
+    {
+      "path": "docs/archive",
+      "bytes": 352,
+      "files": 2,
+      "zone": "archive",
+      "role": "archive",
+      "noise": false
+    },
+    {
+      "path": "docs/drafts",
+      "bytes": 266,
+      "files": 1,
+      "zone": "atlas",
+      "role": "canonical",
+      "noise": false
+    },
+    {
+      "path": "docs/schema",
+      "bytes": 227,
+      "files": 1,
+      "zone": "atlas",
+      "role": "canonical",
+      "noise": false
+    },
+    {
+      "path": "viewer/src/ui",
+      "bytes": 209,
+      "files": 2,
+      "zone": "viewer",
+      "role": "code",
+      "noise": false
+    },
+    {
+      "path": "viewer/src/render",
+      "bytes": 95,
+      "files": 1,
+      "zone": "viewer",
+      "role": "code",
+      "noise": false
+    }
+  ],
+  "duplicates": [
+    {
+      "hash": "de4d76020cddb60e546752c4c8b34ca86ec1d81fa4e870a28b83bfe92b4d5d6e",
+      "size": 11137,
+      "paths": [
+        "reference/archived-route.png",
+        "reference/route-export-copy.png",
+        "reference/route-export-review.png"
+      ],
+      "wasted": 22274,
+      "noise": false
+    },
+    {
+      "hash": "ffed3bd0d805db070b3c2de49a0522b6b8b814916edfea5841d52837ab6d71f6",
+      "size": 9474,
+      "paths": [
+        "viewer/dist/controls/scale-toggle.png",
+        "viewer/public/controls/scale-toggle.png"
+      ],
+      "wasted": 9474,
+      "noise": true
+    }
+  ],
+  "duplicate_wasted_bytes": 31748,
+  "orphans": [
+    {
+      "path": "design/covers/cover-a-dusk.jpg",
+      "size": 25591,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/covers/cover-b-mist.jpg",
+      "size": 25865,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/covers/cover-c-crossing.jpg",
+      "size": 26248,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/covers/cover-crop-check.jpg",
+      "size": 26111,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/covers/cover-export-check.jpg",
+      "size": 25414,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/covers/cover-final.jpg",
+      "size": 24523,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/covers/cover-mark-preview.jpg",
+      "size": 26940,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/markers/waypoint-compass.png",
+      "size": 10431,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/markers/waypoint-diamond.png",
+      "size": 9921,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/markers/waypoint-ring.png",
+      "size": 10074,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/models/survey-buoy.glb",
+      "size": 7072,
+      "kind": "model",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/palette/channel-noon.jpg",
+      "size": 24616,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/palette/estuary-morning.jpg",
+      "size": 25241,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/palette/tones/tone-01.webp",
+      "size": 1130,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/palette/tones/tone-02.webp",
+      "size": 1064,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/palette/tones/tone-03.webp",
+      "size": 1064,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/palette/tones/tone-04.webp",
+      "size": 1086,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/palette/tones/tone-05.webp",
+      "size": 1096,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/palette/tones/tone-06.webp",
+      "size": 1072,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/palette/tones/tone-07.webp",
+      "size": 1026,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/palette/tones/tone-08.webp",
+      "size": 1052,
+      "kind": "image",
+      "zone": "palette",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/portraits/portrait-crew.jpg",
+      "size": 19262,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/portraits/portrait-hydrographer.png",
+      "size": 8357,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/portraits/portrait-inspector.png",
+      "size": 8343,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/portraits/portrait-pilot.png",
+      "size": 7565,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/portraits/portrait-technician.png",
+      "size": 8125,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/storyboards/sequence-01-soundings.jpg",
+      "size": 27476,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/storyboards/sequence-02-launch.jpg",
+      "size": 26903,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/storyboards/sequence-03-return.jpg",
+      "size": 27138,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/studies/contours-detail.png",
+      "size": 13204,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/studies/previews/beacon-front.jpg",
+      "size": 22803,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 1,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/studies/previews/beacon-side.jpg",
+      "size": 23059,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 1,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/studies/previews/receiver-front.jpg",
+      "size": 20586,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 1,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/studies/previews/receiver-side.jpg",
+      "size": 22207,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 1,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/studies/previews/tripod-study.jpg",
+      "size": 20288,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 1,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/studies/station-proof.png",
+      "size": 24301,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/training/station-scan.mp4",
+      "size": 15913,
+      "kind": "video",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/training/station-signal.wav",
+      "size": 48044,
+      "kind": "audio",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "design/widgets/widget-receiver.png",
+      "size": 9623,
+      "kind": "image",
+      "zone": "studies",
+      "role": "experiment",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "reference/archived-route.png",
+      "size": 11137,
+      "kind": "image",
+      "zone": "reference",
+      "role": "archive",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "reference/contours-baseline.png",
+      "size": 11584,
+      "kind": "image",
+      "zone": "reference",
+      "role": "archive",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "reference/pier-chart-markup.png",
+      "size": 12438,
+      "kind": "image",
+      "zone": "reference",
+      "role": "archive",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "reference/pier-chart.png",
+      "size": 10784,
+      "kind": "image",
+      "zone": "reference",
+      "role": "archive",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "reference/route-export-copy.png",
+      "size": 11137,
+      "kind": "image",
+      "zone": "reference",
+      "role": "archive",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "reference/route-export-review.png",
+      "size": 11137,
+      "kind": "image",
+      "zone": "reference",
+      "role": "archive",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "scratch/shots/rain-overlay.png",
+      "size": 11905,
+      "kind": "image",
+      "zone": "scratch",
+      "role": "ephemeral",
+      "via_dir": 0,
+      "ephemeral_refs": 1,
+      "noise": true
+    },
+    {
+      "path": "scratch/stale-contact-sheet.png",
+      "size": 11282,
+      "kind": "image",
+      "zone": "scratch",
+      "role": "ephemeral",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": true
+    },
+    {
+      "path": "viewer/dist/controls/scale-toggle.png",
+      "size": 9474,
+      "kind": "image",
+      "zone": "build",
+      "role": "ephemeral",
+      "via_dir": 1,
+      "ephemeral_refs": 0,
+      "noise": true
+    },
+    {
+      "path": "viewer/public/controls/marker-beacon.png",
+      "size": 9964,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/controls/sample-pin.png",
+      "size": 9200,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-001.webp",
+      "size": 1024,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-002.webp",
+      "size": 1026,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-003.webp",
+      "size": 1034,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-004.webp",
+      "size": 1140,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-005.webp",
+      "size": 1082,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-006.webp",
+      "size": 1096,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-007.webp",
+      "size": 1064,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-008.webp",
+      "size": 1118,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-009.webp",
+      "size": 1102,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-010.webp",
+      "size": 1054,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-011.webp",
+      "size": 1060,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-012.webp",
+      "size": 1010,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-013.webp",
+      "size": 1022,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-014.webp",
+      "size": 964,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-015.webp",
+      "size": 1004,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-016.webp",
+      "size": 1086,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-017.webp",
+      "size": 1002,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-018.webp",
+      "size": 1048,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-019.webp",
+      "size": 1040,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-020.webp",
+      "size": 1148,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-021.webp",
+      "size": 1070,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-022.webp",
+      "size": 1086,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-023.webp",
+      "size": 1084,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-024.webp",
+      "size": 1116,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-025.webp",
+      "size": 1092,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-026.webp",
+      "size": 1084,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-027.webp",
+      "size": 1078,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-028.webp",
+      "size": 1046,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-029.webp",
+      "size": 1040,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-030.webp",
+      "size": 980,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-031.webp",
+      "size": 1002,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-032.webp",
+      "size": 1104,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-033.webp",
+      "size": 1040,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-034.webp",
+      "size": 1036,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-035.webp",
+      "size": 1034,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-036.webp",
+      "size": 1152,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-037.webp",
+      "size": 1080,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-038.webp",
+      "size": 1104,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-039.webp",
+      "size": 1110,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-040.webp",
+      "size": 1106,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-041.webp",
+      "size": 1062,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-042.webp",
+      "size": 1032,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-043.webp",
+      "size": 1090,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-044.webp",
+      "size": 1012,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-045.webp",
+      "size": 1038,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-046.webp",
+      "size": 976,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-047.webp",
+      "size": 986,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-048.webp",
+      "size": 1100,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-049.webp",
+      "size": 1054,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-050.webp",
+      "size": 1040,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-051.webp",
+      "size": 1028,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-052.webp",
+      "size": 1132,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-053.webp",
+      "size": 1076,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-054.webp",
+      "size": 1096,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-055.webp",
+      "size": 1084,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-056.webp",
+      "size": 1114,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-057.webp",
+      "size": 1074,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-058.webp",
+      "size": 1046,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-059.webp",
+      "size": 1104,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-060.webp",
+      "size": 1032,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-061.webp",
+      "size": 1030,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-062.webp",
+      "size": 984,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-063.webp",
+      "size": 1012,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-064.webp",
+      "size": 1114,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-065.webp",
+      "size": 1048,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-066.webp",
+      "size": 1028,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-067.webp",
+      "size": 1022,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-068.webp",
+      "size": 1144,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-069.webp",
+      "size": 1094,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-070.webp",
+      "size": 1082,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-071.webp",
+      "size": 1058,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-072.webp",
+      "size": 1090,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-073.webp",
+      "size": 1082,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-074.webp",
+      "size": 1060,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-075.webp",
+      "size": 1078,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-076.webp",
+      "size": 1026,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-077.webp",
+      "size": 998,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-078.webp",
+      "size": 980,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-079.webp",
+      "size": 1002,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-080.webp",
+      "size": 1112,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-081.webp",
+      "size": 1034,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-082.webp",
+      "size": 1036,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-083.webp",
+      "size": 1042,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-084.webp",
+      "size": 1138,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-085.webp",
+      "size": 1082,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-086.webp",
+      "size": 1106,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-087.webp",
+      "size": 1066,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-088.webp",
+      "size": 1130,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-089.webp",
+      "size": 1106,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "viewer/public/swatches/swatches-090.webp",
+      "size": 1076,
+      "kind": "image",
+      "zone": "controls",
+      "role": "production",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": false
+    },
+    {
+      "path": "work-items/review/signal-trial/scan-proof.png",
+      "size": 24298,
+      "kind": "image",
+      "zone": "tasks",
+      "role": "ephemeral",
+      "via_dir": 0,
+      "ephemeral_refs": 0,
+      "noise": true
+    },
+    {
+      "path": "work-items/route-audit/route-sketch.png",
+      "size": 11640,
+      "kind": "image",
+      "zone": "tasks",
+      "role": "ephemeral",
+      "via_dir": 0,
+      "ephemeral_refs": 1,
+      "noise": true
+    }
+  ],
+  "broken": [
+    {
+      "from": "docs/design/offline-sync.md",
+      "line": 7,
+      "col": 76,
+      "raw": "../archive/export-v0.md",
+      "kind": "md_link",
+      "target": "docs/archive/export-v0.md",
+      "anchor": null,
+      "target_type": "missing",
+      "broken": true,
+      "source_zone": "atlas",
+      "source_noise": false
+    },
+    {
+      "from": "docs/visual-language.md",
+      "line": 9,
+      "col": 58,
+      "raw": "/design/explore/",
+      "kind": "md_link",
+      "target": "design/explore",
+      "anchor": null,
+      "target_type": "missing",
+      "broken": true,
+      "source_zone": "atlas",
+      "source_noise": false
+    },
+    {
+      "from": "docs/visual-language.md",
+      "line": 9,
+      "col": 96,
+      "raw": "archive/legend-draft.md",
+      "kind": "md_link",
+      "target": "docs/archive/legend-draft.md",
+      "anchor": null,
+      "target_type": "missing",
+      "broken": true,
+      "source_zone": "atlas",
+      "source_noise": false
+    },
+    {
+      "from": "viewer/src/routes.json",
+      "line": 1,
+      "col": 81,
+      "raw": "/viewer/public/controls/missing-station.png",
+      "kind": "pattern:atlas_uri",
+      "target": "viewer/public/controls/missing-station.png",
+      "anchor": null,
+      "target_type": "missing",
+      "broken": true,
+      "source_zone": "viewer",
+      "source_noise": false
+    },
+    {
+      "from": "work-items/route-audit/route.json",
+      "line": 1,
+      "col": 106,
+      "raw": "/work-items/route-audit/superseded-timing.png",
+      "kind": "pattern:atlas_uri",
+      "target": "work-items/route-audit/superseded-timing.png",
+      "anchor": null,
+      "target_type": "missing",
+      "broken": true,
+      "source_zone": "tasks",
+      "source_noise": true
+    }
+  ],
+  "naming": [],
+  "format_mismatches": [
+    {
+      "path": "design/studies/station-proof.png",
+      "ext": "png",
+      "detected": "jpg",
+      "size": 24301,
+      "zone": "studies",
+      "noise": false
+    },
+    {
+      "path": "work-items/review/signal-trial/scan-proof.png",
+      "ext": "png",
+      "detected": "jpg",
+      "size": 24298,
+      "zone": "tasks",
+      "noise": true
+    }
+  ],
+  "ref_scope": {
+    "analysed": [
+      {
+        "ext": "md",
+        "files": 15
+      },
+      {
+        "ext": "ts",
+        "files": 10
+      },
+      {
+        "ext": "json",
+        "files": 2
+      },
+      {
+        "ext": "css",
+        "files": 1
+      }
+    ],
+    "skipped": [
+      {
+        "ext": "toml",
+        "files": 1,
+        "reason": "extension"
+      }
+    ]
+  }
+}
