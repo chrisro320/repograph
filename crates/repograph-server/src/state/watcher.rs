@@ -62,6 +62,19 @@ fn cause(error: &notify::Error) -> &'static str {
     }
 }
 
+#[cfg(any(windows, test))]
+fn directory_metadata_event(kind: EventKind, ordinary_directory: impl FnOnce() -> bool) -> bool {
+    matches!(kind, EventKind::Modify(ModifyKind::Any)) && ordinary_directory()
+}
+
+#[cfg(windows)]
+fn ordinary_directory(path: &std::path::Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0)
+}
+
 pub(super) struct Events {
     app: Weak<Inner>,
     root: PathBuf,
@@ -109,6 +122,10 @@ impl Events {
             let rel = rel.as_str();
             if same_path(std::path::Path::new(rel), std::path::Path::new(".git/info/exclude")) { return rules.gitignore; }
             if below(rel, ".repograph") || rules.excluded(rel) || (cfg!(windows) && repograph_core::paths::name(rel).eq_ignore_ascii_case(".catalog.lock")) { return false; }
+            #[cfg(windows)]
+            if directory_metadata_event(event.kind, || ordinary_directory(path)) {
+                return false;
+            }
             let watches = |ignores: &IgnoreRules, root: &std::path::Path| {
                 if cfg!(target_os = "linux") { ignores.watches(path) }
                 else { ignores.watches(&root.join(rel)) }
@@ -303,6 +320,25 @@ mod tests {
     use super::*;
     use repograph_core::config::Settings;
     use std::fs;
+
+    #[test]
+    fn only_untyped_modification_of_an_ordinary_directory_is_metadata_only() {
+        use notify::event::{CreateKind, DataChange, MetadataKind, RemoveKind, RenameMode};
+
+        let modify = EventKind::Modify(ModifyKind::Any);
+        assert!(directory_metadata_event(modify, || true));
+        assert!(!directory_metadata_event(modify, || false));
+        for kind in [
+            EventKind::Any,
+            EventKind::Create(CreateKind::Folder),
+            EventKind::Remove(RemoveKind::Folder),
+            EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
+            EventKind::Modify(ModifyKind::Data(DataChange::Content)),
+            EventKind::Modify(ModifyKind::Metadata(MetadataKind::Permissions)),
+        ] {
+            assert!(!directory_metadata_event(kind, || true));
+        }
+    }
 
     #[tokio::test]
     async fn ignored_events_do_not_schedule_refresh() {
