@@ -139,15 +139,13 @@ struct LogEntry<'a> {
 pub(super) struct Audit(File);
 impl Audit {
     fn new(parent: &File) -> Result<Self> {
+        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        #[cfg(unix)]
+        let flags = flags | OFlags::APPEND;
         let fd = openat(
             parent,
             "cleanup-log.jsonl",
-            OFlags::WRONLY
-                | OFlags::APPEND
-                | OFlags::CREATE
-                | OFlags::NOFOLLOW
-                | OFlags::NONBLOCK
-                | OFlags::CLOEXEC,
+            flags,
             Mode::from_raw_mode(0o600),
         )
         .map_err(std::io::Error::from)?;
@@ -194,11 +192,19 @@ impl Audit {
     fn write(&mut self, entry: &LogEntry<'_>) -> Result<()> {
         let mut line = serde_json::to_vec(entry)?;
         line.push(b'\n');
+        #[cfg(windows)]
+        {
+            use std::io::{Seek, SeekFrom};
+            self.0.seek(SeekFrom::End(0)).context("seek cleanup log")?;
+        }
         let size = self.0.metadata()?.len();
         if let Err(e) = self.0.write_all(&line).and_then(|()| self.0.sync_data()) {
             self.0
                 .set_len(size)
                 .context("could not revert partial cleanup log entry")?;
+            #[cfg(windows)]
+            return Err(e).context("write and flush cleanup log");
+            #[cfg(unix)]
             return Err(e.into());
         }
         Ok(())

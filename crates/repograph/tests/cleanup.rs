@@ -15,7 +15,7 @@ fn run(root: &Path, catalog: &Path, args: &[&str]) -> Output {
 }
 fn ok(root: &Path, catalog: &Path, args: &[&str]) -> Value {
     let o = run(root, catalog, args);
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
     serde_json::from_slice(&o.stdout).unwrap()
 }
 #[test]

@@ -47,7 +47,6 @@ bitflags::bitflags! {
         const DIRECTORY = 8;
         const CREATE = 16;
         const EXCL = 32;
-        const APPEND = 64;
         const NONBLOCK = 0;
         const NOCTTY = 0;
         const CLOEXEC = 0;
@@ -104,8 +103,7 @@ pub(crate) fn openat(dir: &File, path: impl AsRef<Path>, flags: OFlags, _: Mode)
     let path = path.as_ref();
     let write = flags.intersects(OFlags::RDWR | OFlags::WRONLY);
     let mut access = if flags.contains(OFlags::WRONLY) { FILE_GENERIC_WRITE } else { FILE_GENERIC_READ };
-    if write { access |= FILE_GENERIC_WRITE; }
-    if flags.contains(OFlags::APPEND) { access = (access & !FILE_WRITE_DATA) | FILE_APPEND_DATA; }
+    if write { access |= FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES; }
     let disposition = if flags.contains(OFlags::EXCL) { FILE_CREATE } else if flags.contains(OFlags::CREATE) { FILE_OPEN_IF } else { FILE_OPEN };
     let options = (if flags.contains(OFlags::DIRECTORY) { FILE_DIRECTORY_FILE } else { 0 }) | (if write { FILE_WRITE_THROUGH } else { 0 });
     let file = open_relative(dir, path, access, disposition, options)?;

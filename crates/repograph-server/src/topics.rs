@@ -176,8 +176,13 @@ impl Topics {
         let dir = self.path(id)?;
         let mut line = serde_json::to_vec(record)?;
         line.push(b'\n');
-        let mut file = private_file_options(OpenOptions::new().append(true).create(true)).open(dir.join("transcript.jsonl")).map_err(|_| storage())?;
-        file.write_all(&line).and_then(|()| file.sync_data()).map_err(|_| storage())?;
+        let path = dir.join("transcript.jsonl");
+        let mut file = private_file_options(OpenOptions::new().append(true).create(true)).open(&path).map_err(|_| storage())?;
+        file.write_all(&line).map_err(|_| storage())?;
+        #[cfg(unix)]
+        file.sync_data().map_err(|_| storage())?;
+        #[cfg(windows)]
+        OpenOptions::new().write(true).open(path).and_then(|file| file.sync_data()).map_err(|_| storage())?;
         let mut topic = self.read(&dir)?;
         topic.updated = now();
         if let Some(text) = title.filter(|_| topic.title.is_empty()) {
