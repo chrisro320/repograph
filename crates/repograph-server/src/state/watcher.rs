@@ -6,7 +6,7 @@ use notify::{
 use repograph_core::{config::ScanRules, paths::{below, relative_path, repo_key, same_path}, scan::IgnoreRules};
 use serde::Serialize;
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Weak},
     time::{Duration, Instant},
 };
@@ -68,11 +68,17 @@ fn directory_metadata_event(kind: EventKind, ordinary_directory: impl FnOnce() -
 }
 
 #[cfg(windows)]
-fn ordinary_directory(path: &std::path::Path) -> bool {
+fn ordinary_directory(path: &Path) -> bool {
     use std::os::windows::fs::MetadataExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0)
+}
+
+fn same_watched_path(path: &Path, target: &Path, roots: Option<(&Path, &Path)>) -> bool {
+    same_path(path, target) || roots.and_then(|(watched, indexed)| {
+        relative_path(path, watched).zip(relative_path(target, indexed))
+    }).is_some_and(|(path, target)| same_path(path, target))
 }
 
 pub(super) struct Events {
@@ -108,13 +114,16 @@ impl Events {
         let rules = phase.index.as_ref().map_or(&self.initial, |i| &i.repo.settings.config.scan);
         let catalog = &inner.catalog_path;
         let config = phase.index.as_ref().and_then(|i| i.repo.settings.path.as_deref());
+        let roots = if cfg!(windows) {
+            phase.index.as_ref().map(|i| (self.root.as_path(), i.repo.root.as_path()))
+        } else { None };
         let mut config_event = false;
         let relevant = event.paths.iter().any(|path| {
-            if config.is_some_and(|config| same_path(config, path)) {
+            if config.is_some_and(|config| same_watched_path(path, config, roots)) {
                 config_event = true;
                 return false;
             }
-            if same_path(path, catalog) || (path.parent().is_some_and(|parent| catalog.parent().into_iter().chain(config.and_then(|p| p.parent())).any(|p| same_path(p, parent)))
+            if same_watched_path(path, catalog, roots) || (path.parent().is_some_and(|parent| catalog.parent().into_iter().chain(config.and_then(|p| p.parent())).any(|p| same_watched_path(parent, p, roots)))
                 && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(".repograph-") && n.ends_with(".tmp"))) {
                 return false;
             }
@@ -338,6 +347,17 @@ mod tests {
         ] {
             assert!(!directory_metadata_event(kind, || true));
         }
+    }
+
+    #[test]
+    fn watcher_matches_config_and_its_parent_across_root_aliases() {
+        let watched = Path::new("/temp/RUNNER~1/project");
+        let indexed = Path::new("/temp/runneradmin/project");
+        let roots = Some((watched, indexed));
+        assert!(same_watched_path(watched, indexed, roots));
+        assert!(same_watched_path(&watched.join("repograph.toml"), &indexed.join("repograph.toml"), roots));
+        assert!(!same_watched_path(&watched.join("other.toml"), &indexed.join("repograph.toml"), roots));
+        assert!(!same_watched_path(&watched.join("repograph.toml"), &indexed.with_file_name("outside").join("repograph.toml"), roots));
     }
 
     #[tokio::test]
