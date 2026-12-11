@@ -4,7 +4,7 @@ import { assetPageSize } from '../../api/hooks';
 import { prepareImage } from '../../shared/imagePreparation';
 import { modelThumbnailKey, prepareModelThumbnail } from '../../shared/modelThumbnailCache';
 import { planningAvailable } from '../../shared/planning';
-import { columnCount, galleryGap, galleryLayoutPreference, minCardWidth, wallLayout } from './galleryLayout';
+import { columnCount, galleryGap, galleryLayoutPreference, minCardWidth, wallViewportPrefix } from './galleryLayout';
 import { galleryFilterParams, galleryPageQuery, readQuery } from './galleryQuery';
 import { onlyPlans } from './gallerySelection';
 
@@ -116,15 +116,11 @@ export async function prepareGallery(params: URLSearchParams, repoRoot: string, 
     const height = window.innerHeight;
     const width = document.body.clientWidth;
     const aspect = Number(getComputedStyle(document.documentElement).getPropertyValue('--card-aspect'));
-    const maxColumns = columnCount(width, density);
-    const masonry = arrange === 'masonry';
-    let count = 0;
-    for (let columns = 1; columns <= maxColumns; columns++) {
-      const wallWidth = columns === 1 ? Math.max(1, Math.min(width - 64, minCardWidth[density])) : columns * minCardWidth[density] + (columns - 1) * galleryGap;
-      const { cells } = wallLayout({ width: wallWidth, density, arrange, aspect, count: page.total, pixelRatio: window.devicePixelRatio,
-        ratios: masonry ? page.layout : undefined, widths: masonry ? page.layout_width : undefined });
-      for (let i = cells.length - 1; i >= count; i--) if (cells[i].y < height) { count = i + 1; break; }
-    }
+    const sizes = Array.from({ length: columnCount(width, density) }, (_, i) => ({
+      width: i === 0 ? Math.max(1, Math.min(width - 64, minCardWidth[density])) : (i + 1) * minCardWidth[density] + i * galleryGap,
+    }));
+    const count = wallViewportPrefix({ density, arrange, aspect, count: page.total, pixelRatio: window.devicePixelRatio,
+      ratios: page.layout, widths: page.layout_width }, height, sizes);
     const prepare = (items: AssetItem[], offset: number) => signal.aborted ? undefined :
       Promise.all(items.slice(0, count - offset).map(item => prepareGalleryThumbnail(item, !!query.sets, repoRoot, signal)));
     const pending: (Promise<unknown> | undefined)[] = [prepare(page.items, 0)];
