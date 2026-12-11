@@ -1,6 +1,6 @@
 # RepoGraph P0–P3 工程實作與模組邊界指南
 
-> 本指南為 [repograph-platform-architecture.md](file:///mnt/data/Projects/repogarph/docs/repograph-platform-architecture.md) 的實作配套藍圖，將架構規格直接落到 Crate 依賴邊界、TypeScript 契約擴充、磁碟交易狀態機、執行期仲裁與多語言參考外掛驗收。
+> 本指南為 [repograph-platform-architecture.md](../repograph-platform-architecture.md) 的實作配套藍圖，將架構規格直接落到 Crate 依賴邊界、TypeScript 契約擴充、磁碟交易狀態機、執行期仲裁與多語言參考外掛驗收。
 
 ---
 
@@ -55,7 +55,7 @@ flowchart TB
 
 ## 二、與 `contract/api.ts` 嚴格對齊的 TypeScript 契約擴充
 
-- 新契約定義位於 `docs/architecture/contracts/extensions-v2.ts`，直接匯入既有 [api.ts](file:///mnt/data/Projects/repogarph/contract/api.ts) 的 `FileKind`、`JobState`、`Meta`、`PackInfo` 並通過嚴格模式 `tsc --noEmit` 編譯驗證。
+- 新契約定義位於 `docs/architecture/contracts/extensions-v2.ts`，直接匯入既有 [api.ts](../../contract/api.ts) 的 `FileKind`、`JobState`、`Meta`、`PackInfo` 並通過嚴格模式 `tsc --noEmit` 編譯驗證。
 - 所有新增介面沿用 `snake_case`、UTC ISO-8601 時間與 `null` 缺值語意，透過 `GET /api/extensions/summary` 惰性供應工作臺導覽與啟用統計，確保 `GET /api/meta` 維持零延遲且完全向下相容。
 - Agent CLI 採用確定性退出碼表：`0`（成功）、`2`（參數或 Schema 錯誤）、`3`（唯讀或未授權）、`4`（`TxEngine` 前像或復原衝突）、`5`（外掛崩潰、超時或回應異常）、`6`（`check@1` 診斷超出嚴重度門檻）。
 
@@ -74,8 +74,8 @@ flowchart TB
 
 ## 四、執行期仲裁、CoW 增量同步與 `git_blob` 跨提交比對（`docs/architecture/runtime-semantics.json`）
 
-- **`git_blob` 虛擬來源**：由 [blob.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/git/blob.rs) 將歷史提交內容物化至倉外唯讀快照並納入快取鍵，使 `previewer`、`extractor`、`panel`、`workbench` 與 `check` 免改程式碼就能對任意兩個 commit 的 PDF、PCB、3D 模型、字型或場景進行差異檢視。
-- **CoW 增量同步（`notify_files_changed`）**：隔離工作區依序嘗試 `fs_reflink_cow` → `hardlink_tree_with_writable_overlay` → `incremental_copy`，並由 [watcher.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/state/watcher.rs) 推送 `added`/`modified`/`deleted` 增量通知。
+- **`git_blob` 虛擬來源**：由 [blob.rs](../../crates/repograph-core/src/git/blob.rs) 將歷史提交內容物化至倉外唯讀快照並納入快取鍵，使 `previewer`、`extractor`、`panel`、`workbench` 與 `check` 免改程式碼就能對任意兩個 commit 的 PDF、PCB、3D 模型、字型或場景進行差異檢視。
+- **CoW 增量同步（`notify_files_changed`）**：隔離工作區依序嘗試 `fs_reflink_cow` → `hardlink_tree_with_writable_overlay` → `incremental_copy`，並由 [watcher.rs](../../crates/repograph-server/src/state/watcher.rs) 推送 `added`/`modified`/`deleted` 增量通知。
 - **多外掛仲裁與斷路器**：資料包依 `builtin → use 順序 → 專案設定` 疊加且最長前綴勝出；多 `extractor` 以 `facets.<plugin_id>.*` 與 `origin` 標籤加法隔離，停用即撤回；多 `previewer` 採釘選＋抽屜切換＋崩潰自動遞補；連續崩潰達 3 次自動熔斷 60 秒並可手動重設。
 - **Agent CLI 與本機 MCP 橋接**：可選的本機 stdio MCP 介面與 Agent CLI 共用同一套權限、唯讀與強制乾跑（`--dry-run`）閘門。
 

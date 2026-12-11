@@ -1,6 +1,6 @@
 # RepoGraph 平台架構深化方案：通用強主幹、介面—擴展—相容體系與多類型代碼倉庫外掛生態
 
-> **定位與核心命題**：RepoGraph 服務的對象是**各式各樣的真實代碼倉庫**（遊戲工程、前端設計系統、後端微服務與 IaC、多語言 Monorepo、AI/ML 研究倉、知識文件營運倉、跨平台行動應用、3D／影音製片倉、嵌入式硬體倉等）。本方案以 [DECISIONS.md](file:///mnt/data/Projects/repogarph/DECISIONS.md) 的「主幹零污染、外掛人工授權、安全可復原」為底線，將原本聚焦單一場景的 [workbench-v1-and-godot-design.md](file:///mnt/data/Projects/repogarph/docs/workbench-v1-and-godot-design.md) 向上昇華為**可長期演進的通用倉庫平台架構**。
+> **定位與核心命題**：RepoGraph 服務的對象是**各式各樣的真實代碼倉庫**（遊戲工程、前端設計系統、後端微服務與 IaC、多語言 Monorepo、AI/ML 研究倉、知識文件營運倉、跨平台行動應用、3D／影音製片倉、嵌入式硬體倉等）。本方案以 [DECISIONS.md](../DECISIONS.md) 的「主幹零污染、外掛人工授權、安全可復原」為底線，將原本聚焦單一場景的 [workbench-v1-and-godot-design.md](workbench-v1-and-godot-design.md) 向上昇華為**可長期演進的通用倉庫平台架構**。
 >
 > **機器可驗證規格對應**：本文件與 `docs/architecture/` 下的正式規格檔 1:1 同步並由自動化基準持續驗收，包含 `docs/architecture/trunk-primitives.json`、`docs/architecture/extension-points.json`、`docs/architecture/compatibility-policy.json`、`docs/architecture/security-rules.json`、`docs/architecture/pipelines.json` 與 `docs/architecture/roadmap.json`。
 
@@ -8,13 +8,13 @@
 
 ## 一、為何需要全面升級：以 10 類真實代碼倉庫檢視既有天花板
 
-升級前（P0 動工前基線）對照既有主幹程式碼（[kinds.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/kinds.rs)、[manifest.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/plugins/manifest.rs)、[process.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/plugins/process.rs)、[resolve.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/refs/resolve.rs)、[transaction.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/cleanup/transaction.rs)、[registry.tsx](file:///mnt/data/Projects/repogarph/web/src/app/registry.tsx)），盤點 **10 類常見真實服務目標代碼倉庫** 得出六個待突破的天花板（以下第 1–5 項已於 P0／P1 主幹與 `extensions/docs-office-suite`、`extensions/sarif-hygiene-bridge` 陸續落地，第 6 項跨平台沙箱排於 P3）：
+升級前（P0 動工前基線）對照既有主幹程式碼（[kinds.rs](../crates/repograph-core/src/kinds.rs)、[manifest.rs](../crates/repograph-core/src/plugins/manifest.rs)、[process.rs](../crates/repograph-server/src/plugins/process.rs)、[resolve.rs](../crates/repograph-core/src/refs/resolve.rs)、[transaction.rs](../crates/repograph-core/src/cleanup/transaction.rs)、[registry.tsx](../web/src/app/registry.tsx)），盤點 **10 類常見真實服務目標代碼倉庫** 得出六個待突破的天花板（以下第 1–5 項已於 P0／P1 主幹與 `extensions/docs-office-suite`、`extensions/sarif-hygiene-bridge` 陸續落地，第 6 項跨平台沙箱排於 P3）：
 
-1. **檔案類型表靜態寫死**：升級前 [kinds.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/kinds.rs) 僅內建有限副檔名，缺乏宣告式擴充與結構化屬性（頁數、資料表欄位、3D 面數、音訊響度、Schema 方言），導致 PDF、試算表、Notebook、Protobuf、Terraform、KiCad、字型與設計權杖落入黑盒 `other`（已由 `pack@2` `[kinds]` 與 `extractor@1` 補齊）。
-2. **參照解析止步於純文字正則與單層前綴**：升級前 [resolve.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/refs/resolve.rs) 僅支援基礎前綴，面對 Unity `.meta` GUID、TypeScript `@/*` 路徑別名、pnpm/Cargo 工作區成員圖、OpenAPI `$ref`、Protobuf `import` 與二進位檔內參照時容易斷鏈（已由 `pack@2` `[[references.resolvers]]` 與 `extractor@1` 補齊）。
-3. **擴充點契約斷層**：升級前 [manifest.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/plugins/manifest.rs) 僅實作 `judge@1`，[process.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/plugins/process.rs) 僅支援一次性 `judge@1` 行程（P0/P1 已擴充至通用 Supervisor 與 6 個唯讀／安全變更擴充點；常駐對話 `assistant@1` 已落地並帶來可共用的常駐工作階段監督器；常駐 `workbench@1` 排於 P2）。
-4. **寫入交易分散在各功能模組**：升級前 [transaction.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/cleanup/transaction.rs) 僅服務清理搬移，未來各類工作臺、批次動作與匯入外掛若各自寫檔將帶來損毀風險（已統一收斂為核心 `TxEngine`）。
-5. **前端畫面宿主過於靜態**：升級前 [registry.tsx](file:///mnt/data/Projects/repogarph/web/src/app/registry.tsx) 缺乏「外掛送出資料、主幹統一渲染」的通用檢視卡片、預覽器、乾跑確認框與工作臺舞台（P1 檢視／預覽／動作／健檢宿主已落地；P2 通用工作臺舞台待接續）。
+1. **檔案類型表靜態寫死**：升級前 [kinds.rs](../crates/repograph-core/src/kinds.rs) 僅內建有限副檔名，缺乏宣告式擴充與結構化屬性（頁數、資料表欄位、3D 面數、音訊響度、Schema 方言），導致 PDF、試算表、Notebook、Protobuf、Terraform、KiCad、字型與設計權杖落入黑盒 `other`（已由 `pack@2` `[kinds]` 與 `extractor@1` 補齊）。
+2. **參照解析止步於純文字正則與單層前綴**：升級前 [resolve.rs](../crates/repograph-core/src/refs/resolve.rs) 僅支援基礎前綴，面對 Unity `.meta` GUID、TypeScript `@/*` 路徑別名、pnpm/Cargo 工作區成員圖、OpenAPI `$ref`、Protobuf `import` 與二進位檔內參照時容易斷鏈（已由 `pack@2` `[[references.resolvers]]` 與 `extractor@1` 補齊）。
+3. **擴充點契約斷層**：升級前 [manifest.rs](../crates/repograph-core/src/plugins/manifest.rs) 僅實作 `judge@1`，[process.rs](../crates/repograph-server/src/plugins/process.rs) 僅支援一次性 `judge@1` 行程（P0/P1 已擴充至通用 Supervisor 與 6 個唯讀／安全變更擴充點；常駐對話 `assistant@1` 已落地並帶來可共用的常駐工作階段監督器；常駐 `workbench@1` 排於 P2）。
+4. **寫入交易分散在各功能模組**：升級前 [transaction.rs](../crates/repograph-core/src/cleanup/transaction.rs) 僅服務清理搬移，未來各類工作臺、批次動作與匯入外掛若各自寫檔將帶來損毀風險（已統一收斂為核心 `TxEngine`）。
+5. **前端畫面宿主過於靜態**：升級前 [registry.tsx](../web/src/app/registry.tsx) 缺乏「外掛送出資料、主幹統一渲染」的通用檢視卡片、預覽器、乾跑確認框與工作臺舞台（P1 檢視／預覽／動作／健檢宿主已落地；P2 通用工作臺舞台待接續）。
 6. **版本相容與跨平台治理不足**：能力協商已定型；Linux `bubblewrap` 外的跨平台（macOS / Windows / Headless CI / 離線倉）策略排於 P3 落地。
 
 ### 10 類真實代碼倉庫原型與需求矩陣
@@ -79,21 +79,21 @@ flowchart TB
 
 ### 8 大主幹原語與既有程式碼錨點
 
-1. **`trunk.file_capability_index`**（錨點：[kinds.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/kinds.rs)、[content.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/scan/content.rs)、[dimensions.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/scan/dimensions.rs)、[schema.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/config/schema.rs)）
+1. **`trunk.file_capability_index`**（錨點：[kinds.rs](../crates/repograph-core/src/kinds.rs)、[content.rs](../crates/repograph-core/src/scan/content.rs)、[dimensions.rs](../crates/repograph-core/src/scan/dimensions.rs)、[schema.rs](../crates/repograph-core/src/config/schema.rs)）
    - 保留既有 8 種粗粒度 `FileKind`（完全向下相容），疊加 `pack@2` `[kinds]` 宣告式副檔名歸類，並引入以 `(content_sha256, plugin_revision)` 為鍵的惰性結構化 `FileFacets`（頁數、資料表欄位、語系鍵、多邊形數、響度、Schema 版本等）。
-2. **`trunk.reference_dependency_graph`**（錨點：[extract/mod.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/refs/extract/mod.rs)、[resolve.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/refs/resolve.rs)、[index.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/refs/index.rs)、[protection.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/cleanup/protection.rs)）
+2. **`trunk.reference_dependency_graph`**（錨點：[extract/mod.rs](../crates/repograph-core/src/refs/extract/mod.rs)、[resolve.rs](../crates/repograph-core/src/refs/resolve.rs)、[index.rs](../crates/repograph-core/src/refs/index.rs)、[protection.rs](../crates/repograph-core/src/cleanup/protection.rs)）
    - 將「內建純文字參照」、「`pack@2` 宣告式解析器（前綴根、附屬檔鍵值映射、路徑別名表、工作區成員）」與「`extractor@1` 擷取邊」匯入同一張有向圖；清理保護、搬移防斷鏈與健檢雷達共用同一資料源，外掛停用即自動撤回其邊。
-3. **`trunk.atomic_tx_engine`**（錨點：[transaction.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/cleanup/transaction.rs)、[journal.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/cleanup/journal.rs)、[recovery.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/cleanup/recovery.rs)、[read_only.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/security/read_only.rs)）
+3. **`trunk.atomic_tx_engine`**（錨點：[transaction.rs](../crates/repograph-core/src/cleanup/transaction.rs)、[journal.rs](../crates/repograph-core/src/cleanup/journal.rs)、[recovery.rs](../crates/repograph-core/src/cleanup/recovery.rs)、[read_only.rs](../crates/repograph-server/src/security/read_only.rs)）
    - 把內建清理搬移、工作臺多槽位套用（`SwapBatch`）、檔案動作修補（`PatchSet`）與批次匯入統一收斂為單一核心交易引擎：排他鎖 → 全檔 SHA-256 前像比對（任一外部衝突即全批中止）→ 原檔與配對附屬檔備份＋WAL 日誌 → 同檔系統暫存檔原子 `rename` → 跨重啟一鍵整批復原，並在 API 與核心雙層鎖死 `--read-only`。
-4. **`trunk.derived_artifact_cache`**（錨點：[cache.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/thumbs/cache.rs)、[thumbs/mod.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/thumbs/mod.rs)、[store.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/catalog/store.rs)、[metadata.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/catalog/metadata.rs)）
+4. **`trunk.derived_artifact_cache`**（錨點：[cache.rs](../crates/repograph-core/src/thumbs/cache.rs)、[thumbs/mod.rs](../crates/repograph-core/src/thumbs/mod.rs)、[store.rs](../crates/repograph-core/src/catalog/store.rs)、[metadata.rs](../crates/repograph-core/src/catalog/metadata.rs)）
    - 嚴格位於真實倉庫外（`$XDG_CACHE_HOME/repograph/<repo_hash>/`），以 `H(source_sha256, plugin_id, revision, point, method, params)` 管理預覽幀、縮圖、擷取文字、診斷結果與暫存變更產物，並於套用時在清冊記錄 `derived_from` 血緣，確保真實專案目錄零污染。
-5. **`trunk.plugin_runtime_supervisor`**（錨點：[server/plugins/mod.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/plugins/mod.rs)、[process.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/plugins/process.rs)、[protocol.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/plugins/protocol.rs)、[core/plugins/mod.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/plugins/mod.rs)）
+5. **`trunk.plugin_runtime_supervisor`**（錨點：[server/plugins/mod.rs](../crates/repograph-server/src/plugins/mod.rs)、[process.rs](../crates/repograph-server/src/plugins/process.rs)、[protocol.rs](../crates/repograph-server/src/plugins/protocol.rs)、[core/plugins/mod.rs](../crates/repograph-core/src/plugins/mod.rs)）
    - 以語言無關的 NDJSON-over-stdio 統一監督三種執行生命週期：`one_shot`、`streaming_batch` 與 `warm_session`；內建單調遞增請求 `id`（晚到回應自動丟棄）、閒置回收、連續崩潰斷路器，以及與 `Lease`＋`CancellationToken` 聯動的即時行程群組終止。
-6. **`trunk.capability_sandbox_governance`**（錨點：[manifest.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/plugins/manifest.rs)、[package.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/plugins/package.rs)、[process.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/plugins/process.rs)、[network.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/plugins/network.rs)）
+6. **`trunk.capability_sandbox_governance`**（錨點：[manifest.rs](../crates/repograph-core/src/plugins/manifest.rs)、[package.rs](../crates/repograph-core/src/plugins/package.rs)、[process.rs](../crates/repograph-server/src/plugins/process.rs)、[network.rs](../crates/repograph-server/src/plugins/network.rs)）
    - 細粒度權限（`read` / `network` / `cost` / `exec` / `gpu` / `stage_write`）、安全解析專案外執行檔、預設無外網（`--unshare-net`）與公開 HTTPS:443 代理、專案隔離副本（`/workspace`）、升級授權差分（`needs_consent`）與資源配額控管。
-7. **`trunk.host_ui_surface_system`**（錨點：[registry.tsx](file:///mnt/data/Projects/repogarph/web/src/app/registry.tsx)、[api.ts](file:///mnt/data/Projects/repogarph/contract/api.ts)、[API.md](file:///mnt/data/Projects/repogarph/contract/API.md)、[routes/plugins.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/routes/plugins.rs)）
+7. **`trunk.host_ui_surface_system`**（錨點：[registry.tsx](../web/src/app/registry.tsx)、[api.ts](../contract/api.ts)、[API.md](../contract/API.md)、[routes/plugins.rs](../crates/repograph-server/src/routes/plugins.rs)）
    - 全站統一由主幹渲染 6 類宣告式介面宿主：`stage_workbench`、`rich_preview`、`inspector_panel`、`findings_radar`、`action_plan_dialog` 與 `assistant_drawer`。所有修改預覽（`file_action`、`importer`、`assistant`，以及日後 `workbench` 的套用）共用同一張主幹修改預覽卡。零外掛 HTML/CSS/JS，全面繼承暖紙／深石雙主題、零閃爍、零版面位移與 `UndoBar` 體驗標準。
-8. **`trunk.agent_cli_automation`**（錨點：[cli.rs](file:///mnt/data/Projects/repogarph/crates/repograph/src/cli.rs)、[args.rs](file:///mnt/data/Projects/repogarph/crates/repograph/src/cli/args.rs)、[classify.rs](file:///mnt/data/Projects/repogarph/crates/repograph/src/cli/classify.rs)、[cleanup.rs](file:///mnt/data/Projects/repogarph/crates/repograph/src/cli/cleanup.rs)）
+8. **`trunk.agent_cli_automation`**（錨點：[cli.rs](../crates/repograph/src/cli.rs)、[args.rs](../crates/repograph/src/cli/args.rs)、[classify.rs](../crates/repograph/src/cli/classify.rs)、[cleanup.rs](../crates/repograph/src/cli/cleanup.rs)）
    - 讓人與 AI 代理都能透過 `--json`、`--dry-run`、僅接受外掛識別碼（`--plugin <id>`）及確定性退出碼，無縫呼叫檢查、擷取、動作計畫、批次匯入與交易復原。
 
 ### 零外掛與優雅降級不變量
@@ -114,7 +114,7 @@ flowchart TB
 | **宣告式資料包（`pack@1` / `pack@2`）** | 專案偵測標記、雜訊目錄／檔名、附屬檔樣板（`{path}`、`{stem}`）、副檔名歸類（`[kinds]`）、宣告式參照解析器（`sidecar_guid`、`tsconfig_alias`、`workspace_package`、正則與前綴根）、單元與審閱欄位、推薦外掛 ID | 禁止夾帶任何可執行檔、腳本、命令列或外連端點；禁止自動啟用外掛 | 純資料，可安全隨倉庫啟用 |
 | **沙箱外掛（Plugin）** | 非原生格式擷取、豐富預覽渲染、互動工作臺、結構化檢視面板、語意判讀、規範健檢、安全轉換與批次匯入 | 禁止直接寫入真實倉庫或呼叫 Git；禁止讀取使用者 `$HOME` 金鑰；禁止外掛間直接點對點 RPC 耦合 | 僅限人工安裝、預設關閉、逐專案授權 |
 
-在既有 4 份內建資料包（[godot.toml](file:///mnt/data/Projects/repogarph/packs/godot.toml)、[omp-tasks.toml](file:///mnt/data/Projects/repogarph/packs/omp-tasks.toml)、[steam-ai.toml](file:///mnt/data/Projects/repogarph/packs/steam-ai.toml)、[web-public.toml](file:///mnt/data/Projects/repogarph/packs/web-public.toml)）完全零修改保留的前提下，本方案於 `packs/` 定義並實測驗證了 9 份 `pack@2` 資料包：`packs/unity.toml`、`packs/frontend-design-system.toml`、`packs/backend-api-iac.toml`、`packs/polyglot-monorepo.toml`、`packs/ai-ml-research.toml`、`packs/docs-knowledge.toml`、`packs/mobile-crossplatform.toml`、`packs/creative-3d-media.toml`、`packs/embedded-kicad.toml`，加上內建 `godot.toml` 完整涵蓋 10/10 類真實倉庫。
+在既有 4 份內建資料包（[godot.toml](../packs/godot.toml)、`omp-tasks.toml`、`steam-ai.toml`、[web-public.toml](../packs/web-public.toml)）完全零修改保留的前提下，本方案於 `packs/` 定義並實測驗證了 9 份 `pack@2` 資料包：`packs/unity.toml`、`packs/frontend-design-system.toml`、`packs/backend-api-iac.toml`、`packs/polyglot-monorepo.toml`、`packs/ai-ml-research.toml`、`packs/docs-knowledge.toml`、`packs/mobile-crossplatform.toml`、`packs/creative-3d-media.toml`、`packs/embedded-kicad.toml`，加上內建 `godot.toml` 完整涵蓋 10/10 類真實倉庫。
 
 ### 3.2 九個正交擴充點契約矩陣
 
@@ -122,7 +122,7 @@ flowchart TB
 
 | 擴充點 | 生命週期 | 核心輸入／輸出 | 寫入真實倉庫 | 宿主介面與 CLI |
 |---|---|---|---|---|
-| **`judge`**（`judge@1`） | `one_shot` | 縮圖／摘錄＋類別清單 → 分類建議、信心度與理由（100% 相容既有 [runners/decisions/plugin.toml](file:///mnt/data/Projects/repogarph/runners/decisions/plugin.toml)） | 禁止 | 模型順序設定、收件匣建議佇列；`repograph judge` |
+| **`judge`**（`judge@1`） | `one_shot` | 縮圖／摘錄＋類別清單 → 分類建議、信心度與理由（100% 相容既有 [runners/decisions/plugin.toml](../runners/decisions/plugin.toml)） | 禁止 | 模型順序設定、收件匣建議佇列；`repograph judge` |
 | **`extractor`**（`extractor@1`） | `streaming_batch` | 唯讀檔案批次＋SHA-256 → `facets`、`text_excerpt`、`refs`、`symbols` | 禁止（寫派生快取） | 已接入內文搜尋與共用引用圖；`GET /api/extracts` 提供逐檔屬性與符號，尚無符號搜尋或大綱介面 |
 | **`previewer`**（`previewer@1`） | `one_shot` | 唯讀檔案＋模式（`raster_frame`/`paged_frames`/`table_grid`/`waveform`/`structured_diff`）→ 頻外快取圖或結構資料 | 禁止（寫派生快取） | 畫廊縮圖海報、審閱抽屜豐富預覽；`repograph preview` |
 | **`panel`**（`panel@1`） | `one_shot` | 掛載點（`file_detail`/`review_drawer`/`unit_detail`/`overview`）＋路徑 → 宣告式區塊（`kv`/`table`/`badge_list`/`file_links`/`metric_bar`/`tree`） | 禁止 | 詳情頁與抽屜結構化卡片；`repograph panel` |
@@ -228,10 +228,10 @@ flowchart TB
 
 完整分期計畫、驗證模組與量化門檻見 `docs/architecture/roadmap.json`：
 
-1. **P0 — 強化通用主幹底座（已落地）**：將 `cleanup` 原子交易升級為統一 `TxEngine`；擴充 [manifest.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/plugins/manifest.rs) 支援完整擴充點與新權限；升級 [process.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/plugins/process.rs) 為通用 Supervisor；擴充 [schema.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/config/schema.rs) 與 [resolve.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/refs/resolve.rs) 支援 `packs/` 中的 `pack@2`。
-2. **P1 — 開放高槓桿唯讀與安全變更擴充點（已落地）**：落地 `extractor@1`、`previewer@1`、`panel@1`、`check@1`、`file_action@1`、`importer@1` 與主幹宣告式宿主介面（[registry.tsx](file:///mnt/data/Projects/repogarph/web/src/app/registry.tsx)、[API.md](file:///mnt/data/Projects/repogarph/contract/API.md)、[api.ts](file:///mnt/data/Projects/repogarph/contract/api.ts)），並以 `extensions/docs-office-suite` 與 `extensions/sarif-hygiene-bridge` 驗證真實跨倉庫收益。
+1. **P0 — 強化通用主幹底座（已落地）**：將 `cleanup` 原子交易升級為統一 `TxEngine`；擴充 [manifest.rs](../crates/repograph-core/src/plugins/manifest.rs) 支援完整擴充點與新權限；升級 [process.rs](../crates/repograph-server/src/plugins/process.rs) 為通用 Supervisor；擴充 [schema.rs](../crates/repograph-core/src/config/schema.rs) 與 [resolve.rs](../crates/repograph-core/src/refs/resolve.rs) 支援 `packs/` 中的 `pack@2`。
+2. **P1 — 開放高槓桿唯讀與安全變更擴充點（已落地）**：落地 `extractor@1`、`previewer@1`、`panel@1`、`check@1`、`file_action@1`、`importer@1` 與主幹宣告式宿主介面（[registry.tsx](../web/src/app/registry.tsx)、[API.md](../contract/API.md)、[api.ts](../contract/api.ts)），並以 `extensions/docs-office-suite` 與 `extensions/sarif-hygiene-bridge` 驗證真實跨倉庫收益。
 3. **常駐對話助理（`assistant@1`，已落地）**：落地常駐工作階段監督器（雙向 NDJSON、串流、取消、閒置回收、授權撤銷即終止行程群組、每專案並行上限、斷路器）、`ContextPacket` 與 `repograph context`、全站右側助理抽屜與共用修改預覽卡；主幹不含任何模型、供應商或提示詞，首個後端 `runners/pi-assistant` 包裝本機 `pi --mode rpc` 並留在主幹之外。
-4. **P2 — 常駐互動工作臺（`workbench@1`）與異質生態驗證（規劃中）**：實作 `WorkbenchManager` 與通用三欄工作臺宿主，首發落地 [workbench-v1-and-godot-design.md](file:///mnt/data/Projects/repogarph/docs/workbench-v1-and-godot-design.md) 的 `godot-workbench`（p95 ≤ 250ms、回切 ≤ 80ms），並沿用 `assistant@1` 的常駐工作階段監督器與修改預覽卡，以零主幹改動接上 `web-stage-workbench` 與 `api-contract-workbench` 驗證通用性上限。
+4. **P2 — 常駐互動工作臺（`workbench@1`）與異質生態驗證（規劃中）**：實作 `WorkbenchManager` 與通用三欄工作臺宿主，首發落地 [workbench-v1-and-godot-design.md](workbench-v1-and-godot-design.md) 的 `godot-workbench`（p95 ≤ 250ms、回切 ≤ 80ms），並沿用 `assistant@1` 的常駐工作階段監督器與修改預覽卡，以零主幹改動接上 `web-stage-workbench` 與 `api-contract-workbench` 驗證通用性上限。
 5. **P3 — 跨平台沙箱對齊與 Agent CLI 自動化（規劃中）**：實作 Linux/macOS/Windows/Headless CI 沙箱策略、設定頁 `exec` 路徑健檢與確定性退出碼 CLI 閘門。
 
 ### 明確不做清單（防止架構膨脹）
@@ -250,12 +250,12 @@ flowchart TB
 
 面對真實的大型遊戲倉、影音製片倉與多語言 Monorepo，若天真地做全量複製與全倉背景掃描，效能會在開倉瞬間崩潰。主幹以下列三條結構機制守住大倉流暢度：
 
-1. **寫時複製（CoW）隔離工作區**：`/workspace` 隔離副本優先使用檔案系統級零拷貝快照（Linux Btrfs/XFS `reflink`、macOS APFS `clonefile`），在不支援 CoW 的檔案系統上退回「唯讀硬連結樹＋可寫快取覆蓋層」，並直接連動既有檔案監看器（[watcher.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/state/watcher.rs)）只增量同步變更檔，使 50 GB 倉庫建立隔離副本只需數百毫秒且幾乎不佔額外磁碟。
+1. **寫時複製（CoW）隔離工作區**：`/workspace` 隔離副本優先使用檔案系統級零拷貝快照（Linux Btrfs/XFS `reflink`、macOS APFS `clonefile`），在不支援 CoW 的檔案系統上退回「唯讀硬連結樹＋可寫快取覆蓋層」，並直接連動既有檔案監看器（[watcher.rs](../crates/repograph-server/src/state/watcher.rs)）只增量同步變更檔，使 50 GB 倉庫建立隔離副本只需數百毫秒且幾乎不佔額外磁碟。
 2. **三級優先佇列與惰性排程**：`extractor@1` 與 `check@1` 絕不在開倉時同步掃描整倉。主幹以三級排程驅動：
    - **P0（即時互動）**：目前開啟的檔案、審閱抽屜預載窗、作用中的工作臺場景。
    - **P1（工作焦點）**：目前瀏覽目錄與 `git status` 變動檔案。
    - **P2（背景補齊）**：其餘檔案以低並發令牌桶逐批補齊並寫入內容定址快取，滑鼠移動或開啟檔案立即讓道。
-3. **雜湊復用與變更無效化**：承襲 [content.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/scan/content.rs) 的 `reuse_hashes` 策略，檔案內容未變且外掛修訂號未變時 **100% 命中派生快取**，重開 RepoGraph 與切回分支近乎零重算。
+3. **雜湊復用與變更無效化**：承襲 [content.rs](../crates/repograph-core/src/scan/content.rs) 的 `reuse_hashes` 策略，檔案內容未變且外掛修訂號未變時 **100% 命中派生快取**，重開 RepoGraph 與切回分支近乎零重算。
 
 ### 7.2 多資料包與多外掛命中同一檔案時的確定性仲裁規則
 
@@ -263,7 +263,7 @@ flowchart TB
 
 | 擴充層 | 同時命中時的仲裁規則 |
 |---|---|
-| **`pack@1` / `pack@2` 資料包** | 依 `builtin 預設` → `use = [...]` 宣告順序 → 專案 `repograph.toml` 明確設定依序疊加；附屬檔與正則樣式取聯集，`references.roots` 採最長前綴優先（沿用 [resolve.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/refs/resolve.rs) 既有語意），明確分區覆蓋推斷分區。 |
+| **`pack@1` / `pack@2` 資料包** | 依 `builtin 預設` → `use = [...]` 宣告順序 → 專案 `repograph.toml` 明確設定依序疊加；附屬檔與正則樣式取聯集，`references.roots` 採最長前綴優先（沿用 [resolve.rs](../crates/repograph-core/src/refs/resolve.rs) 既有語意），明確分區覆蓋推斷分區。 |
 | **`extractor@1`** | 各外掛的屬性與符號依 `{plugin_id, revision}` 分組，不覆寫其他來源；匯入的參照邊也帶同一份 `origin`，停用、移除或換版會撤下該來源的資料。 |
 | **`previewer@1`** | 採「主預覽器＋快速切換膠囊」模型（與 `judge@1` 主備模型順序同源）：依副檔名特異度與使用者釘選順序決定預設預覽器，審閱抽屜右上角可一鍵切換至其他相容預覽器（例如 `.xlsx` 在分頁文件檢視與資料表格間切換）。 |
 | **`panel@1` 與 `check@1`** | 天然可疊加：多個面板卡片依固定排序堆疊呈現；多個健檢外掛結果統一匯入健檢雷達，並以 `(path, line, rule_id)` 去重且保留來源外掛標記。 |
@@ -291,7 +291,7 @@ flowchart TB
 
 ## 八、倉庫型態 × 多元檔案類型能力矩陣（10 大檔案類型家族與 14 類真實倉庫）
 
-真實倉庫之所以需要 RepoGraph，不只因為程式語言多元，更因為單一倉庫內往往混雜大量**非程式碼檔案類型**。本方案將能力模型從一維「語言分類」升級為二維 **「倉庫型態 × 檔案類型家族」**（完整機器規格見 `docs/architecture/file-type-matrix.json`，實作細則見 [implementation-guide.md](file:///mnt/data/Projects/repogarph/docs/architecture/implementation-guide.md)）。
+真實倉庫之所以需要 RepoGraph，不只因為程式語言多元，更因為單一倉庫內往往混雜大量**非程式碼檔案類型**。本方案將能力模型從一維「語言分類」升級為二維 **「倉庫型態 × 檔案類型家族」**（完整機器規格見 `docs/architecture/file-type-matrix.json`，實作細則見 [implementation-guide.md](architecture/implementation-guide.md)）。
 
 ### 8.1 十大多媒體與異質檔案類型家族矩陣
 
@@ -321,6 +321,6 @@ flowchart TB
 
 ### 8.3 可編譯契約、磁碟交易驗證與雙語言實跑參考外掛
 
-- **實際通過 `tsc --noEmit` 的型別契約**：`docs/architecture/contracts/extensions-v2.ts` 直接匯入並擴展 [contract/api.ts](file:///mnt/data/Projects/repogarph/contract/api.ts)，與 `docs/architecture/crate-architecture.json` 共同確保 15 個跨 Crate 模組零循環、`repograph-core` 零 HTTP/UI 相依。
+- **實際通過 `tsc --noEmit` 的型別契約**：`docs/architecture/contracts/extensions-v2.ts` 直接匯入並擴展 [contract/api.ts](../contract/api.ts)，與 `docs/architecture/crate-architecture.json` 共同確保 15 個跨 Crate 模組零循環、`repograph-core` 零 HTTP/UI 相依。
 - **磁碟級 `TxEngine` 與執行期語意驗證**：`docs/architecture/tx-engine-spec.json` 與 `docs/architecture/runtime-semantics.json` 經真實磁碟當機回滾、外部並發修改中止、跨重啟復原、CoW `notify_files_changed` 增量同步、斷路器與 `git_blob` 跨提交虛擬快照驗證。
 - **零 SDK 鎖定雙語言實跑參考外掛**：`ref-inspector-py`（Python）與 `ref-action-node`（Node.js）已實際透過標準輸入輸出 NDJSON 子行程通過握手協商、`git_blob` 檢視、路徑穿越與畸形 JSON 模糊測試，並直接把暫存修補交由 `TxEngine` 完成真實磁碟提交與逐位元組復原。

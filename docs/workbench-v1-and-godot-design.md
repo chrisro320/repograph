@@ -2,19 +2,19 @@
 
 > 設計原則：遵循 Pi / OMP Harness 分層——**主幹只做通用、安全、可複用的核心原語，絕不出現任何引擎或專案名詞；Godot 能力全部封裝為可獨立安裝、逐專案授權的外掛**，並以獨立全功能工作臺呈現，與資產畫廊徹底解耦。
 
-> **目前狀態**：P0（通用主幹、`TxEngine`、`pack@2`）與 P1（唯讀與安全變更擴充點）已落地；本文件對應的 `workbench@1` 與 `godot-workbench` 排定於 **P2**（見 `docs/architecture/roadmap.json`），前端 `web/src/features/workbench/` 尚未動工。第六節三項決策皆已拍板並收錄於 [DECISIONS.md](file:///mnt/data/Projects/repogarph/DECISIONS.md)。
+> **目前狀態**：P0（通用主幹、`TxEngine`、`pack@2`）與 P1（唯讀與安全變更擴充點）已落地；本文件對應的 `workbench@1` 與 `godot-workbench` 排定於 **P2**（見 `docs/architecture/roadmap.json`），前端 `web/src/features/workbench/` 尚未動工。第六節三項決策皆已拍板並收錄於 [DECISIONS.md](../DECISIONS.md)。
 >
-> 總覽延伸：本文件聚焦 `workbench@1` 與首發 `godot-workbench` 的互動細節；跨 10 類真實代碼倉庫的通用主幹 8 大原語、8 個正交擴充點、相容與安全策略及完整外掛生態規劃見 [repograph-platform-architecture.md](file:///mnt/data/Projects/repogarph/docs/repograph-platform-architecture.md)。
+> 總覽延伸：本文件聚焦 `workbench@1` 與首發 `godot-workbench` 的互動細節；跨 10 類真實代碼倉庫的通用主幹 8 大原語、8 個正交擴充點、相容與安全策略及完整外掛生態規劃見 [repograph-platform-architecture.md](repograph-platform-architecture.md)。
 
 ---
 
 ## 一、核心問題與架構翻轉
 
-前一次嘗試（[12-05-scene-swap-preview/TASK.md](file:///mnt/data/Projects/repogarph/.tasks/archive/12-05-scene-swap-preview/TASK.md)）暴露出三個結構性問題：
+前一次嘗試（`12-05-scene-swap-preview/TASK.md`）暴露出三個結構性問題：
 
 1. **心智模型顛倒與畫廊耦合**：實際需求是「盯著遊戲畫面覺得某個頭像或介面醜，想直接點它、秒換候選圖看整體搭配」，而不是「逛畫廊時猜這張圖被哪個場景用到」。把預覽入口塞進畫廊迫使主幹在點每張圖時查詢外掛，污染了畫廊的單純性。
 2. **短命子程序導致 5 秒延遲**：舊版每次試換都重新跑 `godot --headless --import` 並重啟整個場景（重載 10 MB 地形網格與 4.6 MB 配置資料），每試一張約 5 秒，無法流暢連續比較。
-3. **缺少通用工作臺底座**：[manifest.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/plugins/manifest.rs) 雖宣告了 5 個擴充點，但 [process.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/plugins/process.rs) 只實作了 `judge@1` 一次性子程序；前端 [registry.tsx](file:///mnt/data/Projects/repogarph/web/src/app/registry.tsx) 也全為編譯期靜態頁面。
+3. **缺少通用工作臺底座**：[manifest.rs](../crates/repograph-core/src/plugins/manifest.rs) 雖宣告了 5 個擴充點，但 [process.rs](../crates/repograph-server/src/plugins/process.rs) 只實作了 `judge@1` 一次性子程序；前端 [registry.tsx](../web/src/app/registry.tsx) 也全為編譯期靜態頁面。
 
 **解法**：
 - 主幹新增 **`workbench@1`** 通用擴充點（常駐外掛 Session ＋ 主幹渲染的通用舞台工作臺骨架 ＋ 批次原子寫回／復原交易引擎）。
@@ -52,7 +52,7 @@ flowchart LR
 
 ### 2.1 `plugin.toml` 擴充宣告
 
-在既有 [manifest.rs](file:///mnt/data/Projects/repogarph/crates/repograph-core/src/plugins/manifest.rs) 基礎上擴充：
+在既有 [manifest.rs](../crates/repograph-core/src/plugins/manifest.rs) 基礎上擴充：
 - `Point` 新增 `Workbench`（`point = "workbench", version = 1`）。
 - `PermissionKind` 新增 `Exec`（宣告需呼叫的本機執行檔名稱，如 `godot`、`Xvfb`，**絕不可填任意路徑或命令參數**，由主幹於專案外安全路徑解析並唯讀掛載進沙箱）與 `Gpu`（宣告是否需唯讀綁定 `/dev/dri` 進行硬體渲染）。
 - 新增選填區段 `[workbench]`，**所有使用者可見名稱與文案一律由外掛宣告**，主幹不寫死：
@@ -104,7 +104,7 @@ idle_timeout_sec = 300
 
 > 安全限制：`nav_icon` 僅允許主幹內建的封閉白名單（`gamepad`、`layers`、`scissors`、`cube`、`monitor`、`wand`）；權限或 `[workbench]` 欄位變更時沿用既有 `needs_consent` 機制，強制重新授權。
 
-### 2.2 沙箱與行程治理（延伸 [process.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/plugins/process.rs) 與 [mod.rs](file:///mnt/data/Projects/repogarph/crates/repograph-server/src/plugins/mod.rs)）
+### 2.2 沙箱與行程治理（延伸 [process.rs](../crates/repograph-server/src/plugins/process.rs) 與 [mod.rs](../crates/repograph-server/src/plugins/mod.rs)）
 
 | 項目 | 規格 |
 |---|---|
@@ -173,7 +173,7 @@ idle_timeout_sec = 300
 
 ### 2.4 主幹批次安全寫回與復原引擎（沿用並升級 `swaps.rs`）
 
-直接承襲 `scene-swap-preview` 分支已驗證過的 [swaps.rs](file:///home/chris/checkouts/scene-swap-preview/crates/repograph-core/src/preview/swaps.rs) 安全機制，並由「單檔替換」升級為**通用的多檔原子批次替換（`SwapBatch`）**：
+直接承襲 `scene-swap-preview` 分支已驗證過的 `swaps.rs` 安全機制，並由「單檔替換」升級為**通用的多檔原子批次替換（`SwapBatch`）**：
 
 - **凍結原版與候選快照**：每個待套用槽位記錄 `(target_path, candidate_path, from_sha, to_sha, snapshot_file)`。
 - **全有或全無（All-or-Nothing）衝突檢查**：寫入前鎖定交易目錄，逐一驗證所有 `target_path` 磁碟現況 SHA-256 皆等於 `from_sha`；只要有一筆在外部被修改，整批中止並明確指出衝突檔案。
@@ -215,7 +215,7 @@ idle_timeout_sec = 300
 
 ### 3.1 核心突破：從 5,000ms 重啟 → <200ms 執行中記憶體熱換
 
-對照 [wc3_view.tscn](file:///mnt/data/Projects/repograph-preview-samples/rogue-copy/bledsian-godot/wc3/wc3_view.tscn) 與舊版 [preview-engine.mjs](file:///home/chris/checkouts/scene-swap-preview/runners/godot-preview/preview-engine.mjs)：
+對照 `wc3_view.tscn` 與舊版 `preview-engine.mjs`：
 - **冷啟動（進工作臺或切場景時只跑一次）**：
   1. 沿用舊版 `prepareConfig()` 在隔離副本的 `project.godot` 移除編輯器與 `godot_mcp` autoload（避免與使用者正開著的 Godot MCP 衝突），改注入輕量 `bridge.gd`。
   2. 只在首次或副本匯入快取過期時跑一次 `--headless --import`；接著於私有 `Xvfb` 啟動**常駐** `godot 4.7` 載入目標場景。
@@ -228,7 +228,7 @@ idle_timeout_sec = 300
     - `Panel` / `Button` 的 `StyleBoxTexture.texture`
     - `Sprite2D.texture`、`Sprite3D.texture`
     - `MeshInstance3D` 的 `StandardMaterial3D.albedo_texture`（如 `OakfordWindmill` 等 3D 建築貼圖）
-  - **按 `res://` 目標檔歸組**：像 [wc3_view.tscn](file:///mnt/data/Projects/repograph-preview-samples/rogue-copy/bledsian-godot/wc3/wc3_view.tscn) 裡 6 個技能按鈕共用 `button-frame.png`，會合併成同一個槽位、帶出 6 個 `rects`，換一張圖 6 個技能框同步更新，完全符合覆寫檔案後的真實結果。
+  - **按 `res://` 目標檔歸組**：像 `wc3_view.tscn` 裡 6 個技能按鈕共用 `button-frame.png`，會合併成同一個槽位、帶出 6 個 `rects`，換一張圖 6 個技能框同步更新，完全符合覆寫檔案後的真實結果。
   - **精準畫面座標計算**：針對 `project.godot` 啟用的 `canvas_items` 縮放模式，對每個 `Control` 透過 `get_global_transform_with_canvas()` 映射至實際視口正規化座標 `[0..1]`（含 `CanvasLayer` 與裁切遮罩外框如 `PortraitMask`），確保畫面上點擊精準對齊。
 - **記憶體熱替換（`swap_mode: "instant"`）**：
   1. 收到 `set_overrides` 後，透過外掛內部本機 socket 將指令送進活著的 `bridge.gd`（不重開 Godot、不跑 `--import`、不重載地形 `mesh.bin`）。
@@ -296,7 +296,7 @@ idle_timeout_sec = 300
 
 ## 六、已拍板的設計決策（對齊 `DECISIONS.md`）
 
-原三項待定設計已全部拍板並鎖定於 [DECISIONS.md](file:///mnt/data/Projects/repogarph/DECISIONS.md) 與 `docs/architecture/roadmap.json`：
+原三項待定設計已全部拍板並鎖定於 [DECISIONS.md](../DECISIONS.md) 與 `docs/architecture/roadmap.json`：
 
 1. **工作臺入口（採用選項 A）**：收納於頂部「工具」選單，專案僅啟用單一工作臺時直接顯示於頂欄（見 `DECISIONS.md#extensions.presentation`）。
 2. **尺寸差異套用策略（採用選項 A）**：顯示黃色尺寸提醒徽章，套用時仍維持**逐位元組原樣覆寫**，縮放改由獨立 `file_action@1` 處理（見 `DECISIONS.md#extensions.transactions`）。
