@@ -230,22 +230,23 @@ function run() {
       }
       return store.mutateViews(active.profile.root, op);
     });
-    function bridge(channel, fn) {
+    function bridge(channel, fn, whileOpening = false) {
       ipcMain.handle(`project:${channel}`, (event, ...args) => {
-        if (!from(event, active?.page.view) || !isProject(active.server, event.senderFrame.url)) throw new Error(t('projectSwitchDenied'));
-        return fn(...args);
+        const page = from(event, active?.page.view) ? active : whileOpening && from(event, openingPage?.view) ? openingPage : null;
+        if (!page || !isProject(page.server, event.senderFrame.url)) throw new Error(t('projectSwitchDenied'));
+        return fn(page, ...args);
       });
     }
-    bridge('list', () => listing());
-    bridge('open', id => enqueue(() => openProfile(recent(id))).then(() => undefined));
-    bridge('remove', id => {
+    bridge('list', page => listing(page.profile), true);
+    bridge('open', (_page, id) => enqueue(() => openProfile(recent(id))).then(() => undefined));
+    bridge('remove', (_page, id) => {
       if (id === active?.profile.id) throw new Error(t('removeActive'));
       const removed = store.remove(id);
       if (!removed) throw new Error(t('missingEntry'));
       removedProjects.set(id, removed);
       return listing();
     });
-    bridge('restore', id => {
+    bridge('restore', (_page, id) => {
       const removed = removedProjects.get(id);
       if (!removed) throw new Error(t('restoreEntry'));
       store.restore(removed.entry, removed.index);
@@ -257,7 +258,7 @@ function run() {
       if (canceled || !filePaths[0]) return;
       await enqueue(() => openFolder(filePaths[0]));
     });
-    bridge('read-only', value => enqueue(async () => {
+    bridge('read-only', (_page, value) => enqueue(async () => {
       const profile = active?.profile;
       if (!profile || Boolean(profile.read_only) === (value === true)) return;
       await openTarget(normalizeTarget({ ...profile, read_only: value === true }), profile, profile.last_hash);
@@ -420,10 +421,10 @@ function run() {
     if (catalog) fs.mkdirSync(path.dirname(catalog), { recursive: true });
     await openTarget({ ...target, catalog });
   }
-  function listing() {
+  function listing(current = active?.profile) {
     store.refresh();
     return {
-      current_id: active?.profile.id ?? null,
+      current_id: current?.id ?? null,
       recent: store.state.recent.map(p => {
         const [issue] = availability(p);
         return { id: p.id, name: p.name, root: p.root, config: p.config ?? null, catalog: p.catalog ?? null, read_only: Boolean(p.read_only),
