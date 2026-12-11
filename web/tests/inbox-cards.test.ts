@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AssetItem, CoverageCounts, DocSummary, SetSummary, Taxonomy } from '@contract';
 import { api as http } from '../src/api/fetch';
-import { captionHeight, columnCount, plateHeight, wallLayout } from '../src/features/assets/galleryLayout';
+import { captionHeight, columnCount, plateHeight, stableColumns, wallLayout } from '../src/features/assets/galleryLayout';
 import { assetRow, decide, docRow } from '../src/features/assets/inboxItems';
 import { pendingRoundEntry } from '../src/features/assets/inboxRound';
 import type { ReviewRound } from '../src/features/assets/inboxRound';
@@ -91,6 +91,31 @@ test('masonry keeps left-to-right reading order across minor height differences 
   const tracks = mixed.cells.slice(0, 8).map(cell => cell.x).concat(mixed.cells[9].x);
   for (const cell of mixed.cells) assert.ok(tracks.some(track => Math.abs(cell.x - track) < 0.01));
   assert.equal(mixed.cells[9].y, 0);
+});
+
+test('resizing within one column count keeps every card in the same lane and reading order', () => {
+  const ratios = Array.from({ length: 24 }, (_, i) => [460, 792, 625, 397, 1000, 1333, 750][i % 7]);
+  const widths = Array.from({ length: 24 }, (_, i) => [1152, 960, 1440, 1400, 512, 768, 1024][i % 7]);
+  const lanesAt = (width: number) => wallLayout({ width, density: 'medium', arrange: 'masonry', aspect: 1.65, count: ratios.length, ratios, widths, pixelRatio: 1 })
+    .cells.map(cell => cell.lane);
+  const reference = new Map<number, number[]>();
+  for (let width = 760; width <= 1500; width++) {
+    const columns = columnCount(width, 'medium');
+    const lanes = lanesAt(width);
+    if (!reference.has(columns)) reference.set(columns, lanes);
+    assert.deepEqual(lanes, reference.get(columns), `width ${width}`);
+  }
+});
+
+test('column count holds near a boundary instead of flipping back and forth', () => {
+  const boundary = 4 * (240 + 14) - 14;
+  assert.equal(columnCount(boundary, 'medium'), 4);
+  assert.equal(columnCount(boundary - 1, 'medium'), 3);
+  assert.equal(stableColumns(4, boundary - 10, 'medium'), 4);
+  assert.equal(stableColumns(3, boundary + 10, 'medium'), 3);
+  assert.equal(stableColumns(4, boundary - 20, 'medium'), 3);
+  assert.equal(stableColumns(3, boundary + 20, 'medium'), 4);
+  assert.equal(stableColumns(null, boundary - 1, 'medium'), 3);
 });
 
 test('a review round wraps in both directions, skips finished entries, and does not repeat the same item', () => {

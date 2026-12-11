@@ -11,6 +11,15 @@ export function columnCount(width: number, density: Density) {
   return Math.max(1, Math.floor((width + galleryGap) / (minCardWidth[density] + galleryGap)));
 }
 
+const columnHysteresis = 16;
+
+export function stableColumns(previous: number | null, width: number, density: Density) {
+  const next = columnCount(width, density);
+  if (previous === null || next === previous) return next;
+  const boundary = Math.max(next, previous) * (minCardWidth[density] + galleryGap) - galleryGap;
+  return Math.abs(width - boundary) < columnHysteresis ? previous : next;
+}
+
 export function plateHeight(width: number, aspect: number, arrange: Arrangement, ratio = 0) {
   return arrange === 'masonry' && ratio
     ? Math.max(1, Math.round((width - 2) * ratio / 1000)) + captionHeight + 2
@@ -21,12 +30,12 @@ const fullSpan: Record<Density, number> = { small: 2, medium: 3, large: 4 };
 const smallestSpan = 2;
 const upscaleLimit = 1.1;
 
-export interface WallCell { x: number; y: number; width: number; height: number }
+export interface WallCell { x: number; y: number; width: number; height: number; lane: number }
 export interface Wall { cells: WallCell[]; height: number; lanes: number; unit: number; rowCapacity: number }
 
-export function wallLayout({ width, density, arrange, aspect, count, ratios, widths, pixelRatio }: { width: number; density: Density;
-  arrange: Arrangement; aspect: number; count: number; ratios?: readonly number[]; widths?: readonly number[]; pixelRatio: number }): Wall {
-  const columns = columnCount(width, density);
+export function wallLayout({ width, density, arrange, aspect, count, ratios, widths, pixelRatio, columns: fixed }: { width: number; density: Density;
+  arrange: Arrangement; aspect: number; count: number; ratios?: readonly number[]; widths?: readonly number[]; pixelRatio: number; columns?: number }): Wall {
+  const columns = fixed ?? columnCount(width, density);
   const cells: WallCell[] = new Array(count);
   if (arrange === 'grid' || !ratios) {
     const unit = Math.max(1, (width - (columns - 1) * galleryGap) / columns);
@@ -35,51 +44,64 @@ export function wallLayout({ width, density, arrange, aspect, count, ratios, wid
       let lane = 0;
       for (let n = 1; n < columns; n++) if (tops[n] < tops[lane]) lane = n;
       const height = plateHeight(unit, aspect, arrange, ratios?.[i]);
-      cells[i] = { x: lane * (unit + galleryGap), y: tops[lane], width: unit, height };
+      cells[i] = { x: lane * (unit + galleryGap), y: tops[lane], width: unit, height, lane };
       tops[lane] += height + galleryGap;
     }
     return { cells, height: count ? Math.max(...tops) - galleryGap : 0, lanes: columns, unit, rowCapacity: columns };
   }
   const full = fullSpan[density];
   const tile = (span: number, unit: number) => span * unit + (span - 1) * galleryGap;
-  const unitFor = (lanes: number) => Math.max(1, (width - (lanes - 1) * galleryGap) / lanes);
+  const unitAt = (span: number, lanes: number) => Math.max(1, (span - (lanes - 1) * galleryGap) / lanes);
+  const widest = Math.max(width, (columns + 1) * (minCardWidth[density] + galleryGap) - galleryGap - 1);
   const fit = (i: number, unit: number, limit: number) => {
     const native = widths?.[i] ?? 0;
     let span = limit;
     if (native) while (span > smallestSpan && tile(span, unit) * pixelRatio > native * upscaleLimit) span--;
     return span;
   };
-  let lanes = columns * full, unit = unitFor(lanes);
+  let lanes = columns * full, reference = unitAt(widest, lanes);
   let small = 0;
-  for (let i = 0; i < count; i++) if (fit(i, unit, full) === smallestSpan) small++;
+  for (let i = 0; i < count; i++) if (fit(i, reference, full) === smallestSpan) small++;
   const smallView = full > smallestSpan && small * 2 > count;
   if (smallView) {
     lanes = Math.max(smallestSpan, smallestSpan * Math.round(lanes / smallestSpan));
-    unit = unitFor(lanes);
+    reference = unitAt(widest, lanes);
   }
   const feature = smallestSpan * Math.ceil(full / smallestSpan);
   const step = smallView ? smallestSpan : full;
-  const tops = new Array<number>(lanes).fill(0);
+  const plan: { at: number; slot: number; drawn: number }[] = new Array(count);
+  const planned = new Array<number>(lanes).fill(0);
   for (let i = 0; i < count; i++) {
-    const fitted = !smallView ? fit(i, unit, full) : widths?.[i] ? fit(i, unit, feature) : smallestSpan;
+    const fitted = !smallView ? fit(i, reference, full) : widths?.[i] ? fit(i, reference, feature) : smallestSpan;
     const slot = Math.min(lanes, smallView ? fitted - fitted % smallestSpan : full);
     const drawn = Math.min(slot, fitted);
-    const cellWidth = tile(drawn, unit);
+    const cellWidth = tile(drawn, reference);
     const height = plateHeight(cellWidth, aspect, arrange, ratios[i]);
     const tolerance = Math.max(24, Math.round(Math.min(height, cellWidth) * 0.5));
     let minTop = Infinity;
     for (let x = 0; x + slot <= lanes; x += step) {
       let y = 0;
-      for (let n = x; n < x + slot; n++) if (tops[n] > y) y = tops[n];
+      for (let n = x; n < x + slot; n++) if (planned[n] > y) y = planned[n];
       if (y < minTop) minTop = y;
     }
-    let at = 0, top = Infinity;
+    let at = 0, top = 0;
     for (let x = 0; x + slot <= lanes; x += step) {
       let y = 0;
-      for (let n = x; n < x + slot; n++) if (tops[n] > y) y = tops[n];
+      for (let n = x; n < x + slot; n++) if (planned[n] > y) y = planned[n];
       if (y <= minTop + tolerance) { top = y; at = x; break; }
     }
-    cells[i] = { x: at * (unit + galleryGap) + (tile(slot, unit) - cellWidth) / 2, y: top, width: cellWidth, height };
+    plan[i] = { at, slot, drawn };
+    for (let n = at; n < at + slot; n++) planned[n] = top + height + galleryGap;
+  }
+  const unit = unitAt(width, lanes);
+  const tops = new Array<number>(lanes).fill(0);
+  for (let i = 0; i < count; i++) {
+    const { at, slot, drawn } = plan[i];
+    const cellWidth = tile(drawn, unit);
+    const height = plateHeight(cellWidth, aspect, arrange, ratios[i]);
+    let top = 0;
+    for (let n = at; n < at + slot; n++) if (tops[n] > top) top = tops[n];
+    cells[i] = { x: at * (unit + galleryGap) + (tile(slot, unit) - cellWidth) / 2, y: top, width: cellWidth, height, lane: at };
     for (let n = at; n < at + slot; n++) tops[n] = top + height + galleryGap;
   }
   return { cells, height: count ? Math.max(...tops) - galleryGap : 0, lanes, unit, rowCapacity: smallView ? Math.floor(lanes / smallestSpan) : columns };

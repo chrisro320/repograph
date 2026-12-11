@@ -23,7 +23,7 @@ import { useHoverIntent } from '../../shared/hoverIntent';
 import { ObjectActions } from '../../shared/ObjectActions';
 import type { ActionLocation, ActionTarget } from '../../shared/ObjectActions';
 import { plannedKind } from './galleryQuery';
-import { captionHeight, densityLabels, galleryGap, plateHeight, usePixelRatio, wallLayout } from './galleryLayout';
+import { captionHeight, densityLabels, galleryGap, plateHeight, stableColumns, usePixelRatio, wallLayout } from './galleryLayout';
 import type { Arrangement, Density, WallCell } from './galleryLayout';
 import { prepareFileDetail, prepareGalleryThumbnail } from './galleryPreparation';
 
@@ -285,7 +285,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   const [cursor, setCursor] = useState<number | null>(null);
   const lastCursor = useRef<number | null>(null);
   const pendingFocus = useRef<number | null>(null);
-  const placed = useRef<{ lanes: number; unit: number; layout: unknown; pixelRatio: number; until: number; cells: Map<string, { x: number; y: number; width: number; height: number; plate: string }> } | null>(null);
+  const placed = useRef<{ lanes: number; unit: number; layout: unknown; pixelRatio: number; until: number; cells: Map<string, { x: number; y: number; width: number; height: number; plate: string; lane: string }> } | null>(null);
   const planned = onlyPlans(query);
   const wallView = useMemo(() => {
     const filters = new URLSearchParams(filterKey);
@@ -344,8 +344,11 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   const plates = page ? assetCount + plans.length : 0;
   const layout = arrange === 'masonry' ? page?.layout : undefined;
   const nativeWidths = arrange === 'masonry' ? page?.layout_width : undefined;
-  const wallShape = useMemo(() => wallLayout({ width, density, arrange, aspect, count: width ? plates : 0, ratios: layout, widths: nativeWidths, pixelRatio }),
-    [width, density, arrange, aspect, plates, layout, nativeWidths, pixelRatio]);
+  const [columnMemory, setColumnMemory] = useState<{ density: Density; columns: number } | null>(null);
+  const columnTarget = stableColumns(columnMemory?.density === density ? columnMemory.columns : null, width, density);
+  if (columnMemory?.density !== density || columnMemory.columns !== columnTarget) setColumnMemory({ density, columns: columnTarget });
+  const wallShape = useMemo(() => wallLayout({ width, density, arrange, aspect, count: width ? plates : 0, ratios: layout, widths: nativeWidths, pixelRatio, columns: columnTarget }),
+    [width, density, arrange, aspect, plates, layout, nativeWidths, pixelRatio, columnTarget]);
   const band = Math.max(160, Math.round(viewport / 4));
   const [scrolled, setScrolled] = useState({ start: 0, forward: true });
   const showOffset = useCallback((offset: number) => {
@@ -366,15 +369,17 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     const before = placed.current;
     const now = performance.now();
     const shape = layout ?? arrange;
-    const relayout = !!before?.cells.size && (before.lanes !== wallShape.lanes || Math.abs(before.unit - wallShape.unit) > .5 || before.layout !== shape
-      || before.pixelRatio !== pixelRatio || before.until > now);
+    const sameShape = !!before && before.lanes === wallShape.lanes && before.layout === shape && before.pixelRatio === pixelRatio;
+    const resized = sameShape && Math.abs(before.unit - wallShape.unit) > .5;
+    const relayout = !!before?.cells.size && (!sameShape || before.until > now);
     const reach = 1.5 * (scroller.current?.clientHeight ?? window.innerHeight);
-    const cells = new Map<string, { x: number; y: number; width: number; height: number; plate: string }>();
+    const cells = new Map<string, { x: number; y: number; width: number; height: number; plate: string; lane: string }>();
     let frame: DOMRect | null = null, motion: Timing | null = null;
     for (const element of root.querySelectorAll<HTMLElement>(':scope > .plate-cell[data-flip]')) {
       const { m41: x, m42: y } = new DOMMatrixReadOnly(element.style.transform);
       const key = element.dataset.flip!, width = element.offsetWidth, height = parseFloat(element.style.height), plate = element.style.getPropertyValue('--plate-height');
-      cells.set(key, { x, y, width, height, plate });
+      const lane = element.dataset.lane ?? '';
+      cells.set(key, { x, y, width, height, plate, lane });
       const previous = before?.cells.get(key);
       if (previous && Math.abs(previous.width - width) <= .5 && Math.abs(previous.height - height) > .5) {
         motion ??= spring('smooth');
@@ -387,13 +392,14 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       const moved = !!previous && (Math.abs(previous.x - x) > .5 || Math.abs(previous.y - y) > .5 || Math.abs(previous.width - width) > .5);
       const running = element.getAnimations().find(animation => animation.id === 'reflow');
       if (!moved && !(relayout && !previous)) continue;
+      if (resized && previous?.lane === lane) continue;
       frame ??= root.getBoundingClientRect();
       motion ??= spring('smooth');
       let from = previous;
       if (running && previous) {
         const box = element.getBoundingClientRect();
         const shrink = box.width / width;
-        from = { x: box.left - frame.left - shrink * (x - previous.x), y: box.top - frame.top - shrink * (y - previous.y), width: shrink * previous.width, height, plate };
+        from = { x: box.left - frame.left - shrink * (x - previous.x), y: box.top - frame.top - shrink * (y - previous.y), width: shrink * previous.width, height, plate, lane };
         running.cancel();
       }
       if (!from || Math.abs(from.y - y) > reach) {
@@ -725,7 +731,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
               plate = <div className="atlas-card plate plate-placeholder" aria-hidden="true"><Skeleton variant="tile" label="讀取資產…" /></div>;
             }
           }
-          return <div key={asset?.path ?? plan?.id ?? i} data-flip={asset?.path ?? plan?.id ?? i} data-index={i} role="presentation" className="plate-cell" data-selected={current || undefined} style={{ width: cell.width, height: cell.height,
+          return <div key={asset?.path ?? plan?.id ?? i} data-flip={asset?.path ?? plan?.id ?? i} data-index={i} data-lane={cell.lane} role="presentation" className="plate-cell" data-selected={current || undefined} style={{ width: cell.width, height: cell.height,
             transform: `translate(${cell.x}px, ${cell.y}px)`, '--plate-height': `${cell.height - captionHeight - 2}px` } as CSSProperties}>{plate}</div>;
         })}
       </SlidingSelection>
