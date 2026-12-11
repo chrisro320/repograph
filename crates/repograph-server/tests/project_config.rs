@@ -38,8 +38,8 @@ async fn first_organize_edit_creates_a_config_beside_the_external_catalog() {
     let root = repo.path();
     fs::write(root.join("pic.png"), b"png").unwrap();
     fs::write(root.join("notes.md"), "# Notes\n").unwrap();
-    let catalog = data.path().join("fixture/catalog.json");
-    let companion = data.path().join("fixture/repograph.toml");
+    let catalog = data.path().join("fixture").join("catalog.json");
+    let companion = catalog.with_file_name("repograph.toml");
     fs::create_dir_all(catalog.parent().unwrap()).unwrap();
     let s = Server::start(root, &catalog).await;
     let meta = s.api("GET", "/api/meta", Value::Null, 200).await;
@@ -76,7 +76,7 @@ async fn first_organize_edit_creates_a_config_beside_the_external_catalog() {
     fs::write(&companion, "[[taxonomy.assets]]\nid = \"kept\"\nlabel = \"Kept\"\n").unwrap();
     let reopened = Server::start(root, &catalog).await;
     let meta = reopened.api("GET", "/api/meta", Value::Null, 200).await;
-    assert_eq!(meta["config_path"], json!(companion));
+    assert_eq!(meta["config_path"], json!(companion.canonicalize().unwrap()));
     let taxonomy = reopened.api("GET", "/api/taxonomy", Value::Null, 200).await;
     assert_eq!(taxonomy["assets"][0]["id"], "kept");
 }

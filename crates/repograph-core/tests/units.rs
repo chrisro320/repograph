@@ -116,7 +116,7 @@ fn manifest_metadata_uses_only_the_first_64_kib_of_text() {
                 "binary",
                 b"---\nstatus: active\n---\n# Not text\n\xff".to_vec(),
             ),
-            ("nul", b"---\nstatus: active\n---\n# Not text\n\0".to_vec()),
+            ("nul-byte", b"---\nstatus: active\n---\n# Not text\n\0".to_vec()),
             (
                 "late",
                 format!(
@@ -145,7 +145,7 @@ fn manifest_metadata_uses_only_the_first_64_kib_of_text() {
     for ty in list["types"].as_array().unwrap() {
         let units = ty["groups"][0]["units"].as_array().unwrap();
         assert_eq!(units.len(), 4);
-        for (u, title) in units.iter().zip(["binary", "late", "nul", "Early heading"]) {
+        for (u, title) in units.iter().zip(["binary", "late", "nul-byte", "Early heading"]) {
             assert_eq!(u["title"], title);
             assert_eq!(u["status"], Value::Null);
         }

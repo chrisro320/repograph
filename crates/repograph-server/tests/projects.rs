@@ -43,7 +43,8 @@ async fn switching_projects_shares_the_desktop_list_without_losing_the_current_p
     })).unwrap()).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let places = repograph_server::Places { state: file.clone(), data: home.path().join("data/repograph") };
+    let data = home.path().join("data").join("repograph");
+    let places = repograph_server::Places { state: file.clone(), data: data.clone() };
     let router = repograph_server::workspace(a.clone(), None, None, addr.port(), false, None, places).unwrap();
     let server = tokio::spawn(repograph_server::listen(listener, router));
     let get = |path: String| async move { send(addr, "GET", &path, "", "").await.json() };
@@ -110,7 +111,7 @@ async fn switching_projects_shares_the_desktop_list_without_losing_the_current_p
     let opened = call("POST", "/api/projects/open", json!({"root": fresh}).to_string()).await;
     assert_eq!(opened.status, 200, "{}", opened.json());
     let meta = get("/api/meta".into()).await;
-    let catalog = home.path().join("data/repograph/fresh-notes/catalog.json");
+    let catalog = data.join("fresh-notes").join("catalog.json");
     assert_eq!(meta["repo_root"], json!(fresh.canonicalize().unwrap()));
     assert_eq!(meta["catalog_path"], json!(catalog));
     assert_eq!(meta["read_only"], false);

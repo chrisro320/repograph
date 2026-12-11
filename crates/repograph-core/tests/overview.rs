@@ -128,17 +128,17 @@ fn ephemeral_hotspots_count_only_ephemeral_files_split_at_most_twice_and_rank_wi
         ("staging/kept/scratch-sub/x.bin", 120),
         ("flat/own.bin", 600),
         ("flat/minor/d.bin", 100),
-        ("aux/a/data.bin", 80),
-        ("aux/b/data.bin", 80),
-        ("aux/c/data.bin", 80),
-        ("aux/d/data.bin", 80),
-        ("aux/empty/data.bin", 0),
+        ("auxiliary/a/data.bin", 80),
+        ("auxiliary/b/data.bin", 80),
+        ("auxiliary/c/data.bin", 80),
+        ("auxiliary/d/data.bin", 80),
+        ("auxiliary/empty/data.bin", 0),
     ] {
         create(root, path).set_len(bytes).unwrap();
     }
     let i = index(
         root,
-        "[zones.scratch]\npaths=['staging','flat','aux','staging/kept/scratch-sub']\nrole='ephemeral'\n\
+        "[zones.scratch]\npaths=['staging','flat','auxiliary','staging/kept/scratch-sub']\nrole='ephemeral'\n\
          [zones.kept]\npaths=['staging/kept']\nrole='production'",
     );
     let h = Hygiene::default();
@@ -154,8 +154,8 @@ fn ephemeral_hotspots_count_only_ephemeral_files_split_at_most_twice_and_rank_wi
             ("staging/first/bundle", 400, 1),
             ("staging/second", 300, 1),
             ("staging/kept/scratch-sub", 120, 1),
-            ("aux/a", 80, 1),
-            ("aux/b", 80, 1),
+            ("auxiliary/a", 80, 1),
+            ("auxiliary/b", 80, 1),
         ],
     );
     let eph_bytes: u64 = o.zones.iter().filter(|z| z.role == ZoneRole::Ephemeral).map(|z| z.bytes).sum();
