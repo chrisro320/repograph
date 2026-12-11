@@ -5,7 +5,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { DocShelves, DocSummary, UnitSummary, UnitType } from '@contract';
 import { navigation } from '../src/app/registry';
-import { changeNavPlacement, readNavPreferences, saveNavPreferences, undoNavPlacement } from '../src/app/navPreferences';
 import { directorySections, readDocLocation, shelfCount, shelfKey, shelfSection } from '../src/features/docs/groups';
 import { href, parseHash } from '../src/routes';
 import { DocShelf } from '../src/features/docs/DocShelf';
@@ -104,26 +103,25 @@ test('reading links from page two retain the result scope, and a default route d
   assert.equal(readDocLocation(new URLSearchParams('page=-2')).page, undefined);
 });
 
-test('media composition promotes the gallery only at both count and share thresholds', () => {
+test('the sidebar groups every destination and orders browsing by project composition', () => {
+  const keys = (result: ReturnType<typeof navigation>) => result.groups.map(group => [group.label, group.entries.map(entry => entry.key)]);
   const rich = { files: 80, media: 8, docs: 16, code: 37 };
-  const { primary, maintenance } = navigation(types, rich, true);
-  assert.deepEqual(primary.map(entry => entry.key), ['overview', 'assets', 'docs']);
-  assert.deepEqual(maintenance.map(entry => entry.key), ['tree', 'git', 'hygiene', 'cleanup', 'units:visits', 'units:albums']);
+  assert.deepEqual(keys(navigation(types, rich, true)), [
+    ['瀏覽', ['overview', 'assets', 'docs', 'tree']],
+    ['整理', ['inbox', 'units:visits', 'units:albums', 'cleanup']],
+    ['檢查', ['hygiene', 'git']],
+  ]);
   for (const sparse of [{ ...rich, media: 7 }, { ...rich, files: 81 }, { ...rich, media: 0 }]) {
-    const { primary, maintenance } = navigation(types, sparse, false);
-    assert.deepEqual(primary.map(entry => entry.key), ['overview', 'tree', 'units:visits', 'units:albums', 'docs']);
-    assert.deepEqual(maintenance.map(entry => entry.key), ['assets', 'hygiene', 'cleanup']);
+    assert.deepEqual(keys(navigation(types, sparse, false))[0], ['瀏覽', ['overview', 'tree', 'docs', 'assets']]);
+    assert.deepEqual(keys(navigation(types, sparse, false))[2], ['檢查', ['hygiene']]);
   }
-  const bare = navigation([], { files: 0, media: 0, docs: 0, code: 0 }, false);
-  assert.deepEqual(bare.primary.map(entry => entry.key), ['overview', 'tree']);
-  assert.deepEqual(bare.maintenance.map(entry => entry.key), ['docs', 'assets', 'hygiene', 'cleanup']);
-  const docsOnly = navigation([], { files: 20, media: 0, docs: 20, code: 0 }, false);
-  assert.deepEqual(docsOnly.primary.map(entry => entry.key), ['overview', 'docs', 'tree']);
+  assert.deepEqual(keys(navigation([], { files: 0, media: 0, docs: 0, code: 0 }, false))[0], ['瀏覽', ['overview', 'tree', 'docs', 'assets']]);
+  assert.deepEqual(keys(navigation([], { files: 20, media: 0, docs: 20, code: 0 }, false))[0], ['瀏覽', ['overview', 'docs', 'tree', 'assets']]);
 });
 
 test('declared units keep distinct links to their directories even when empty', () => {
-  const { primary } = navigation(types, { files: 20, media: 0, docs: 4, code: 6 }, true);
-  const units = primary.filter(entry => entry.view === 'units');
+  const { entries } = navigation(types, { files: 20, media: 0, docs: 4, code: 6 }, true);
+  const units = entries.filter(entry => entry.view === 'units');
   assert.deepEqual(units.map(entry => [entry.type, entry.section.label]), [['visits', '踏查場次'], ['albums', '照片集']]);
   for (const entry of units) {
     const directory = parseHash(href(entry.view, { type: entry.type }));
@@ -133,34 +131,4 @@ test('declared units keep distinct links to their directories even when empty', 
   }
   const detail = parseHash(href('units', { type: first.type, id: first.id }));
   assert.deepEqual([detail.view, detail.params.get('type'), detail.params.get('id')], ['units', first.type, first.id]);
-});
-
-test('personal placement overrides automatic composition independently per project and can be restored', () => {
-  const files = new Map<string, string>();
-  const storage = {
-    getItem: (key: string) => files.get(key) ?? null,
-    setItem: (key: string, value: string) => { files.set(key, value); },
-    removeItem: (key: string) => { files.delete(key); },
-  };
-  const composition = { files: 58, media: 0, docs: 16, code: 37 };
-  const placement = (root: string) => navigation(types, composition, false, readNavPreferences(root, storage));
-  const automatic = placement('/first').primary.map(entry => entry.key);
-  const previous = readNavPreferences('/first', storage);
-  saveNavPreferences('/first', { tree: 'tools', assets: 'primary', 'units:albums': 'tools', git: 'primary' }, storage);
-  const pinned = placement('/first');
-  assert.deepEqual(pinned.primary.map(entry => entry.key), ['overview', 'units:visits', 'docs', 'assets']);
-  assert.deepEqual(pinned.maintenance.map(entry => entry.key), ['tree', 'units:albums', 'hygiene', 'cleanup']);
-  assert.deepEqual(placement('/second').primary.map(entry => entry.key), automatic);
-  saveNavPreferences('/first', previous, storage);
-  assert.deepEqual(placement('/first').primary.map(entry => entry.key), automatic);
-});
-
-test('unpin replaces the pin receipt and undo restores the intermediate pinned placement', () => {
-  const pinned = changeNavPlacement({ docs: 'tools' }, 'assets', '資產畫廊', 'primary');
-  const unpinned = changeNavPlacement(pinned.value, 'assets', '資產畫廊', 'tools');
-  assert.equal(pinned.notice?.message, '已將「資產畫廊」固定至主要導覽');
-  assert.equal(unpinned.notice?.message, '已將「資產畫廊」移到工具選單');
-  const restored = undoNavPlacement(unpinned);
-  assert.deepEqual(restored.value, { docs: 'tools', assets: 'primary' });
-  assert.equal(restored.notice, undefined);
 });

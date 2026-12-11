@@ -17,8 +17,7 @@
   --elevation-3: 0 2px 6px #00000059, 0 24px 56px #0000006b;
 }
 :root[data-skin='satin'] { --card-shadow: var(--bevel), var(--elevation-1); --float-shadow: var(--bevel), var(--elevation-3); }
-:root[data-skin='satin'] :is(.app-header, .atlas-directory, .panel, .atlas-card, .settings-card, .button:not(.quiet), .context-menu, .header-popover, .taxonomy-picker-popup, .manage-undo-bar) { background-image: var(--sheen); }
-:root[data-skin='satin'] .app-header { box-shadow: var(--elevation-1); }
+:root[data-skin='satin'] :is(.atlas-directory, .panel, .atlas-card, .settings-card, .button:not(.quiet), .context-menu, .header-popover, .taxonomy-picker-popup, .manage-undo-bar) { background-image: var(--sheen); }
 :root[data-skin='satin'] :is(.context-menu, .header-popover) { box-shadow: var(--float-shadow); }
 :root[data-skin='satin'] .button:not(.quiet, .primary) { background-color: var(--raised); box-shadow: var(--card-shadow); }
 :root[data-skin='satin'] .button:not(.quiet, .primary):hover:not(:disabled) { background-color: var(--wash); }
@@ -172,8 +171,8 @@
 
 :root:is([data-translucent], [data-skin='satin']) body::before { content: ''; position: fixed; inset: 0; z-index: var(--z-behind); pointer-events: none; background: var(--ambient), var(--paper); }
 :root[data-translucent] body::after { content: ''; position: fixed; inset: 0; z-index: var(--z-behind); pointer-events: none; background: var(--grain); opacity: var(--grain-strength); mix-blend-mode: soft-light; }
-:root[data-translucent] .app-header { background: var(--glass-chrome); }
-:root[data-translucent] :is(.app-header, .panel:not(.asset-aside > .panel), .atlas-directory, .cleanup-room .cleanup-toolbox, .git-view .git-commit-summary,
+:root[data-translucent] .app-sidebar { background: var(--glass-chrome); }
+:root[data-translucent] :is(.panel:not(.asset-aside > .panel), .atlas-directory, .cleanup-room .cleanup-toolbox, .git-view .git-commit-summary,
   .gallery-feature .plan-actions, .set-candidate-receipt, .bd2-path-jump, .set-drawer-embedded .set-drawer-footer, .patch-table th, .markdown-table-wide thead th) {
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);

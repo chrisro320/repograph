@@ -80,6 +80,9 @@ code, kbd, pre { font-family: var(--font-code); }
 .page-heading h1 { font: 600 clamp(1.375rem, 1.5vw, 1.75rem)/1.25 var(--font-display); letter-spacing: -.025em; overflow-wrap: anywhere; }
 .page-collection { color: var(--muted); font-size: var(--xs); }
 .heading-tools { flex: none; display: flex; align-items: center; gap: var(--space-2); }
+.directory-toggle { flex: none; inline-size: 34px; block-size: 34px; color: var(--muted); }
+.directory-toggle[aria-expanded='true'] { color: var(--ink); }
+.directory-toggle + .page-heading-title { margin-inline: calc(var(--space-2) - var(--space-4)) auto; }
 .panel {
   min-inline-size: 0; position: sticky; inset-block-start: var(--header-height); align-self: start; padding: var(--space-6) var(--space-5) var(--space-7);
   max-block-size: calc(100dvh - var(--header-height)); min-block-size: calc(100dvh - var(--header-height)); overflow-y: auto; scrollbar-gutter: stable;

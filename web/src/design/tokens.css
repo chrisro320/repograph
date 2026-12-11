@@ -96,7 +96,7 @@
   --z-menu: 80;
   --card-aspect: 1.65;
   --card-min: 17.5rem;
-  --header-height: 58px;
+  --header-height: 0px;
   --preferred-drawer: var(--drawer-user, clamp(300px, 22vw, 404px));
   --drawer: var(--preferred-drawer);
   --gutter: clamp(18px, 2vw, 32px);
@@ -162,7 +162,7 @@
   :root { --drawer: 300px; }
 }
 @media (max-width: 900px) {
-  :root { --header-height: 94px; --drawer: 280px; }
+  :root { --drawer: 280px; }
 }
 @media (max-width: 540px) {
   :root { --gutter: var(--space-3); }

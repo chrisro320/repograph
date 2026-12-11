@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { changeNavPlacement, undoNavPlacement } from '../src/app/navPreferences';
-import type { NavSettings } from '../src/app/navPreferences';
 import { createPageUndo, presentPageUndo } from '../src/shared/pageUndo';
 
 test('Ctrl+Z after a nav unpin restores the pin before undoing an earlier repository change', () => {
@@ -14,11 +12,11 @@ test('Ctrl+Z after a nav unpin restores the pin before undoing an earlier reposi
     const repo = Symbol(), nav = Symbol();
     let title = '新標題';
     const removeRepo = page.register(repo, { message: '已重新命名文件' }, true, () => { title = '原標題'; removeRepo(); }, '已重新命名文件');
-    let settings: NavSettings = changeNavPlacement({ tree: 'primary' }, 'tree', '專案結構', 'tools');
-    const removeNav = page.register(nav, settings.notice!, true, () => { settings = undoNavPlacement(settings); removeNav(); }, settings.notice!.message);
+    let placement = 'tools';
+    const removeNav = page.register(nav, { message: '已移到工具選單' }, true, () => { placement = 'primary'; removeNav(); }, '已移到工具選單');
     assert.equal(page.snapshot().foreground, nav);
     assert.equal(shortcut(), false);
-    assert.equal(settings.value.tree, 'primary');
+    assert.equal(placement, 'primary');
     assert.equal(title, '新標題');
     assert.equal(page.snapshot().foreground, repo);
     assert.equal(shortcut(), false);
@@ -48,9 +46,9 @@ test('resuming a repository owner with its old receipt does not steal the visibl
 test('after undoing a document edit the success notice offers the earlier nav undo, even from a focused checkbox', () => {
   const page = createPageUndo();
   const nav = Symbol(), docs = Symbol();
-  let settings = changeNavPlacement({ tree: 'primary' }, 'tree', '專案結構', 'tools');
-  const navLabel = settings.notice!.message;
-  const removeNav = page.register(nav, settings.notice!, true, () => { settings = undoNavPlacement(settings); removeNav(); }, navLabel);
+  let placement = 'tools';
+  const navLabel = '已移到工具選單';
+  const removeNav = page.register(nav, { message: navLabel }, true, () => { placement = 'primary'; removeNav(); }, navLabel);
   let title = '新標題';
   const removeDocs = page.register(docs, { message: '已重新命名文件' }, true, () => {
     title = '原標題';
@@ -59,12 +57,12 @@ test('after undoing a document edit the success notice offers the earlier nav un
   }, '已重新命名文件');
   page.undo();
   assert.equal(title, '原標題');
-  assert.equal(settings.value.tree, 'tools');
+  assert.equal(placement, 'tools');
   const success = presentPageUndo(page.snapshot(), docs, true, page.undo);
   assert.equal(success.visible, true);
   assert.equal(success.alternate, navLabel);
   let prevented = false;
   page.keydown({ key: 'z', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, target: { tagName: 'INPUT', type: 'checkbox' } as unknown as EventTarget, preventDefault() { prevented = true; } });
   assert.equal(prevented, true);
-  assert.equal(settings.value.tree, 'primary');
+  assert.equal(placement, 'primary');
 });

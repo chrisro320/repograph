@@ -3,7 +3,6 @@ import { Activity, ArchiveRestore, BookOpen, Folders, FolderTree, GitCommitHoriz
 import type { LucideIcon } from 'lucide-react';
 import type { FileComposition, Meta, UnitType } from '@contract';
 import type { View } from '../routes';
-import type { NavPlacement, NavPreferences } from './navPreferences';
 
 export interface ScreenProps { params: URLSearchParams; hash: string; requestedHash: string; meta: Meta; directoryOpen: boolean }
 interface Section { label: string; icon: LucideIcon }
@@ -86,29 +85,24 @@ export const sections = {
   settings: { label: '設定', icon: Settings },
 } satisfies Record<View, Section>;
 
-export interface NavEntry { key: string; view: View; type?: string; section: Section; automatic: NavPlacement }
-const entry = (view: View, primary = false): NavEntry => ({
-  key: view, view, section: sections[view], automatic: primary ? 'primary' : 'tools',
-});
+export interface NavEntry { key: string; view: View; type?: string; section: Section }
+export interface NavGroup { label: string; entries: NavEntry[] }
+const entry = (view: View): NavEntry => ({ key: view, view, section: sections[view] });
 
-export function navigation(types: readonly UnitType[], composition: FileComposition, git: boolean, preferences: NavPreferences = {}) {
+export function navigation(types: readonly UnitType[], composition: FileComposition, git: boolean) {
   const media = composition.media >= 8 && composition.media * 10 >= composition.files;
-  const docs = entry('docs', composition.docs > 0);
-  const tree = entry('tree', !media);
-  const assets = entry('assets', media);
+  const browse: View[] = media ? ['overview', 'assets', 'docs', 'tree']
+    : composition.code ? ['overview', 'tree', 'docs', 'assets']
+    : composition.docs > 0 ? ['overview', 'docs', 'tree', 'assets'] : ['overview', 'tree', 'docs', 'assets'];
   const units = types.map((type): NavEntry => ({
-    ...entry('units', !media), key: `units:${type.id}`, type: type.id,
+    ...entry('units'), key: `units:${type.id}`, type: type.id,
     section: { ...sections.units, label: type.label },
   }));
-  const tools = [...git ? [entry('git')] : [], entry('hygiene'), entry('cleanup')];
-  const entries = [entry('overview', true), ...(media
-    ? [assets, docs, tree, ...tools, ...units]
-    : [...composition.code ? [tree] : [], ...units, docs, ...composition.code ? [] : [tree], assets, ...tools])];
-  const primary: NavEntry[] = [];
-  const maintenance: NavEntry[] = [];
-  for (const item of entries) {
-    ((preferences[item.key] ?? item.automatic) === 'primary' ? primary : maintenance).push(item);
-  }
-  return { primary, maintenance, entries };
+  const groups: NavGroup[] = [
+    { label: '瀏覽', entries: browse.map(view => entry(view)) },
+    { label: '整理', entries: [entry('inbox'), ...units, entry('cleanup')] },
+    { label: '檢查', entries: [entry('hygiene'), ...git ? [entry('git')] : []] },
+  ];
+  return { groups, entries: groups.flatMap(group => group.entries) };
 }
 

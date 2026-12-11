@@ -1,6 +1,6 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { ArrowRight, X } from 'lucide-react';
+import { ArrowRight, PanelLeft, X } from 'lucide-react';
 import { usePresenceMotion } from './motion';
 import { focusInOverlay, useOutsideDismiss } from './outsideDismiss';
 export { Skeleton } from './skeleton';
@@ -23,11 +23,19 @@ export function Stamp({ label, positive = false }: { label: string; positive?: b
   return <span className={`review-stamp${positive ? ' positive' : ''}`} aria-hidden="true">{label}</span>;
 }
 
+export const DirectoryToggle = createContext<{ open: boolean; toggle: () => void; controls: string } | null>(null);
+
 export function PageHeading({ name, title, tools }: { name: string; title: ReactNode; tools?: ReactNode }) {
-  return <header className="page-heading"><div className="page-heading-title">
-    <h1>{title}</h1>
-    {name !== title && <span className="page-collection">{name}</span>}
-  </div>{tools && <div className="heading-tools">{tools}</div>}</header>;
+  const directory = useContext(DirectoryToggle);
+  return <header className="page-heading">
+    {directory && <button type="button" className="icon-button directory-toggle" aria-expanded={directory.open} aria-controls={directory.controls}
+      aria-label={directory.open ? '收合目錄樹' : '展開目錄樹'} title={directory.open ? '收合目錄樹' : '展開目錄樹'} onClick={directory.toggle}>
+      <PanelLeft size={16} aria-hidden="true" />
+    </button>}
+    <div className="page-heading-title">
+      <h1>{title}</h1>
+      {name !== title && <span className="page-collection">{name}</span>}
+    </div>{tools && <div className="heading-tools">{tools}</div>}</header>;
 }
 
 export function Panel({ children, className = '', label }: { children: ReactNode; className?: string; label: string }) {

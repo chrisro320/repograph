@@ -1,10 +1,10 @@
 import { Activity, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, RefObject } from 'react';
-import { ChevronDown, CircleAlert, Inbox, LoaderCircle, Moon, PanelLeft, Search as SearchIcon, Settings, Sun } from 'lucide-react';
+import { CircleAlert, LoaderCircle } from 'lucide-react';
 import { errorMessage, useMeta, useRead, useRescan } from '../api/hooks';
 import { Search } from './Search';
 import { ShortcutMap } from './ShortcutMap';
-import { Button, PageHeading, Skeleton } from '../design/ui';
+import { Button, DirectoryToggle, PageHeading, Skeleton } from '../design/ui';
 import { switchIn, usePresenceMotion } from '../design/motion';
 import { AnchorTooltip } from '../design/tooltip';
 import { Failure } from '../shared/ui';
@@ -12,20 +12,17 @@ import { useInboxCounts } from '../shared/inboxCounts';
 import { isTypingTarget, shortcutLabel } from '../shared/shortcuts';
 import { sectionLevel, shortcutsFor, useCommandSection } from '../shared/commandRegistry';
 import type { ShortcutGroup } from '../shared/commandRegistry';
-import { SlidingSelection } from '../shared/SlidingSelection';
-import { UndoBar } from '../shared/UndoBar';
 import { ScanContent } from './Scan';
 import { ProjectSwitcher } from './ProjectSwitcher';
 import { useFollowProject } from '../shared/projectHost';
 import { href, parseHash } from '../routes';
 import type { View } from '../routes';
 import { navigationKey, rememberedHref, rememberNavigation, scopeNavigation } from './navigationHistory';
-import { changeNavPlacement, readNavPreferences, saveNavPreferences, undoNavPlacement } from './navPreferences';
-import type { NavPlacement, NavPreferences, NavSettings } from './navPreferences';
+import { Sidebar, useNarrow } from './Sidebar';
 import { useRoute } from './useRoute';
 import { useScreenPresentation } from './useScreenPresentation';
 import { navigation, sections } from './registry';
-import type { NavEntry, ScreenProps } from './registry';
+import type { ScreenProps } from './registry';
 import { chooseSkin, skinNames, themeNames, useTheme } from '../design/theme';
 import type { Skin } from '../design/theme';
 import { AssistantBubble } from '../features/assistant/AssistantBubble';
@@ -37,7 +34,11 @@ import './shell.css';
 const searchShortcut = shortcutLabel('K');
 const directoryKey = 'repograph.atlas.open';
 const noComposition = { files: 0, media: 0, docs: 0, code: 0 };
-const placementLabels = { primary: '主要導覽', tools: '工具選單' } satisfies Record<NavPlacement, string>;
+const railKey = 'repograph.sidebar.rail';
+
+function initialRail() {
+  try { return localStorage.getItem(railKey) === 'true'; } catch { return false; }
+}
 
 function initialDirectoryOpen() {
   try {
@@ -84,27 +85,21 @@ export function App() {
     void document.fonts.ready.then(() => { if (live) window.repographDesktop?.ready(); });
     return () => { live = false; };
   }, [settled]);
-  const repoRoot = meta?.repo_root ?? null;
-  const [personalNav, setPersonalNav] = useState<(NavSettings & { root: string }) | null>(null);
-  const initialNav = useMemo(() => ({ value: repoRoot ? readNavPreferences(repoRoot) : {} }), [repoRoot]);
-  const settings: NavSettings = personalNav?.root === repoRoot ? personalNav : initialNav;
-  const { value: preferences } = settings;
   const unitTypes = directory.resource.state === 'ready' ? directory.resource.data.types : null;
   const composition = meta?.composition ?? noComposition;
   const navigationSettled = meta ? meta.scan.state === 'error' && !meta.scan.version
     || (!!meta.composition && directory.resource.state !== 'loading') : error != null;
   const git = meta?.git_available ?? false;
-  const { primary, maintenance, entries } = useMemo(() => navigation(unitTypes ?? [], composition, git, preferences),
-    [unitTypes, composition.files, composition.media, composition.docs, composition.code, git, preferences]);
-  function placeNavigation(next: NavSettings) {
-    if (!repoRoot) return;
-    try {
-      saveNavPreferences(repoRoot, next.value);
-      setPersonalNav({ root: repoRoot, ...next });
-    } catch {
-      const previous = next.notice ? undefined : settings.notice?.previous;
-      setPersonalNav({ root: repoRoot, value: preferences, notice: { message: '無法儲存導覽設定。', previous, undoable: !!previous, tone: 'error' } });
-    }
+  const { groups, entries } = useMemo(() => navigation(unitTypes ?? [], composition, git),
+    [unitTypes, composition.files, composition.media, composition.docs, composition.code, git]);
+  const narrow = useNarrow();
+  const [railChoice, setRailChoice] = useState(initialRail);
+  const rail = narrow || railChoice;
+  useLayoutEffect(() => { document.documentElement.toggleAttribute('data-rail', rail); }, [rail]);
+  function toggleRail() {
+    const next = !railChoice;
+    setRailChoice(next);
+    try { localStorage.setItem(railKey, String(next)); } catch {}
   }
   const activeSlot = useRef<HTMLDivElement>(null);
   const previousView = useRef<View | null>(null);
@@ -112,11 +107,11 @@ export function App() {
     const previous = previousView.current;
     previousView.current = active;
     if (!previous || !active || previous === active || !activeSlot.current) return;
-    const from = primary.findIndex(entry => entry.view === previous);
-    const to = primary.findIndex(entry => entry.view === active);
+    const from = entries.findIndex(entry => entry.view === previous);
+    const to = entries.findIndex(entry => entry.view === active);
     const direction = from < 0 || to < 0 ? 0 : Math.sign(to - from);
     switchIn(activeSlot.current, direction, active !== 'assets');
-  }, [active, primary]);
+  }, [active, entries]);
   const section = entries.find(entry => entry.view === view && (view !== 'units' || entry.type === params.get('type')))?.section ?? sections[view];
   const requestedEntry = entries.find(entry => entry.view === destination.view &&
     (entry.view !== 'units' || entry.type === destination.params.get('type')));
@@ -160,9 +155,10 @@ export function App() {
         const dialogs = Array.from(document.querySelectorAll('dialog[open]'));
         setShortcutMap({ open: true, groups: shortcutsFor(dialogs.at(search ? -2 : -1) ?? null) });
       } },
-      ...maintenance.map(entry => ({ label: /^[A-Za-z]/.test(entry.section.label) ? `前往 ${entry.section.label}` : `前往${entry.section.label}`,
-        detail: entry.view === 'units' ? '專案單元' : '專案維護',
-        run: () => { window.location.hash = rememberedHref(href(entry.view, { type: entry.type })); } })),
+      ...narrow ? [] : [{ label: rail ? '展開側欄' : '收合側欄', run: toggleRail }],
+      ...groups.flatMap(group => group.entries.map(entry => ({ label: /^[A-Za-z]/.test(entry.section.label) ? `前往 ${entry.section.label}` : `前往${entry.section.label}`,
+        detail: group.label,
+        run: () => { window.location.hash = rememberedHref(href(entry.view, { type: entry.type })); } }))),
     ],
   }, sectionLevel.site);
   const projectRoot = meta?.repo_root ?? '';
@@ -175,147 +171,19 @@ export function App() {
   }, [projectRoot]);
   useEffect(() => { document.title = `${section.label} · ${repo} — Repograph`; }, [repo, section.label]);
 
-  const ThemeIcon = theme === 'paper' ? Sun : Moon;
-  const toolsMenu = useRef<HTMLDivElement>(null);
-  const liveMenu = useRef({ entries, preferences, maintenance });
-  liveMenu.current = { entries, preferences, maintenance };
-  const [closingMenu, setClosingMenu] = useState<{ entries: NavEntry[]; preferences: NavPreferences; maintenance: NavEntry[] } | null>(null);
-  useEffect(() => {
-    const element = toolsMenu.current;
-    if (!element) return;
-    let closeGeneration = 0;
-    let closeFrame = 0;
-    const unpin = () => {
-      element.removeAttribute('data-closing');
-      element.style.removeProperty('position-anchor');
-      element.style.removeProperty('inset');
-      element.style.removeProperty('margin');
-      element.style.removeProperty('inline-size');
-      element.style.removeProperty('block-size');
-    };
-    const clearClose = () => {
-      closeGeneration++;
-      cancelAnimationFrame(closeFrame);
-      closeFrame = 0;
-      unpin();
-      setClosingMenu(null);
-    };
-    const onBeforeToggle = (event: Event) => {
-      const { newState } = event as ToggleEvent;
-      if (newState === 'closed') {
-        const generation = ++closeGeneration;
-        cancelAnimationFrame(closeFrame);
-        const rect = element.getBoundingClientRect();
-        const width = element.offsetWidth;
-        const height = element.offsetHeight;
-        if (width > 0 && height > 0) {
-          const translate = getComputedStyle(element).translate;
-          const parts = translate && translate !== 'none' ? translate.split(/\s+/) : [];
-          const tx = parseFloat(parts[0] ?? '') || 0;
-          const ty = parseFloat(parts[1] ?? '') || 0;
-          const left = rect.left + (rect.width - width) / 2 - tx;
-          const top = rect.top + (rect.height - height) / 2 - ty;
-          element.style.setProperty('position-anchor', 'none');
-          element.style.setProperty('inset', `${top}px auto auto ${left}px`);
-          element.style.setProperty('margin', '0');
-          element.style.setProperty('inline-size', `${width}px`);
-          element.style.setProperty('block-size', `${height}px`);
-        }
-        element.setAttribute('data-closing', '');
-        setClosingMenu(liveMenu.current);
-        closeFrame = requestAnimationFrame(() => {
-          closeFrame = 0;
-          if (generation !== closeGeneration || element.matches(':popover-open')) return;
-          const exitAnimations = element.getAnimations().filter(animation => animation.playState === 'running');
-          if (!exitAnimations.length) {
-            clearClose();
-            return;
-          }
-          void Promise.allSettled(exitAnimations.map(animation => animation.finished)).then(() => {
-            if (generation === closeGeneration && !element.matches(':popover-open')) clearClose();
-          });
-        });
-      } else {
-        clearClose();
-      }
-    };
-    element.addEventListener('beforetoggle', onBeforeToggle);
-    return () => {
-      element.removeEventListener('beforetoggle', onBeforeToggle);
-      closeGeneration++;
-      cancelAnimationFrame(closeFrame);
-      unpin();
-    };
-  }, []);
-  const menu = closingMenu ?? { entries, preferences, maintenance };
-  function navLink(entry: NavEntry, inMenu = false) {
-    const location = (inMenu ? menu.preferences : preferences)[entry.key] ?? entry.automatic;
-    return <NavigationLink key={entry.key} entry={entry} inMenu={inMenu} visible={location === (inMenu ? 'tools' : 'primary')}
-      active={entry.key === requestedEntry?.key} requestedHash={requestedHash} />;
-  }
   return <>
     <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>跳到主要內容</a>
-    <header className="app-header">
-      <div className="header-identity">
-        <a href={href('overview')} className="wordmark" aria-label="Repograph 專案總覽">Repograph</a>
-        <button type="button" className="project-trigger" popoverTarget="project-info" aria-label={`專案資訊：${repo}`} aria-description={projectStatus} title={repo}>
-          <span className="project-name"><strong>{repo}</strong>
-            <span className="project-status" role="status"><i className="project-signal" data-state={meta?.scan.state} data-watch={meta?.watch.state} />{projectStatus}</span>
-          </span><ChevronDown size={14} aria-hidden="true" />
-        </button>
-        <ProjectSwitcher meta={meta} repo={repo} rescan={rescan} rescanning={rescanning} rescanError={rescanError} refresh={refresh} />
-      </div>
-      <div className="header-navigation" data-pending={!navigationSettled || undefined}>
-        <SlidingSelection as="nav" aria-label="主要導覽" className="primary-nav" scrollSelection>
-          {entries.map(entry => navLink(entry))}
-        </SlidingSelection>
-        <button type="button" className="maintenance-trigger select-row" popoverTarget="maintenance-links"
-          data-row-selected={maintenance.some(entry => entry === requestedEntry) || undefined}>
-          工具<ChevronDown size={14} aria-hidden="true" />
-        </button>
-        <div id="maintenance-links" ref={toolsMenu} className="header-popover maintenance-links" popover="auto">
-          <span className="menu-label" inert={!menu.maintenance.some(entry => entry.view === 'units')}>專案單元</span>
-          {menu.entries.filter(entry => entry.view === 'units').map(entry => navLink(entry, true))}
-          <span className="menu-label" inert={!menu.maintenance.some(entry => entry.view !== 'units')}>專案工具</span>
-          {menu.entries.filter(entry => entry.view !== 'units').map(entry => navLink(entry, true))}
-          {repoRoot && <details className="nav-preferences">
-            <summary className="select-row">自訂此專案的導覽</summary>
-            {menu.entries.map(({ key, section, automatic }) => <label key={key}>
-              <span>{section.label}</span>
-              <select value={menu.preferences[key] ?? ''} aria-label={`${section.label}的導覽位置`} aria-keyshortcuts="Control+Z Meta+Z" onChange={event => {
-                const place = event.currentTarget.value as NavPlacement | '';
-                placeNavigation(changeNavPlacement(preferences, key, section.label, place));
-              }}>
-                <option value="">自動（{placementLabels[automatic]}）</option>
-                <option value="primary">固定至主要導覽</option>
-                <option value="tools">移到工具選單</option>
-              </select>
-            </label>)}
-            <Button className="quiet" aria-disabled={!Object.keys(menu.preferences).length} onClick={() => {
-              if (Object.keys(preferences).length) placeNavigation({ value: {}, notice: { message: '已恢復自動導覽', undoable: true, previous: preferences } });
-            }}>全部恢復自動</Button>
-          </details>}
-        </div>
-      </div>
-      <div className="header-controls">
-        <button type="button" className="header-search" onClick={() => setSearch(true)} aria-label={`搜尋專案（${searchShortcut}）`}
-          aria-keyshortcuts="Control+K Meta+K" title={`搜尋專案（${searchShortcut}）`}><SearchIcon size={16} aria-hidden="true" /><span>搜尋專案</span><kbd aria-hidden="true">{searchShortcut}</kbd></button>
-        <a className="header-action inbox-trigger select-row" href={href('inbox')} aria-current={destination.view === 'inbox' ? 'page' : undefined}
-          aria-label={counts?.total ? `待處理收件匣，${counts.total} 筆` : '待處理收件匣'} title="待處理收件匣">
-          <Inbox size={16} /><span>待處理收件匣</span>{!!counts?.total && <b className="inbox-badge">{counts.total.toLocaleString()}</b>}</a>
-        <button type="button" className="header-action directory-trigger" hidden={!hasDirectory} aria-expanded={hasDirectory ? directoryOpen : undefined}
-          aria-label={directoryOpen ? '收合目錄樹' : '展開目錄樹'} aria-controls={hasDirectory && active ? `${view}-directory` : undefined}
-          title={directoryOpen ? '收合目錄樹' : '展開目錄樹'} onClick={toggleDirectory}><PanelLeft size={16} /><span>目錄樹</span></button>
-        <a className="header-action select-row" href={rememberedHref(href('settings'))} aria-current={destination.view === 'settings' ? 'page' : undefined} title="設定" aria-label="設定"><Settings size={16} /><span>設定</span></a>
-        <button type="button" className="header-action" onClick={toggle} title={`切換為${themeNames[theme === 'paper' ? 'stone' : 'paper']}主題`}
-          aria-label={`切換為${themeNames[theme === 'paper' ? 'stone' : 'paper']}主題`}><ThemeIcon size={16} /><span>{themeNames[theme]}</span></button>
-      </div>
-    </header>
+    <Sidebar groups={groups} activeKey={requestedEntry?.key} requestedHash={requestedHash} view={destination.view} inboxCount={counts?.total ?? 0}
+      repo={repo} projectStatus={projectStatus} meta={meta} settled={navigationSettled} rail={rail} narrow={narrow} onRail={toggleRail}
+      theme={theme} onTheme={toggle} onSearch={() => setSearch(true)} searchShortcut={searchShortcut}
+      switcher={<ProjectSwitcher meta={meta} repo={repo} rescan={rescan} rescanning={rescanning} rescanError={rescanError} refresh={refresh} />} />
     <main id="main-content" className="workspace" tabIndex={-1}>
       <ScanContent meta={meta} error={error} refresh={refresh} rescan={rescan} title={requestedLabel}>
-        {meta && (Object.entries(slots) as [View, { hash: string; screen: ComponentType<ScreenProps> }][]).map(([kept, slot]) => <KeptScreen
-          key={kept} view={kept} hash={slot.hash} requestedHash={kept === destination.view ? destination.hash : slot.hash}
-          screen={slot.screen} active={kept === active} slotRef={kept === active ? activeSlot : undefined} meta={meta} directoryOpen={directoryOpen} shown={shown} />)}
+        {meta && (Object.entries(slots) as [View, { hash: string; screen: ComponentType<ScreenProps> }][]).map(([kept, slot]) => <DirectoryToggle key={kept}
+          value={kept === 'assets' || kept === 'docs' ? { open: directoryOpen, toggle: toggleDirectory, controls: `${kept}-directory` } : null}>
+          <KeptScreen view={kept} hash={slot.hash} requestedHash={kept === destination.view ? destination.hash : slot.hash}
+            screen={slot.screen} active={kept === active} slotRef={kept === active ? activeSlot : undefined} meta={meta} directoryOpen={directoryOpen} shown={shown} />
+        </DirectoryToggle>)}
         {!active && (screenError || load) && <section className="work-main workspace-start">
           <PageHeading name={repo} title={requestedLabel} />
           {screenError ? <Failure error={screenError.error} retry={retry} />
@@ -345,26 +213,12 @@ export function App() {
     </div> : active && waiting ? <div className="workspace-notice" role="status" ref={notice}>
       <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>正在準備{requestedLabel}…</span>
     </div> : null}
-    <UndoBar notice={settings.notice ?? null} canUndo={!!settings.notice?.previous} canJudge={false} undoing={false}
-      onUndo={() => placeNavigation(undoNavPlacement(settings))} onDismiss={() => setPersonalNav(current => current && { root: current.root, value: current.value })} />
     <Search open={search} repoRoot={meta?.repo_root ?? null} onClose={() => setSearch(false)} />
     <ShortcutMap open={shortcutMap.open} groups={shortcutMap.groups} onClose={() => setShortcutMap(map => ({ ...map, open: false }))} />
     <AnchorTooltip />
     {meta && <AssistantDrawer meta={meta} spot={assistantSpot} />}
     {hasAssistant && <AssistantBubble onPositionChange={setAssistantSpot} />}
   </>;
-}
-
-function NavigationLink({ entry, inMenu, visible, active, requestedHash }: {
-  entry: NavEntry; inMenu: boolean; visible: boolean; active: boolean; requestedHash: string | null;
-}) {
-  const key = href(entry.view, { type: entry.type });
-  const Icon = entry.section.icon;
-  return <a className="select-row" inert={!visible} href={active ? requestedHash ?? key : rememberedHref(key)}
-    aria-current={active && visible ? 'page' : undefined}
-    onClick={inMenu ? event => event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover() : undefined}>
-    {inMenu && <Icon size={16} aria-hidden="true" />}<span>{entry.section.label}</span>
-  </a>;
 }
 
 function KeptScreen({ view, active, slotRef, screen: Screen, shown, ...props }: Omit<ScreenProps, 'params'> & {
