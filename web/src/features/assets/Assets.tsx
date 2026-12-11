@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
-import { Columns3, ChevronDown, Grid2X2, Layers3, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, Plus, SlidersHorizontal, X } from 'lucide-react';
 import type { AssetItem, AssetMeta, JudgeJob, Meta, PlannedList, TaxNode, ZoneSummary } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage, useAssetPage, useAssetWindow, useRead } from '../../api/hooks';
@@ -493,32 +493,20 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   });
   const tools = <>
     <FilterText initial={query.q ?? ''} hash={hash} snapshot={requestedHash} />
-    <button type="button" className="button filter-trigger" popoverTarget="gallery-filters">
-      <SlidersHorizontal size={16} aria-hidden="true" />篩選{filterCount > 0 && <span>{filterCount}</span>}</button>
-    {(filterCount > 0 || query.q) && <button type="button" className="clear-filters" onClick={() => navigateFilters(resetSearch)}>
-      <X size={14} aria-hidden="true" />清除篩選</button>}
-    {savedViews.picker}
     {planning && <SlidingSelection className="atlas-switch gallery-content-mode" role="group" aria-label="瀏覽內容">
       <button type="button" aria-pressed={!plannedOnly} onClick={() => { if (plannedOnly) navigateFilters({ status: null, plan: null, view: null }); }}>素材</button>
       <button type="button" aria-pressed={plannedOnly} onClick={() => { if (!plannedOnly) navigateFilters({ ...gallerySelectionClear, status: 'planned', view: null }); }}>{planLabel}</button>
     </SlidingSelection>}
-    {plannedOnly && <><button type="button" className="button add-plan-button"
-      disabled={!catalog} aria-describedby={!catalog ? 'gallery-add-plan-status' : undefined}
-      onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} aria-hidden="true" />新增{planLabel}</button>
-      {!catalog && <span className="muted" id="gallery-add-plan-status">{catalogResult.resource.state === 'error' ? '圖錄無法載入' : '正在讀取圖錄'}</span>}</>}
-    {!plannedOnly && <SlidingSelection className="atlas-switch gallery-group-mode" role="group" aria-label="素材組顯示方式">
-      <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}><Layers3 size={14} aria-hidden="true" />疊成組</button>
-      <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button></SlidingSelection>}
-    <SlidingSelection className="atlas-switch" role="group" aria-label="卡片密度">{densityLabels.map(([value, label]) =>
-      <button type="button" key={value} aria-label={`${label}卡片`} aria-pressed={density === value} onClick={() => setDensity(value)}>{label}</button>)}</SlidingSelection>
-    <SlidingSelection className="atlas-switch" role="group" aria-label="排列方式">
-      <button type="button" aria-pressed={arrange === 'grid'} onClick={() => setArrange('grid')}><Grid2X2 size={14} />標準卡</button>
-      <button type="button" aria-pressed={arrange === 'masonry'} onClick={() => setArrange('masonry')}><Columns3 size={14} />瀑布流</button></SlidingSelection>
+    <button type="button" className="button filter-trigger" popoverTarget="gallery-filters"
+      aria-label={filterCount > 0 ? `篩選，${number.format(filterCount)} 項` : '篩選'}>
+      <SlidersHorizontal size={16} aria-hidden="true" />篩選{filterCount > 0 && <span>{number.format(filterCount)}</span>}</button>
     <label className="sort-control">排序<select aria-label="資產排序" value={query.sort ?? '-mtime'} onChange={e => navigateFilters({ sort: e.target.value })}>
       {Object.entries(sortOptions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select><ChevronDown size={14} aria-hidden="true" /></label>
+    <button type="button" className="button display-trigger" popoverTarget="gallery-display">顯示<ChevronDown size={14} aria-hidden="true" /></button>
   </>;
-  const filterPanel = <div className="gallery-filters" popover="auto" id="gallery-filters" aria-label="篩選條件">
+  const popovers = <>
+    <div className="gallery-filters" popover="auto" id="gallery-filters" aria-label="篩選條件">
       <FilterSelect name="status" label="審閱狀態" all="不限審閱狀態" value={query.status?.join(',') ?? ''} choices={statusOptions} />
       <FilterSelect name="kind" label="檔案種類" all="不限檔案種類" value={query.kind?.join(',') ?? ''} choices={kindOptions} />
       <FilterSelect name="zone" label="專案區域" all="不限專案區域" value={query.zone?.join(',') ?? ''} choices={zoneChoices} />
@@ -526,15 +514,41 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       <FilterSelect name="cleanup" label="整理標記" all="不限整理標記" value={query.cleanup?.join(',') ?? ''} choices={cleanupOptions} />
       <label className="gallery-show-archived"><input type="checkbox" checked={showArchived} onChange={event => navigateFilters({ archived: event.target.checked ? '1' : null })} />一併顯示已封存</label>
       {taxonomy && <GalleryTags tags={taxonomy.tags} selected={query.tag} params={params} />}
-      {savedViews.saveAction}
-  </div>;
-  const activeFilterStrip = filterCount > 0 && <div className="gallery-active-filters" aria-label="目前的篩選條件">{[...filterFields, ...(showArchived ? ['archived'] : [])].map(key => {
-      const raw = filterParams.get(key);
-      const value = key === 'suggestion' ? categoryPath(categories, raw) : filterChoices[key] && raw ? raw.split(',').map(part => filterChoices[key][part]).filter(Boolean).join('、') : '';
-      const label = value ? `${filterLabels[key]}：${value}` : filterLabels[key];
-      return <button type="button" key={key} title={`移除${label}`} aria-label={`移除${label}`}
-        onClick={() => navigateFilters(key === 'ref' ? { ref: null, orphan: null, view: null } : { [key]: null, view: null })}>{label}<X size={14} aria-hidden="true" /></button>;
-  })}</div>;
+      {filterCount > 0 && <div className="gallery-active-filters" aria-label="目前的篩選條件">{[...filterFields, ...(showArchived ? ['archived'] : [])].map(key => {
+        const raw = filterParams.get(key);
+        const value = key === 'suggestion' ? categoryPath(categories, raw) : filterChoices[key] && raw ? raw.split(',').map(part => filterChoices[key][part]).filter(Boolean).join('、') : '';
+        const label = value ? `${filterLabels[key]}：${value}` : filterLabels[key];
+        return <button type="button" key={key} title={`移除${label}`} aria-label={`移除${label}`}
+          onClick={() => navigateFilters(key === 'ref' ? { ref: null, orphan: null, view: null } : { [key]: null, view: null })}>{label}<X size={14} aria-hidden="true" /></button>;
+      })}</div>}
+      <div className="gallery-filter-actions">
+        {savedViews.saveAction}
+        {(filterCount > 0 || query.q) && <button type="button" className="button quiet clear-filters" onClick={() => navigateFilters(resetSearch)}>清除篩選</button>}
+      </div>
+    </div>
+    <div className="gallery-display" popover="auto" id="gallery-display" aria-label="顯示設定">
+      {!plannedOnly && <div className="gallery-display-row">
+        <span id="gallery-group-label">分組</span>
+        <SlidingSelection className="atlas-switch" role="group" aria-labelledby="gallery-group-label">
+          <button type="button" aria-pressed={!!query.sets} onClick={() => navigateFilters({ sets: 'collapse' })}>疊成組</button>
+          <button type="button" aria-pressed={!query.sets} onClick={() => navigateFilters({ sets: 'files' })}>單檔</button>
+        </SlidingSelection>
+      </div>}
+      <div className="gallery-display-row">
+        <span id="gallery-density-label">大小</span>
+        <SlidingSelection className="atlas-switch" role="group" aria-labelledby="gallery-density-label">{densityLabels.map(([value, label]) =>
+          <button type="button" key={value} aria-label={`${label}卡片`} aria-pressed={density === value} onClick={() => setDensity(value)}>{label}</button>)}
+        </SlidingSelection>
+      </div>
+      <div className="gallery-display-row">
+        <span id="gallery-layout-label">版型</span>
+        <SlidingSelection className="atlas-switch" role="group" aria-labelledby="gallery-layout-label">
+          <button type="button" aria-pressed={arrange === 'grid'} onClick={() => setArrange('grid')}>標準卡</button>
+          <button type="button" aria-pressed={arrange === 'masonry'} onClick={() => setArrange('masonry')}>瀑布流</button>
+        </SlidingSelection>
+      </div>
+    </div>
+  </>;
   return <div className="atlas-layout gallery-feature">
     <PointerDragOverlay drag={dragSession} ghost={ghost} className="gallery-feature" />
     {taxonomy ? <GalleryCategoryRail open={directoryOpen} taxonomy={taxonomy} categories={categories} params={params} value={category}
@@ -547,10 +561,16 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     <section className="work-main gallery-page" aria-label="資產畫廊">
       <PageHeading name={plannedOnly ? `${number.format(plans.length)} 筆${planLabel}` : page ? `${number.format(page.total)} ${query.sets ? '張素材卡' : '件素材'}${plans.length ? ` · ${number.format(plans.length)} 筆${planLabel}` : ''}` : '素材圖錄'}
         title={plannedOnly ? category ? `${categoryPath(categories, category)} · ${planLabel}` : planLabel : category ? categoryPath(categories, category) : '資產畫廊'}
-        tools={<>{activeFilterStrip}
-          {canFindCandidates && <button type="button" className="button" aria-haspopup="dialog"
+        tools={<>
+          {savedViews.picker}
+          {canFindCandidates && <button type="button" className="button quiet" aria-haspopup="dialog"
             onClick={() => setCandidateProject(meta.repo_root)}>找出可能的素材組</button>}
-          <JudgeEntryButton meta={meta} scope="assets" taxonomy={taxonomy} /></>} />
+          <JudgeEntryButton meta={meta} scope="assets" taxonomy={taxonomy} />
+          {plannedOnly && <><button type="button" className="button primary"
+            disabled={!catalog} aria-describedby={!catalog ? 'gallery-add-plan-status' : undefined}
+            onClick={() => { if (catalog) setCreating(catalog.revision); }}><Plus size={16} aria-hidden="true" />新增{planLabel}</button>
+            {!catalog && <span className="muted" id="gallery-add-plan-status">{catalogResult.resource.state === 'error' ? '圖錄無法載入' : '正在讀取圖錄'}</span>}</>}
+        </>} />
       {showOrphans && <section className="orphan-filter" aria-label="孤立素材分類"><b>全倉孤立素材</b>
         {hygiene.resource.state === 'error' ? <Failure error={hygiene.resource.error} retry={hygiene.retry} /> : !orphans ? <small>健檢完成後顯示分類數量</small> :
           <SlidingSelection look="chip" role="group" aria-label="依引用情況篩選孤立素材">{([['', '全部', orphans.total], ['silent', orphanLabels.silent, orphans.silent], ['indirect', orphanLabels.indirect, orphans.indirect]] as const).map(([key, label, count]) =>
@@ -560,7 +580,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       {taxonomyResult.resource.state === 'error' && <Failure error={taxonomyResult.resource.error} retry={taxonomyResult.retry} />}
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
         <StackGallery session={writable ? stackDrag : undefined} notice={showNotice}>
-            <GalleryWall hash={hash} filterKey={filterKey} tools={tools} filterPanel={filterPanel} density={density} arrange={arrange} query={assetQuery} plans={plans} planLabel={planLabel}
+            <GalleryWall hash={hash} filterKey={filterKey} tools={tools} popovers={popovers} density={density} arrange={arrange} query={assetQuery} plans={plans} planLabel={planLabel}
               stamp={stamp} page={page} pages={pages}
               categories={categories} reviewFields={meta.review_fields}
               tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null} medialess={medialess}

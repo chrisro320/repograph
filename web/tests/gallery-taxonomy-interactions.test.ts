@@ -109,7 +109,7 @@ async function setInput(input: HTMLInputElement, value: string) {
 
 test('category drag accepts original positions and reports descendants without sending a move', async () => {
   win.sessionStorage.setItem('repograph.gallery.expanded', JSON.stringify(['building', 'building/tower', 'root']));
-  const dragTree = [...tree, node('root', '根類', 2, [node('root/item', '項目')])];
+  const dragTree = [...tree, node('root', '根類', 2, [node('root/item', '項目')]), node('empty', '空類別', 0)];
   const dragTaxonomy = { ...taxonomy, assets: dragTree };
   const moves: Array<[string, string, string | null]> = [];
   function Rail() {
@@ -123,6 +123,8 @@ test('category drag accepts original positions and reports descendants without s
     });
   }
   await render(createElement(Rail));
+  assert.equal(mount.querySelector('.category-rail-guide')?.textContent, '');
+  assert.equal(mount.querySelector('[data-category-id="empty"] [data-zero-count]')?.textContent, '0');
   async function drop(sourceId: string, targetId: string, message: string, invalid = false) {
     const source = mount.querySelector(`[data-category-id="${sourceId}"]`)!;
     const pointer = { bubbles: true, button: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse' };
@@ -253,6 +255,9 @@ test('read-only inbox explains access while allowing a review round without writ
   const start = startButton() as unknown as HTMLButtonElement;
   assert.ok(start, mount.innerHTML);
   assert.equal(start.disabled, false);
+  assert.equal(mount.querySelector('.page-heading .page-collection')?.textContent, '1 筆待處理');
+  assert.equal(mount.querySelector('.page-heading .button.primary'), start);
+  assert.equal(mount.querySelector('.inbox-toolbar .primary'), null);
   assert.match(mount.querySelector('.inbox-feedback')?.textContent ?? '', /唯讀模式/);
   const actions = [...mount.querySelectorAll('.inbox-actions button')];
   assert.equal(actions.length, 2);

@@ -31,7 +31,8 @@ export function AssetPlate({ asset, stamp, navigation, choice, reviewFields, dra
   const description = reason ? id : undefined;
   const status = asset.content_changed ? changedContentLabel : statusOptions[asset.status];
   const body = <>
-    <span className={`plate-image${asset.kind === 'image' ? ' plate-still' : ''}`} data-shared-media={asset.path} data-shared-role="card">
+    <span className={`plate-image${asset.kind === 'image' ? ' plate-still' : ''}`} data-shared-media={asset.path} data-shared-role="card"
+      title={drag && !choice ? '拖到類別或其他素材卡' : undefined}>
       {asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} eager />
         : asset.kind === 'model' ? <ModelThumbnail path={asset.path} mtime={asset.mtime} size={asset.size} eager
           fallback={<span className="media-token"><Box size={32} strokeWidth={1.5} aria-hidden="true" /><span>{kindOptions.model}</span></span>} />
@@ -44,7 +45,7 @@ export function AssetPlate({ asset, stamp, navigation, choice, reviewFields, dra
     <span className="plate-caption"><span className="plate-name" title={asset.path}>{asset.name}</span><StatusDot quiet label={status} tone={tones[asset.status]} /></span>
   </>;
   return <StackPlate card={{ path: asset.path, title: asset.name, category: asset.category, memberOf: asset.set }} className={`atlas-card plate${drag?.dragging ? ' is-dragging' : ''}`}>
-    {choice ? <button type="button" className="plate-link" tabIndex={tab} data-plate-path={asset.path} data-select-path={asset.path} aria-pressed={choice.picked} aria-label={`選取 ${asset.path}`}
+    {choice ? <button type="button" className="plate-link" tabIndex={tab} data-plate-path={asset.path} data-select-path={asset.path} aria-pressed={choice.picked} aria-label={`選取 ${asset.path}，${status}`}
       aria-describedby={description} disabled={choice.disabled} data-pointer-source={!!drag && !choice.disabled || undefined}
       onPointerDown={choice.disabled ? undefined : drag?.start} onContextMenu={onContextMenu}
       onClick={event => choice.toggle(event.shiftKey)} onKeyDown={event => {
@@ -61,8 +62,8 @@ export function AssetPlate({ asset, stamp, navigation, choice, reviewFields, dra
           navigation.rememberOrigin(event);
         }} aria-current={navigation.current ? 'true' : undefined}
         data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
-        onPointerEnter={hover.trigger} onPointerLeave={hover.leave} aria-label={`審閱 ${asset.name}`} aria-describedby={description}>{body}</a>}
-    {!choice && <div className="plate-actions"><PlateCommands name={asset.name} menu={menu} tabIndex={-1} /></div>}
+        onPointerEnter={hover.trigger} onPointerLeave={hover.leave} aria-label={`審閱 ${asset.name}，${status}`} aria-describedby={description}>{body}</a>}
+    {!choice && <div className="plate-actions"><PlateCommands name={asset.name} menu={menu} tabIndex={tab} /></div>}
     {hover.preview && <HoverPreview {...hover.preview} media={asset} />}
   </StackPlate>;
 }

@@ -30,13 +30,14 @@ const navigation = { href: '#/assets?quick=art%2Fhero.png', current: false, reme
 
 function bar(state: SelectionState, readonlyReason: string | null = null) {
   return renderToStaticMarkup(createElement(SelectionBar, { state, readonlyReason, hasMedia: true, actions: null,
-    collect: unexpected, clear: unexpected }));
+    collect: unexpected, clear: unexpected, exit: createElement('button', { 'data-selection': 'cancel' }, '完成選取') }));
 }
 
 test('a replaced approval shows the reason for review on its plate', () => {
   const html = renderToStaticMarkup(createElement(AssetPlate, { asset: { ...asset, status: 'in_review', content_changed: true },
     navigation, stamp: null, reviewFields, choice: null, menu: unexpected }));
-  assert.match(html, /內容已變，待複核/);
+  assert.match(html, /aria-label="審閱 hero\.png，內容已變，待複核"/);
+  assert.match(html, /title="內容已變，待複核"/);
 });
 
 test('protection reasons remain accessible; only selection mode adds the lock and check controls', () => {
@@ -49,6 +50,7 @@ test('protection reasons remain accessible; only selection mode adds the lock an
   assert.equal(browsing.match(/<a\b/g)?.length, 1);
   assert.match(browsing, /aria-label="更多操作：hero\.png"/);
   assert.doesNotMatch(browsing, /aria-pressed=|data-selection="lock"/);
+  assert.doesNotMatch(browsing, /aria-label="更多操作：hero\.png"[^>]*tabindex="-1"/);
   for (const picked of [false, true]) {
     const html = make(picked);
     assert.match(html, /data-selection="lock"/);
@@ -95,6 +97,13 @@ test('even a fulfilled demand remains a disabled, non-navigating demand card dur
   assert.match(html, /<button [^>]*disabled=""[^>]*aria-label="製作需求「夜間渡口」不列入選取"/);
   assert.doesNotMatch(html, /<a\b|data-select-path=/);
   assert.match(renderToStaticMarkup(createElement(PlannedPlate, { plan, label, navigation, selecting: false })), /<a [^>]*href=/);
+});
+
+test('the batch dock is absent until selecting and contains the exit once active', () => {
+  const idle: SelectionState = { draft: null, working: null, notice: null };
+  assert.equal(bar(idle), '');
+  const draft = { route: '#/assets', revision: 'r1', paths: new Set<string>(), anchor: null };
+  assert.match(bar({ ...idle, draft }), /<section class="gallery-selection-bar"[^]*data-selection="cancel"[^]*完成選取[^]*<\/section>/);
 });
 
 test('read-only sessions keep nonwriting selection controls and explain the restriction', () => {

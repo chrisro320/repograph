@@ -13,22 +13,25 @@ function SelectedComparison({ paths }: { paths: ReadonlySet<string> }) {
   return <ComparisonTrigger key={`${left}\n${right}`} items={[assetComparisonImage(first.data), assetComparisonImage(second.data)]} />;
 }
 
-export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, actions }: {
+export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, actions, exit }: {
   state: SelectionState; readonlyReason: string | null; hasMedia: boolean;
-  collect: () => void; clear: () => void; actions: ReactNode;
+  collect: () => void; clear: () => void; actions: ReactNode; exit: ReactNode;
 }) {
   const { draft, working, notice } = state;
   return <>
-    {draft && <section className="selection-bar gallery-selection-bar" id="gallery-selection" aria-label="批次選取素材">
-      <div className="selection-actions"><strong role="status">{draft.paths.size ? `已選 ${number.format(draft.paths.size)} 件` : '勾選要整理的素材'}</strong>
-        {draft.paths.size === 2 && <SelectedComparison paths={draft.paths} />}
-        {actions}
-        <button type="button" className="button quiet" data-selection="all" onClick={collect} disabled={working !== null || !hasMedia}>
-          {working === 'collect' ? '正在選取…' : '全選結果'}</button>
-        <button type="button" className="button quiet" data-selection="clear" onClick={clear} disabled={working === 'submit' || (!draft.paths.size && !working)}>清除</button>
+    {draft && <section className="gallery-selection-bar" id="gallery-selection" aria-label="批次選取素材">
+      <div>
+        <div className="selection-actions"><strong role="status">{`已選 ${number.format(draft.paths.size)} 件`}</strong>
+          {draft.paths.size === 2 && <SelectedComparison paths={draft.paths} />}
+          {actions}
+          <button type="button" className="button quiet" data-selection="all" onClick={collect} disabled={working !== null || !hasMedia}>
+            {working === 'collect' ? '正在選取…' : '全選結果'}</button>
+          <button type="button" className="button quiet" data-selection="clear" onClick={clear} disabled={working === 'submit' || (!draft.paths.size && !working)}>清除</button>
+        </div>
+        <p id="gallery-selection-hint">{readonlyReason ? <><Lock size={14} aria-hidden="true" />{readonlyReason}</> : !hasMedia && !working ? '目前沒有可選取的素材。' :
+          <>Shift 選一段 · M 移到類別 · 也可拖到左欄</>}</p>
       </div>
-      <p id="gallery-selection-hint">{readonlyReason ? <><Lock size={14} aria-hidden="true" />{readonlyReason}</> : !hasMedia && !working ? '目前沒有可選取的素材。' :
-        <>Shift 選一段 · M 移到類別 · 也可拖到左欄</>}</p>
+      {exit}
     </section>}
     {notice && <p className="selection-notice" role="alert" data-selection="notice">
       {notice.kind === 'error' && '未能全選，仍保留原選取。'}{notice.text}

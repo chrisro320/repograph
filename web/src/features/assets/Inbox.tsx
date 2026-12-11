@@ -66,13 +66,19 @@ function roundAddress(entry: RoundEntry, queue: Queue, category: string): Change
 }
 
 const queueLabel = (queue: Queue, kind: RoundKind) => queue === 'docs' ? '核對文件建議' : roundNames[kind];
+const inboxTitle = '待處理收件匣';
+const queueStatus = (count: number | null) => count === null ? inboxTitle : `${number.format(count)} 筆待處理`;
+
+function QueueCount({ count }: { count: number | undefined }) {
+  return <span data-zero-count={count === 0 || undefined}>{count === undefined ? '—' : number.format(count)}</span>;
+}
 
 interface InboxProps { params: URLSearchParams; meta: Meta; review: ComponentType<FileReviewProps> }
 
 function DisputeTab({ selected, taxonomy }: { selected: boolean; taxonomy: Taxonomy | null }) {
-  const count = taxonomy && taxonomy.counts.assets.disputed + taxonomy.counts.docs.disputed;
+  const count = taxonomy ? taxonomy.counts.assets.disputed + taxonomy.counts.docs.disputed : undefined;
   return <a className="select-row" role="tab" href={href('inbox', { queue: 'disputes' })} aria-selected={selected} tabIndex={selected ? 0 : -1}>
-    需要你決定<span>{count === null ? '—' : number.format(count)}</span>
+    需要你決定<QueueCount count={count} />
   </a>;
 }
 
@@ -81,13 +87,12 @@ function DisputeInbox({ meta, params }: Pick<InboxProps, 'meta' | 'params'>) {
   const tree = taxonomy.resource.state === 'ready' ? taxonomy.resource.data : null;
   const page = Math.max(0, Number.parseInt(params.get('page') ?? '0', 10) || 0);
   return <section className="work-main inbox-page">
-    <PageHeading name="待處理收件匣" title="待處理收件匣" />
-    <div className="inbox-toolbar"><SlidingSelection className="inbox-queues" role="tablist" aria-label="待辦種類">
-      {queueTabs.map(([key, label]) => <a className="select-row" role="tab" key={key} href={href('inbox', { queue: key })} aria-selected={false} tabIndex={-1}>
-        {label}<span>{counts ? number.format(counts[key]) : '—'}</span></a>)}
-      <DisputeTab selected taxonomy={tree} />
-    </SlidingSelection></div>
-    <DisputeReview key={page} meta={meta} taxonomy={tree} page={page} />
+    <DisputeReview key={page} meta={meta} taxonomy={tree} page={page} title={inboxTitle}
+      toolbar={<div className="inbox-toolbar"><SlidingSelection className="inbox-queues" role="tablist" aria-label="待辦種類">
+        {queueTabs.map(([key, label]) => <a className="select-row" role="tab" key={key} href={href('inbox', { queue: key })} aria-selected={false} tabIndex={-1}>
+          {label}<QueueCount count={counts?.[key]} /></a>)}
+        <DisputeTab selected taxonomy={tree} />
+      </SlidingSelection></div>} />
   </section>;
 }
 
@@ -621,9 +626,21 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   useCommandSection(expanded ? null : { title: '收件匣', shortcuts: [{ keys: ['↑', '↓'], label: '上一筆或下一筆待辦' }] }, sectionLevel.page);
 
   return <section className="work-main inbox-page">
-    <PageHeading name="待處理收件匣" title="待處理收件匣" />
+    <PageHeading name={queueStatus(ready ? count : null)} title={inboxTitle}
+      tools={<>
+        {queue === 'assets' && !!snapshot?.counts.assets.none && <a className="button quiet" href={href('assets', { category: UNCATEGORIZED })}>整理未分類素材</a>}
+        {queue === 'docs' && docs.resource.state === 'ready' && docs.resource.data.docs.some(doc => !doc.category && !doc.unit) &&
+          <a className="button quiet" href={href('docs', { shelf: 'uncategorized' })}>整理未分類文件</a>}
+        {category && count > 1 && <>
+          <Button className="quiet" disabled={disabled} onClick={() => batch('dismiss')} title={queue === 'assets' ? '解散這個類別的組提案，忽略單檔建議' : undefined}>整批忽略</Button>
+          <Button className="quiet" disabled={disabled} onClick={() => batch('accept')} title="接受同類別、無模型分歧的建議">整批接受</Button>
+        </>}
+        {ready && count > 0 && <Button className="primary" disabled={!revision || busy || undoing || changingRoute} onClick={() => void startRound(queue, category,
+          queue === 'assets' ? groupCount >= count ? 'set' : groupCount > 0 ? kindChoice : 'suggestion' : undefined)}>
+          開始審閱這批<ArrowRight size={16} aria-hidden="true" /></Button>}
+      </>} />
     <div className="inbox-toolbar"><SlidingSelection className="inbox-queues" role="tablist" aria-label="待辦種類">{queueTabs.map(([key, label]) =>
-      <a className="select-row" role="tab" key={key} href={url(key)} aria-selected={key === queue} tabIndex={key === queue ? 0 : -1}>{label}<span>{counts ? number.format(counts[key]) : '—'}</span></a>)}
+      <a className="select-row" role="tab" key={key} href={url(key)} aria-selected={key === queue} tabIndex={key === queue ? 0 : -1}>{label}<QueueCount count={counts?.[key]} /></a>)}
       {!meta.read_only && meta.judging.classify && <DisputeTab selected={false} taxonomy={snapshot} />}
     </SlidingSelection>
       <div className="inbox-scope-tools">
@@ -631,34 +648,19 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
         <option value="">全部類別</option>{scopes.map(node => <option key={node.id} value={node.id}>{categoryPath(categories, node.id)}（{node.suggested}）</option>)}
         {category && category !== UNCATEGORIZED && !scopes.some(node => node.id === category) && <option value={category}>{categoryPath(categories, category)}</option>}
         <option value={UNCATEGORIZED}>未提出類別變更</option></select></label>}
-        {ready && count > 0 && <>
-          {queue === 'assets' && groupCount > 0 && groupCount < count && <label className="inbox-scope">這一輪
-            <select value={kindChoice} onChange={event => setKindChoice(event.currentTarget.value === 'set' ? 'set' : 'suggestion')}>
-              <option value="set">確認素材組</option><option value="suggestion">核對分類建議</option>
-            </select></label>}
-          <Button className="primary" disabled={!revision || busy || undoing || changingRoute} onClick={() => void startRound(queue, category,
-            queue === 'assets' ? groupCount >= count ? 'set' : groupCount > 0 ? kindChoice : 'suggestion' : undefined)}>
-            開始審閱這批<ArrowRight size={16} /></Button>
-        </>}
-        {queue === 'assets' && !!snapshot?.counts.assets.none && <a href={href('assets', { category: UNCATEGORIZED })}>整理未分類素材</a>}
-        {queue === 'docs' && docs.resource.state === 'ready' && docs.resource.data.docs.some(doc => !doc.category && !doc.unit) &&
-          <a href={href('docs', { shelf: 'uncategorized' })}>整理未分類文件</a>}
+        {ready && count > 0 && queue === 'assets' && groupCount > 0 && groupCount < count && <label className="inbox-scope">這一輪
+          <select value={kindChoice} onChange={event => setKindChoice(event.currentTarget.value === 'set' ? 'set' : 'suggestion')}>
+            <option value="set">確認素材組</option><option value="suggestion">核對分類建議</option>
+          </select></label>}
+        <div className="inbox-list-controls" role="group" aria-label="切換待辦">
+          <Button className="quiet" title="上一筆（↑）" aria-label="上一筆" disabled={!previous || busy || undoing || changingRoute} onClick={() => stepQueue(-1)}><ChevronLeft size={16} aria-hidden="true" /></Button>
+          <Button className="quiet" title="下一筆（↓）" aria-label="下一筆" disabled={!next || busy || undoing || changingRoute} onClick={() => stepQueue(1)}><ChevronRight size={16} aria-hidden="true" /></Button>
+        </div>
       </div>
     </div>
     <AccessNote meta={meta} className="inbox-feedback" />
-    {category && count > 1 && <div className="inbox-batch"><span>{category === UNCATEGORIZED ? '未提出類別變更' : categoryPath(categories, category)} · {number.format(count)} 筆</span>
-      <Button className="quiet" disabled={disabled} onClick={() => batch('dismiss')} title={queue === 'assets' ? '解散這個類別的組提案，忽略單檔建議' : undefined}>整批忽略</Button>
-      <Button disabled={disabled} onClick={() => batch('accept')} title="接受同類別、無模型分歧的建議">整批接受</Button></div>}
     <div className="inbox-body">
       <div className="inbox-list-column">
-      <header className="inbox-list-toolbar">
-        <span><strong>{number.format(count)}</strong> 筆待處理</span>
-        <span className="inbox-list-controls">
-          <span title="按方向鍵切換待辦"><kbd>↑</kbd> <kbd>↓</kbd></span>
-          <Button className="quiet" title="上一筆（↑）" aria-label="上一筆" disabled={!previous || busy || undoing || changingRoute} onClick={() => stepQueue(-1)}><ChevronLeft size={16} /></Button>
-          <Button className="quiet" title="下一筆（↓）" aria-label="下一筆" disabled={!next || busy || undoing || changingRoute} onClick={() => stepQueue(1)}><ChevronRight size={16} /></Button>
-        </span>
-      </header>
       <div className="inbox-list" ref={scrollList}>
       {failed?.resource.state === 'error' ? <Failure error={failed.resource.error} retry={failed.retry} /> : !ready ? <Skeleton variant="rows" thumb count={6} label="讀取待辦…" /> : shown.length ? <div className="inbox-rows-frame">
         <span className="inbox-selection select-row" aria-hidden="true" data-row-selected data-glide={highlight?.glide ? '' : undefined}
@@ -674,12 +676,12 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
                 {disagreement ? <small className="inbox-disagreement">兩個模型意見不同</small> : row.reason && <small title={row.reason}>{row.reason}</small>}</span>
             </a>
             <div className="inbox-actions"><Button className="quiet" disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'dismiss')}>{decisions[row.kind][1]}</Button>
-              {chooseOpinion ? <a className="button" href={itemUrl(opened(row, true))} onClick={event => {
+              {chooseOpinion ? <a className="button quiet" href={itemUrl(opened(row, true))} onClick={event => {
                 if (isPlainNavigationClick(event)) {
                   markSharedMediaOrigin(event.currentTarget.closest('li')?.querySelector('[data-shared-media]') ?? null, row.media?.path, 'card', event.currentTarget.hash);
                 }
               }}>比對意見</a>
-                : <Button disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'accept')}><Check size={14} />{decisions[row.kind][0]}</Button>}</div>
+                : <Button className="quiet" disabled={disabled || undoing || changingRoute} onClick={() => void process(row, 'accept')}><Check size={14} aria-hidden="true" />{decisions[row.kind][0]}</Button>}</div>
           </li>;
         })}</ul></div>
         : <div className="inbox-clear"><InboxIcon size={32} strokeWidth={1.5} /><InboxClear queue={queue} category={category} snapshot={snapshot} /></div>}

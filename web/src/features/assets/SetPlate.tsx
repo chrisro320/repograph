@@ -97,7 +97,8 @@ function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, d
       aria-label={`${set.title}，${statusLabel}，${countText}${basket ? `，清理籃 ${number.format(basket)} 件` : ''}`}
       data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
       onPointerEnter={hover.trigger} onPointerLeave={hover.leave}>
-      <span className="plate-image set-mosaic" data-thumbs={1 + previews.length} data-shared-media={cover.path} data-shared-role="card">
+      <span className="plate-image set-mosaic" data-thumbs={1 + previews.length} data-shared-media={cover.path} data-shared-role="card"
+        title={drag ? '拖到類別或其他素材卡' : undefined}>
         <SetThumb item={cover} kind={cover.kind} width={320} eager />
         {previews.map((item, i) => <SetThumb key={set.previews[i]} item={item} kind={item?.kind ?? 'image'} eager />)}
         {!!basket && <span className="set-plate-basket"><ShoppingBasket size={14} aria-hidden="true" />清理籃 {number.format(basket)} 件</span>}
@@ -106,7 +107,7 @@ function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, d
         <small className="set-plate-count">{proposed ? statusLabel : '素材組'} · {countText}</small>
         <StatusDot quiet label={statusLabel} tone={proposed ? 'warm' : 'good'} /></span>
     </a>
-    <div className="plate-actions"><PlateCommands name={set.title} menu={menu} tabIndex={-1} /></div>
+    <div className="plate-actions"><PlateCommands name={set.title} menu={menu} tabIndex={tab} /></div>
     {hover.preview && <HoverPreview {...hover.preview} surface={hover.surface} onPointerLeave={hover.leave} label={set.title}>
       <ExpandedSet set={set} cover={cover} origin={hover.preview.anchor} memberHref={memberHref} rememberOrigin={rememberOrigin}
         open={hover.preview.open} hold={hover.hold} />

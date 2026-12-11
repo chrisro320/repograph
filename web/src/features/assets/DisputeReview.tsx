@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { BookOpen, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { JudgeAnswer, JudgeDispute, JudgeResolveInput, Meta, TaxNode, Taxonomy } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage, useCatalogRevision, useHeld, useRead } from '../../api/hooks';
-import { Button, Empty, Skeleton } from '../../design/ui';
+import { Button, Empty, PageHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { number } from '../../shared/format';
 import { AccessNote } from '../../shared/AccessNote';
@@ -40,7 +41,7 @@ function Opinion({ answer, heading, categories }: { answer: JudgeAnswer; heading
   </section>;
 }
 
-export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: Taxonomy | null; page: number }) {
+export function DisputeReview({ meta, taxonomy, page, title, toolbar }: { meta: Meta; taxonomy: Taxonomy | null; page: number; title: string; toolbar?: ReactNode }) {
   const read = useRead('judgeDisputes', [{ limit: inboxPageSize, offset: page * inboxPageSize }]);
   const held = useHeld(read.resource);
   const data = held.state === 'ready' ? held.data : null;
@@ -167,18 +168,15 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
   const batchEmptyReason = hasSelection && !batchTargets.length ? '所選項目無模型建議'
     : !hasSelection && items.length > 0 && !batchTargets.length ? '本頁無模型建議' : '';
   const pageHref = (to: number) => href('inbox', { queue: 'disputes', page: to || null });
-  return <div className="judge-review">
-    <div className="judge-review-tools">
-      <div>
-        <strong>{data ? `${number.format(data.total)} 個需要你決定` : '需要你決定'}</strong>
-        <AccessNote meta={meta} />
-      </div>
-      <div className="judge-actions">
-        {hasSelection && <span>{number.format(chosen.length)} 個已選取</span>}
-        {batchEmptyReason && <span className="judge-inline-note">{batchEmptyReason}</span>}
-        <Button disabled={locked || !batchTargets.length} onClick={() => void resolve(batchTargets, batchSkipped)}>{batchLabel}</Button>
-      </div>
-    </div>
+  return <>
+    <PageHeading title={title} name={data ? `${number.format(data.total)} 筆待處理` : title} tools={items.length > 0 && <div className="judge-actions">
+      {hasSelection && <span className="judge-inline-note">{number.format(chosen.length)} 個已選取</span>}
+      {batchEmptyReason && <span className="judge-inline-note">{batchEmptyReason}</span>}
+      <Button className="quiet" disabled={locked || !batchTargets.length} onClick={() => void resolve(batchTargets, batchSkipped)}>{batchLabel}</Button>
+    </div>} />
+    {toolbar}
+    <div className="judge-review">
+    <AccessNote meta={meta} />
     <div className="judge-review-status"><PendingStatus label={work === 'undo' ? '正在復原…' : '正在套用分類…'} show={pending} />
       <div className="judge-feedback" aria-live="polite">{error && <p className="judge-warning">{error}</p>}</div></div>
     <div ref={scroll} className="judge-disputes-scroll" aria-busy={work !== null}>
@@ -201,7 +199,7 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
             </header>
             <Opinion answer={item.first} heading="模型意見" categories={index} />
             <div className="judge-actions">
-              {first && <Button className="primary" disabled={locked} onClick={() => void resolve([{ ...target, category: first }])}>採用「{index.get(first)?.at(-1)?.label ?? item.first.label ?? first}」</Button>}
+              {first && <Button className="quiet" disabled={locked} onClick={() => void resolve([{ ...target, category: first }])}>採用「{index.get(first)?.at(-1)?.label ?? item.first.label ?? first}」</Button>}
               {canOrganize(meta) && (creating?.key === key
                 ? <form className="judge-actions judge-create" onSubmit={event => { event.preventDefault(); void createAndPlace(target); }}>
                   <input ref={createInput} type="text" aria-label="新類別名稱" placeholder="類別名稱" value={creating.label} autoFocus
@@ -215,7 +213,7 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
                   <Button className="quiet" disabled={locked} onClick={() => setCreating(null)}>取消</Button>
                   {creating.empty && <span className="judge-warning" role="alert">請輸入名稱</span>}
                 </form>
-                : <Button disabled={locked} onClick={() => setCreating({ key, label: '' })}>新類別…</Button>)}
+                : <Button className="quiet" disabled={locked} onClick={() => setCreating({ key, label: '' })}>新類別…</Button>)}
               {!first && !canOrganize(meta) && writable && <span className="judge-inline-note">無法新增類別（設定檔不可寫入）</span>}
             </div>
           </li>;
@@ -227,5 +225,6 @@ export function DisputeReview({ meta, taxonomy, page }: { meta: Meta; taxonomy: 
       {page < last && <a className="button quiet" href={pageHref(page + 1)}>下一頁<ChevronRight size={16} aria-hidden="true" /></a>}
     </nav>
     <UndoBar notice={notice} canUndo={canUndo} canJudge={false} undoing={work === 'undo'} onUndo={() => void undo()} onDismiss={() => { setNotice(null); setUndoRevision(null); }} />
-  </div>;
+    </div>
+  </>;
 }

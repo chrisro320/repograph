@@ -510,7 +510,7 @@ test('DisputeReview omits redundant empty fields, switches unified batch button,
   });
 
   await apiMod.api.planned();
-  await render(createElement(DisputeReview, { meta: baseMeta, taxonomy: baseTaxonomy, page: 0 }));
+  await render(createElement(DisputeReview, { meta: baseMeta, taxonomy: baseTaxonomy, page: 0, title: '待處理收件匣' }));
 
   assert.doesNotMatch(mount.textContent ?? '', /左邊意見|右邊意見|備援意見/);
   const cards = [...mount.querySelectorAll('.judge-dispute')];
@@ -518,20 +518,22 @@ test('DisputeReview omits redundant empty fields, switches unified batch button,
   assert.doesNotMatch(cards[0].textContent ?? '', /把握度|理由/);
   assert.match(cards[1].textContent ?? '', /把握度68%/);
 
-  const batchBtn = [...mount.querySelectorAll('.judge-review-tools button')].find(b => b.textContent?.includes('整批採用建議'));
+  assert.equal(mount.querySelector('.page-heading .page-collection')?.textContent, '2 筆待處理');
+  assert.equal(mount.querySelector('.judge-dispute .primary'), null);
+  const batchBtn = [...mount.querySelectorAll('.heading-tools button')].find(b => b.textContent?.includes('整批採用建議'));
   assert.equal(batchBtn?.textContent, '整批採用建議（1）');
 
   const firstCheckbox = cards[0].querySelector('input[type="checkbox"]') as unknown as HTMLInputElement;
   await act(async () => { firstCheckbox.click(); });
   await flush();
   assert.match(mount.textContent ?? '', /所選項目無模型建議/);
-  const selectedBtn = [...mount.querySelectorAll('.judge-review-tools button')].find(b => b.textContent?.includes('採用所選建議')) as unknown as HTMLButtonElement;
+  const selectedBtn = [...mount.querySelectorAll('.heading-tools button')].find(b => b.textContent?.includes('採用所選建議')) as unknown as HTMLButtonElement;
   assert.equal(selectedBtn.textContent, '採用所選建議（0）');
   assert.equal(selectedBtn.disabled, true);
 
   await act(async () => { firstCheckbox.click(); });
   await flush();
-  const batchAgain = [...mount.querySelectorAll('.judge-review-tools button')].find(b => b.textContent === '整批採用建議（1）') as unknown as HTMLButtonElement;
+  const batchAgain = [...mount.querySelectorAll('.heading-tools button')].find(b => b.textContent === '整批採用建議（1）') as unknown as HTMLButtonElement;
   await act(async () => { batchAgain.click(); });
   await flush();
   assert.match(mount.textContent ?? '', /已分類 1 個檔案，略過 1 個無建議。/);
@@ -562,6 +564,6 @@ test('DisputeReview omits redundant empty fields, switches unified batch button,
   assert.equal(resolvedCalls.length, 2);
   assert.deepEqual(resolvedCalls[1], { items: [{ kind: 'docs', path: 'docs/a.md', sha256: 'sha-a', category: 'spec' }] });
 
-  await render(createElement(DisputeReview, { meta: { ...baseMeta, read_only: true, catalog_writable: false }, taxonomy: baseTaxonomy, page: 0 }));
+  await render(createElement(DisputeReview, { meta: { ...baseMeta, read_only: true, catalog_writable: false }, taxonomy: baseTaxonomy, page: 0, title: '待處理收件匣' }));
   assert.match(mount.textContent ?? '', /唯讀模式/);
 });

@@ -263,7 +263,7 @@ export function GalleryCategoryRail({
     data-pointer-drop={dropLabel && id !== null ? id : undefined}
   >
     <span className="category-rail-label" title={label}>{label}</span>
-    <span className="category-rail-confirmed"><CategoryCounts count={count} maxLeaf={taxonomy.max_leaf} /></span>
+    <span className="category-rail-confirmed" data-zero-count={count === 0 || undefined}><CategoryCounts count={count} maxLeaf={taxonomy.max_leaf} /></span>
     {dropLabel && <span className="category-drop-label" data-pointer-feedback>{dropLabel}</span>}
   </a>;
 
@@ -295,8 +295,7 @@ export function GalleryCategoryRail({
     <div className="category-rail-guide" aria-live="polite">
       {canDropRoot ? <div className="category-root-drop" data-pointer-drop="">
         <ArrowUpToLine size={14} aria-hidden="true" /><span data-pointer-feedback>{resolveCategoryDropParent(drag.id, null) === undefined ? '維持原位' : pointerDropLabel({ action: 'top' })}</span></div> :
-        drag?.kind === 'assets' ? <span className="category-drag-hint"><FolderInput size={14} aria-hidden="true" />拖到要移入的類別</span> :
-        <span>類別 <small>素材件數</small></span>}
+        drag?.kind === 'assets' ? <span className="category-drag-hint"><FolderInput size={14} aria-hidden="true" />拖到要移入的類別</span> : null}
     </div>
     <SlidingSelection className="category-rail-tree" data-pointer-scroll="" options=".select-row" reflow=":scope > *">
       {option(null, '全部素材', counts.total)}
@@ -368,7 +367,7 @@ export function GalleryCategoryRail({
                   </span>
                 )}
               </span>
-              <CategoryCounts node={node} maxLeaf={taxonomy.max_leaf} />
+              <span data-zero-count={node.count === 0 || undefined}><CategoryCounts node={node} maxLeaf={taxonomy.max_leaf} /></span>
             </a>
             {editable && (
               <button

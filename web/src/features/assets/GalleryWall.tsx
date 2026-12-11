@@ -203,10 +203,10 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
 });
 
 export function GalleryWall({ query, plans, planLabel, revision, readonlyReason, stamp, selected, assetUrl, planUrl, rememberOrigin,
-  categories, reviewFields, tools, filterPanel, density, arrange, tagClearHref, medialess, page: collapsedPage, pages, onOpenSet,
+  categories, reviewFields, tools, popovers, density, arrange, tagClearHref, medialess, page: collapsedPage, pages, onOpenSet,
   drag, clearSelectionSignal, startDrag, onManageAction, onSelectFiles, hash, filterKey }: {
   hash: string; filterKey: string; onSelectFiles: () => string;
-  tools: ReactNode; filterPanel: ReactNode; density: Density; arrange: Arrangement; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
+  tools: ReactNode; popovers: ReactNode; density: Density; arrange: Arrangement; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
   tagClearHref: string | null; medialess: { ignored: number } | null;
   query: AssetQuery; plans: PlannedItem[]; planLabel: string;
   stamp: CardStamp | null; selected: string; assetUrl: (path: string, preview?: boolean, fromSet?: string | null) => string; planUrl: (id: string) => string;
@@ -223,7 +223,9 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   const serial = useRef(0);
   const { meta } = useMeta();
   const selectionScope = useRef(filterKey);
-  const selectionToggle = useRef<HTMLButtonElement>(null);
+  const selectionEntry = useRef<HTMLButtonElement>(null);
+  const selectionExit = useRef<HTMLButtonElement>(null);
+  const selectionFocus = useRef<'entry' | 'exit' | null>(null);
   const pendingSelection = useRef<{ hash: string; offset: number } | null>(null);
   const [selection] = useState(() => new GallerySelection(api, () => selectionScope.current));
   useEffect(() => registerAssistantGallerySelection(selection), [selection]);
@@ -420,8 +422,14 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     if (pendingSelection.current?.hash !== hash || !revision || !page) return;
     pendingSelection.current = null;
     selection.enter(revision);
-    selectionToggle.current?.focus({ preventScroll: true });
   }, [hash, revision, page, selection]);
+  const selecting = state.draft !== null;
+  useLayoutEffect(() => {
+    const target = selecting ? 'exit' : 'entry';
+    if (selectionFocus.current !== target) return;
+    selectionFocus.current = null;
+    (selecting ? selectionExit : selectionEntry).current?.focus({ preventScroll: true });
+  }, [selecting]);
   const overscan = viewport / 2;
   const windowTop = scrolled.start - overscan, windowBottom = scrolled.start + band + viewport + overscan;
   const visible = useMemo(() => {
@@ -617,12 +625,16 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     }
   }
   function toggleSelection() {
-    if (state.draft) selection.reset();
-    else if (query.sets) {
-      const offset = scroller.current?.scrollTop ?? 0;
-      pendingSelection.current = { hash: onSelectFiles(), offset };
+    if (state.draft) {
+      selectionFocus.current = 'entry';
+      selection.reset();
+    } else {
+      selectionFocus.current = 'exit';
+      if (query.sets) {
+        const offset = scroller.current?.scrollTop ?? 0;
+        pendingSelection.current = { hash: onSelectFiles(), offset };
+      } else selection.enter(revision);
     }
-    else selection.enter(revision);
   }
   const selectionLocked = !!state.working || (!state.draft && (!revision || !page?.total));
   useCommandSection({
@@ -665,8 +677,12 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   return <div className="wall-host" onPointerDown={startMarquee} onClickCapture={event => {
     if (consumed.current && event.detail) { consumed.current = false; event.preventDefault(); event.stopPropagation(); }
   }}>
-    <div className="wall-caption" aria-label="畫廊工具列">{tools}</div>
-    {filterPanel}
+    <div className="wall-caption" role="group" aria-label="畫廊工具列">{tools}
+      {!planned && !selecting && <button ref={selectionEntry} type="button" className="button quiet selection-toggle" data-selection="enter"
+        title={query.sets ? '攤開素材組並選取單檔' : undefined} disabled={selectionLocked} onClick={toggleSelection}>
+        <ListChecks size={16} aria-hidden="true" />選取</button>}
+    </div>
+    {popovers}
     {contextMenu && (!contextMenu.draft || state.draft === contextMenu.draft) && renderActions(contextMenu.target, contextMenu)}
     <GalleryScroller scroller={scroller}>
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label="讀取資產…" />)}
@@ -717,18 +733,9 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       </SlidingSelection>
       <div className="wall-marquee" aria-hidden="true" ref={marqueeFrame} />
     </GalleryScroller>
-    {!planned && <div className="gallery-sort-dock">
-      {!state.draft && !state.notice && ((!query.sets && !!assetCount) || !readonlyReason) && <span className="gallery-sort-help">
-        {!query.sets && !!assetCount && '框選 · Shift 加選'}
-        {!query.sets && !!assetCount && !readonlyReason && ' · '}
-        {!readonlyReason && '拖曳分類／成組'}
-      </span>}
-      <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} actions={batch && renderActions(batch)}
-        collect={() => void selection.collect(query)} clear={() => selection.clear()} />
-      <button ref={selectionToggle} type="button" className={`button selection-toggle${state.draft ? ' quiet' : ' primary'}`} data-selection={state.draft ? 'cancel' : 'enter'}
-        aria-expanded={!!state.draft} aria-controls={state.draft ? 'gallery-selection' : undefined}
-        disabled={selectionLocked} onClick={toggleSelection}>
-        <ListChecks size={16} aria-hidden="true" />{state.draft ? '完成選取' : query.sets ? '選取單檔' : '選取素材'}</button>
-    </div>}
+    {!planned && <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} actions={batch && renderActions(batch)}
+      collect={() => void selection.collect(query)} clear={() => selection.clear()}
+      exit={<button ref={selectionExit} type="button" className="button quiet selection-toggle" data-selection="cancel"
+        disabled={selectionLocked} onClick={toggleSelection}>完成選取</button>} />}
   </div>;
 }

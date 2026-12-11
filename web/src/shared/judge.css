@@ -1,7 +1,4 @@
 .judge-disputes { list-style: none; margin: 0; padding: 0; }
-.judge-review-tools > div:first-child { display: grid; gap: var(--space-1); }
-.judge-review-tools small { color: var(--muted); font-size: var(--sm); }
-.judge-review-tools { font-variant-numeric: tabular-nums; }
 .judge-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .judge-create input { min-inline-size: 0; max-inline-size: 100%; padding: var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; }
 .judge-feedback { min-block-size: 1.5em; overflow-wrap: anywhere; }
@@ -14,7 +11,6 @@
 .judge-thumb .set-thumb { inline-size: 100%; block-size: 100%; container-type: size; }
 .judge-thumb :is(img, canvas) { inline-size: var(--still-inline, 100%); block-size: var(--still-block, 100%); object-fit: contain; background: var(--still-ground, none); }
 .judge-review { display: flex; flex: 1; flex-direction: column; min-block-size: 0; margin-block-start: var(--space-3); }
-.judge-review-tools { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .judge-review-status { position: relative; min-block-size: 1.8rem; }
 .judge-review-status > * { position: absolute; inset: 0; pointer-events: none; }
 .judge-disputes-scroll { flex: 1; min-block-size: 12rem; overflow: auto; scrollbar-gutter: stable; overflow-anchor: none; padding: 2px; }

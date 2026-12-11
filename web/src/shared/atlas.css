@@ -5,6 +5,7 @@
   display: flex; flex-direction: column; min-inline-size: 180px; block-size: calc(100dvh - var(--header-height));
   padding: var(--space-4) var(--space-3); background: var(--side); border-inline-end: 1px solid var(--line); container-type: inline-size; container-name: directory;
 }
+.atlas-directory:where(#assets-directory) { background: var(--paper); }
 .atlas-directory { transition: translate var(--motion-smooth), display var(--motion-smooth) allow-discrete; }
 .atlas-directory[hidden] { display: none; translate: calc(-100% - 8px) 0; transition: translate var(--motion-snappy), display var(--motion-snappy) allow-discrete; }
 @media (min-width: 961px) {
