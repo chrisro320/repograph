@@ -96,3 +96,10 @@ test('Traditional Chinese messages use traditional characters', () => {
   const leaks = strings(catalogs['zh-TW'], '', []).filter(entry => simplifiedOnly.test(entry.text)).map(entry => `${entry.path}: ${entry.text}`);
   assert.deepEqual(leaks, []);
 });
+
+test('messages use the single-character ellipsis', () => {
+  for (const [locale, messages] of Object.entries(catalogs) as [string, Messages][]) {
+    const leaks = strings(messages, '', []).filter(entry => entry.text.includes('...')).map(entry => `${locale}:${entry.path}: ${entry.text}`);
+    assert.deepEqual(leaks, []);
+  }
+});
