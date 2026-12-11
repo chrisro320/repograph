@@ -4,16 +4,17 @@
   "desktopName": "Repograph.desktop",
   "version": "0.1.4",
   "private": true,
-  "description": "Repograph 本機專案總覽與整理工具",
+  "description": "Local project overview and organizer",
   "author": "Repograph contributors",
   "license": "MIT OR Apache-2.0",
-  "homepage": "file:///opt/Repograph/resources/README.md",
+  "homepage": "https://github.com/chrisro320/repograph",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
     "pretest": "cargo build --manifest-path ../Cargo.toml --target-dir ../target --locked -p repograph",
     "test": "node --test test/*.test.cjs",
-    "predeb": "sh ../extensions/code-symbols/build.sh",
+    "stage": "node scripts/stage.mjs",
+    "predeb": "node scripts/stage.mjs",
     "deb": "electron-builder --linux deb --publish never"
   },
   "devDependencies": {
@@ -22,20 +23,37 @@
   },
   "build": {
     "appId": "io.repograph.desktop",
+    "publish": null,
     "files": ["*.cjs", "launcher/**", "icons/icon.png"],
     "extraResources": [
-      { "from": "../target/release/repograph", "to": "repograph" },
-      { "from": "../packs", "to": "packs", "filter": ["*.toml"] },
-      { "from": "../target/extension-packages/code-symbols", "to": "extensions/code-symbols" },
-      { "from": "README.md", "to": "README.md" }
+      { "from": "../target/desktop-stage", "to": "." },
+      { "from": "README.md", "to": "README.md" },
+      { "from": "../LICENSE-MIT", "to": "LICENSE-MIT" },
+      { "from": "../LICENSE-APACHE", "to": "LICENSE-APACHE" }
     ],
     "linux": {
-      "target": "deb",
+      "target": [{ "target": "deb", "arch": ["x64"] }, { "target": "AppImage", "arch": ["x64"] }],
       "executableName": "repograph-desktop",
       "syncDesktopName": true,
       "icon": "icons/icon.png",
       "category": "Development;Graphics;Utility",
       "desktop": { "entry": { "StartupNotify": "true" } }
+    },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "icons/icon.png"
+    },
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["arm64"] }],
+      "icon": "icons/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "notarize": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
     },
     "deb": {
       "packageName": "repograph",

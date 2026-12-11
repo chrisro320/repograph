@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux full checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap ffmpeg
+      - run: npm ci
+        working-directory: web
+      - run: node scripts/create-ci-media.mjs
+      - run: npm run typecheck
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: cargo build --workspace --locked
+      - run: node scripts/smoke.mjs target/debug/repograph
+      - run: cargo test --workspace --locked
+      - run: npm ci
+        working-directory: desktop
+      - run: npm test
+        working-directory: desktop
+
+  cross-platform:
+    name: ${{ matrix.name }} workspace
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            binary: target/debug/repograph.exe
+          - name: macOS arm64
+            os: macos-15
+            binary: target/debug/repograph
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --workspace --locked
+      - run: node scripts/smoke.mjs ${{ matrix.binary }}
+      - run: cargo test --workspace --locked
