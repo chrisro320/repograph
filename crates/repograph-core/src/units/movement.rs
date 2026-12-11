@@ -319,20 +319,7 @@ impl UnitMove {
             }
             changed |= rekey(&mut c.docs, &prefix, &upper, &self.to)?;
             changed |= rekey(&mut c.assets, &prefix, &upper, &self.to)?;
-            for set in c.sets.values_mut() {
-                for member in &mut set.members {
-                    if let Some(new) = dest(member) {
-                        if let Some(role) = set.roles.remove(member) {
-                            set.roles.insert(new.clone(), role);
-                        }
-                        if set.cover.as_ref() == Some(member) {
-                            set.cover = Some(new.clone());
-                        }
-                        *member = new;
-                        changed = true;
-                    }
-                }
-            }
+            changed |= c.remap_links(|_, path| dest(path));
             for planned in &mut c.planned {
                 if let Some(new) = dest(&planned.target_path) { planned.target_path = new; changed = true; }
             }

@@ -13,6 +13,33 @@ impl crate::api::SecondOpinion {
     }
 }
 impl CatalogFile {
+    pub(crate) fn remap_links(&mut self, destination: impl Fn(Scope, &str) -> Option<String>) -> bool {
+        let mut changed = false;
+        for meta in self.docs.values_mut() {
+            if let Some(path) = &mut meta.replaced_by
+                && let Some(new) = destination(Scope::Docs, path)
+            {
+                *path = new;
+                changed = true;
+            }
+        }
+        for set in self.sets.values_mut() {
+            for member in &mut set.members {
+                if let Some(new) = destination(Scope::Assets, member) {
+                    if let Some(role) = set.roles.remove(member) {
+                        set.roles.insert(new.clone(), role);
+                    }
+                    if set.cover.as_ref() == Some(member) {
+                        set.cover = Some(new.clone());
+                    }
+                    *member = new;
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
     pub fn opinion(&self, scope: Scope, path: &str, s: &Suggestion, hash: impl FnOnce() -> Option<ContentHash>) -> Option<&crate::api::SecondOpinion> {
         let o = match scope { Scope::Assets => self.assets.get(path)?.second_opinion.as_ref()?, Scope::Docs => self.docs.get(path)?.second_opinion.as_ref()? };
         o.matches(Some(s), hash()).then_some(o)
@@ -186,26 +213,10 @@ fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> Result<us
         }
     }
     if !moves.is_empty() {
-        for meta in c.docs.values_mut() {
-            if let Some(path) = &mut meta.replaced_by
-                && let Some((Scope::Docs, new)) = moves.get(path)
-            {
-                (*new).clone_into(path);
-            }
-        }
-        for set in c.sets.values_mut() {
-            for member in &mut set.members {
-                if let Some((Scope::Assets, new)) = moves.get(member) {
-                    if let Some(role) = set.roles.remove(member) {
-                        set.roles.insert((*new).into(), role);
-                    }
-                    if set.cover.as_ref() == Some(member) {
-                        set.cover = Some((*new).into());
-                    }
-                    (*new).clone_into(member);
-                }
-            }
-        }
+        c.remap_links(|scope, path| {
+            let &(kind, new) = moves.get(path)?;
+            (kind == scope).then(|| new.to_owned())
+        });
     }
     Ok(moves.len())
 }

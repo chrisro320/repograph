@@ -57,12 +57,20 @@ impl Fixture {
         Self::configured(read_only, CONFIG).await
     }
     async fn configured(read_only: bool, config: &str) -> Self {
+        Self::with_files(read_only, config, &[]).await
+    }
+    async fn with_files(read_only: bool, config: &str, docs: &[&str]) -> Self {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
         fs::create_dir_all(r.join("work/one/notes")).unwrap();
         fs::write(r.join("repograph.toml"), config).unwrap();
         fs::write(r.join("work/one/index.md"), ORIGINAL).unwrap();
         fs::write(r.join("work/one/notes/one.md"), "unchanged").unwrap();
+        for path in docs {
+            let file = r.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, format!("# {path}")).unwrap();
+        }
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let router = repograph_server::router(r.into(), None, None, addr.port(), read_only, None).unwrap();
@@ -222,6 +230,48 @@ async fn unit_move_shares_one_lifo_history_with_catalog_writes() {
     assert_eq!(f.undo(200).await["revision"], "empty");
     assert!(!catalog.exists());
     f.undo(409).await;
+}
+
+#[tokio::test]
+async fn unit_move_keeps_document_authority_when_the_old_path_is_reused() {
+    let old = "work/one/new.md";
+    let new = "queue/one/new.md";
+    let adjacent = "work/one-more/new.md";
+    let f = Fixture::with_files(false, CONFIG, &["old.md", old, adjacent, "other.md"]).await;
+    for (source, target) in [("old.md", old), ("work/one/notes/one.md", old), ("other.md", adjacent)] {
+        f.call("PATCH", &format!("/api/catalog/doc?path={source}"), None, json!({"replaced_by":target}), 200).await;
+    }
+    let catalog = f.path(".repograph/catalog.json");
+    let before = fs::read(&catalog).unwrap();
+    let rev = f.get("/api/meta").await;
+    f.mov(START, "review", rev["catalog_revision"].as_str(), 200).await;
+    let moved = fs::read(&catalog).unwrap();
+    assert_eq!(f.get("/api/doc?path=old.md").await["replaced_by"]["path"], new);
+    assert_eq!(f.get("/api/doc?path=other.md").await["replaced_by"]["path"], adjacent);
+    fs::create_dir(f.path(START)).unwrap();
+    fs::write(f.path(old), "# Unrelated").unwrap();
+    f.call("POST", "/api/rescan", None, json!({}), 200).await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let list = f.get("/api/docs").await;
+            if list["docs"].as_array().unwrap().iter().any(|d| d["path"] == old) { break; }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(f.get("/api/doc?path=old.md").await["replaced_by"]["path"], new);
+    assert_eq!(f.get(&format!("/api/doc?path={old}")).await["replaces"], json!([]));
+    let current = f.get(&format!("/api/doc?path={new}")).await;
+    let mut replaced: Vec<_> = current["replaces"].as_array().unwrap().iter().map(|d| d["path"].as_str().unwrap()).collect();
+    replaced.sort_unstable();
+    assert_eq!(replaced, ["old.md", "queue/one/notes/one.md"]);
+    f.undo(409).await;
+    assert_eq!(fs::read(&catalog).unwrap(), moved);
+    assert_eq!(fs::read(f.path(old)).unwrap(), b"# Unrelated");
+    fs::remove_file(f.path(old)).unwrap();
+    fs::remove_dir(f.path(START)).unwrap();
+    f.undo(200).await;
+    assert_eq!(fs::read(catalog).unwrap(), before);
+    assert_eq!(f.get("/api/doc?path=old.md").await["replaced_by"]["path"], old);
 }
 
 #[tokio::test]
