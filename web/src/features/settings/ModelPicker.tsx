@@ -2,13 +2,10 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Search } from 'lucide-react';
 import type { JudgeModel } from '@contract';
-import { Button, Tag } from '../../design/ui';
+import { Button } from '../../design/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { availableModels } from './order';
 
-export function Price({ model }: { model: JudgeModel }) {
-  return <Tag className={model.note === '查不到價格' ? '' : model.is_free ? 'tag-good' : 'tag-warm'}>{model.note === '查不到價格' ? '價格未知' : model.is_free ? '免費' : '付費'}</Tag>;
-}
 export function ModelPicker({ models, order, disabled, onAdd }: {
   models: JudgeModel[]; order: string[]; disabled: boolean; onAdd: (id: string) => void;
 }) {
@@ -53,7 +50,7 @@ export function ModelPicker({ models, order, disabled, onAdd }: {
     {open && !disabled && createPortal(<div ref={menu} className="settings-menu" style={{ left: placement.left, top: placement.top, width: placement.width }}>
       <label className="settings-search"><Search size={16} aria-hidden="true" /><input ref={input} type="search" role="combobox" autoComplete="off"
         aria-label="搜尋可新增的模型" aria-expanded="true" aria-controls={id} aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
-        placeholder="模型名稱、供應商或免費" value={term} onChange={e => { setTerm(e.target.value); setIndex(0); }}
+        placeholder="模型名稱、供應商或識別碼" value={term} onChange={e => { setTerm(e.target.value); setIndex(0); }}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing) return;
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
@@ -66,7 +63,7 @@ export function ModelPicker({ models, order, disabled, onAdd }: {
             const i = options.indexOf(m);
             return <div className="select-row" key={m.id} id={`${id}-${i}`} role="option" aria-selected={i === active}
               onPointerDown={e => e.preventDefault()} onClick={() => add(m)}>
-              <span className="settings-model-name"><span className="settings-model-title"><b>{m.label}</b><Price model={m} /></span><small>{m.api}</small></span>
+              <span className="settings-model-name"><b>{m.label}</b><small>{m.api}</small></span>
             </div>;
           })}
         </div>)}

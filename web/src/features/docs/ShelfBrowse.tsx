@@ -40,7 +40,7 @@ function AcceptGroup({ id, data, location, disabled, onNotice }: { id: string; d
     } catch (error) { onNotice(errorMessage(error), false); }
     finally { inFlight.current = false; setBusy(false); }
   }
-  return <Button disabled={!!disabled || busy} title={disabled ?? undefined} onClick={() => void accept()}>
+  return <Button className="primary" disabled={!!disabled || busy} title={disabled ?? undefined} onClick={() => void accept()}>
     {busy ? '正在接受…' : `整批接受 ${number.format(data.total)} 份建議`}</Button>;
 }
 
@@ -90,17 +90,28 @@ export function ShelfBrowse({ sections, index, location, params, meta, taxonomy,
     <PageHeading title={selected?.label ?? (shelf ? '找不到這個分類' : '全部文件')} name={counts ? `${number.format(shelfCount(counts, maturity))} 份文件` : ''}
       tools={<JudgeEntryButton meta={meta} scope="docs" taxonomy={taxonomy} />} />
     {counts && <div className="doc-filter-bar">
-      <button type="button" className="button doc-filter-trigger" popoverTarget={filterId}>
-        <SlidersHorizontal size={16} aria-hidden="true" />篩選{maturity && <span> · {maturityLabels[maturity]}</span>}</button>
-      <div className="doc-filter-menu" id={filterId} popover="auto" aria-label="篩選條件">
-        <SlidingSelection look="chip" className="filter-options" role="group" aria-label="依成熟度篩選">{maturityKeys.map(key =>
-          <button type="button" key={key} aria-pressed={maturity === key} data-empty={counts[key] === 0 ? '' : undefined}
-            onClick={() => { window.location.hash = href('docs', { shelf, all: shelf ? undefined : 1, maturity: maturity === key ? null : key }); }}>
-            {key === 'settled' ? '只看定案' : maturityLabels[key]} <small>{number.format(counts[key])}</small></button>)}</SlidingSelection>
+      <SlidingSelection look="chip" className="filter-options" role="group" aria-label="依成熟度篩選">
+        <button type="button" aria-pressed={!maturity}
+          onClick={() => { window.location.hash = href('docs', { shelf, all: shelf ? undefined : 1 }); }}>全部</button>
+        {maturityKeys.map(key => <button type="button" key={key} aria-pressed={maturity === key} data-empty={counts[key] === 0 ? '' : undefined}
+          onClick={() => { window.location.hash = href('docs', { shelf, all: shelf ? undefined : 1, maturity: maturity === key ? null : key }); }}>
+          {maturityLabels[key]} <small>{number.format(counts[key])}</small></button>)}
+      </SlidingSelection>
+      {savedViews.picker}
+      <button type="button" className="button quiet doc-filter-trigger" popoverTarget={filterId}>
+        <SlidersHorizontal size={16} aria-hidden="true" />顯示</button>
+      <div className="doc-filter-menu" id={filterId} popover="auto" aria-label="顯示選項">
+        <div className="doc-display-row"><span id={`${filterId}-layout`}>版面</span>
+          <SlidingSelection className="atlas-switch" role="group" aria-labelledby={`${filterId}-layout`}>
+            <button type="button" onClick={() => chooseLayout(true)} aria-pressed={compact}><List size={16} aria-hidden="true" />清單</button>
+            <button type="button" onClick={() => chooseLayout(false)} aria-pressed={!compact}><LayoutGrid size={16} aria-hidden="true" />卡片</button>
+          </SlidingSelection>
+        </div>
         {savedViews.saveAction}
       </div>
       {selected?.unit && <a className="doc-unit-link" href={href('units', selected.unit)}>查看單元檔案<ArrowUpRight size={14} /></a>}
-      {savedViews.picker}
+      {scope?.scope === 'suggested' && data && data.total > 0 && <AcceptGroup id={scope.id} data={data} location={shownLocation}
+        disabled={current !== requestedPage ? '請等下一頁讀取完成。' : accessIssue} onNotice={onNotice} />}
     </div>}
     {savedViews.dialog}
     <div ref={visibleChildren.length || suggestedTotal ? children : undefined}>
@@ -113,14 +124,7 @@ export function ShelfBrowse({ sections, index, location, params, meta, taxonomy,
     <section aria-label={scope ? directLabel : undefined}>
       {scope && <div className="doc-list-heading"><h2 className="doc-section-label">{directLabel}{data && <small>{data.total > docPageSize
         ? `第 ${number.format((current - 1) * docPageSize + 1)}–${number.format(Math.min(current * docPageSize, data.total))} 份／共 ${number.format(data.total)} 份`
-        : `${number.format(data.total)} 份`}{!maturity && !!counts?.settled && ' · 定案優先'}</small>}</h2>
-        {data && data.total > 0 && <div className="doc-list-tools">
-          {scope.scope === 'suggested' && <AcceptGroup id={scope.id} data={data} location={shownLocation}
-            disabled={current !== requestedPage ? '請等下一頁讀取完成。' : accessIssue} onNotice={onNotice} />}
-          <SlidingSelection className="atlas-switch" role="group" aria-label="文件版面">
-            <button type="button" onClick={() => chooseLayout(true)} aria-pressed={compact}><List size={16} />精簡清單</button>
-            <button type="button" onClick={() => chooseLayout(false)} aria-pressed={!compact}><LayoutGrid size={16} />閱讀卡</button></SlidingSelection>
-        </div>}</div>}
+        : `${number.format(data.total)} 份`}{!maturity && !!counts?.settled && ' · 定案優先'}</small>}</h2></div>}
       <div ref={showingResults ? results : undefined}>{scope ?
         held.state === 'error' ? <Failure error={held.error} retry={page.retry} /> : !data ? <Skeleton variant={compact ? 'rows' : 'cards'} count={6} label="讀取這一頁文件…" />
         : data.total ? <DocShelf docs={data.docs} {...shownLocation} list={compact} />

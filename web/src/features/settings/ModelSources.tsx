@@ -6,7 +6,6 @@ import { errorMessage } from '../../api/hooks';
 import { Button } from '../../design/ui';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { UndoBar } from '../../shared/UndoBar';
-import { Price } from './ModelPicker';
 import type { ModelOrder } from './useModelOrder';
 
 type Removed = { id: string; label: string };
@@ -56,9 +55,9 @@ function SourceDetail({ source, preset, models, order, assistant, readOnly, busy
       const raw = model.id.slice(source.id.length + 1);
       const selected = assistant?.model?.source === source.id && assistant.model.id === raw;
       return <li key={model.id}>
-        <span className="settings-model-name"><span className="settings-model-title"><b>{model.label}</b><Price model={model} />
+        <span className="settings-model-name"><span className="settings-model-title"><b>{model.label}</b>
           {model.context_length && <small>{model.context_length >= 1000 ? `${Math.round(model.context_length / 1000)}K` : model.context_length} 上下文</small>}</span>
-          {model.label !== raw && <small>{raw}</small>}{model.note && model.note !== '查不到價格' && <small className="settings-billing">{model.note}</small>}</span>
+          {model.label !== raw && <small>{raw}</small>}</span>
         {assistant && <Button className="quiet settings-assistant-pick" disabled={readOnly || busy || selected} onClick={() => setAssistant({ source: source.id, id: raw })}>{selected ? '助理使用中' : '設為助理模型'}</Button>}
         {order && <label className="settings-switch"><span className="settings-switch-label">判讀</span><input type="checkbox" role="switch" checked={order.order.includes(model.id)} disabled={readOnly || busy}
           aria-label={`${model.label} 加入判讀順序`} onChange={event => {
@@ -110,7 +109,7 @@ export function ModelSources({ tool, config, judgeModels, order, assistant, read
     for (const model of [...judgeModels, ...manuals]) if (model.api === item.id && !mapped.some(row => row.id === model.id)) mapped.push(model);
     if (assistant?.model?.source === item.id) {
       const id = `${item.id}:${assistant.model.id}`;
-      if (!mapped.some(row => row.id === id)) mapped.push({ id, api: item.id, label: assistant.model.id, is_free: false, modalities: ['text'], note: '查不到價格' });
+      if (!mapped.some(row => row.id === id)) mapped.push({ id, api: item.id, label: assistant.model.id, is_free: false, modalities: ['text'], note: null });
     }
     return mapped;
   });
@@ -165,7 +164,7 @@ export function ModelSources({ tool, config, judgeModels, order, assistant, read
         order={order} assistant={assistant} readOnly={readOnly} busy={busy} save={async (url, secret) => !!await run(() => judgeTools.updateSource(tool, source.id, { base: url, ...(secret ? { key: secret } : {}) }), { message: '已更新來源。', undoable: false })}
         addModel={model => {
           const id = `${source.id}:${model}`;
-          if (!allModels.some(item => item.id === id)) setManuals(current => [...current, { id, api: source.id, label: model, is_free: false, modalities: ['text'], note: '查不到價格' }]);
+          if (!allModels.some(item => item.id === id)) setManuals(current => [...current, { id, api: source.id, label: model, is_free: false, modalities: ['text'], note: null }]);
           if (order) order.edit(current => current.includes(id) ? current : [...current, id], false, id);
           else if (assistant) onAssistantChange?.({ ...assistant, model: { source: source.id, id: model } });
         }} setAssistant={model => { if (assistant) onAssistantChange?.({ ...assistant, model }); }} remove={() => remove(source)} />
@@ -183,7 +182,7 @@ export function ModelSources({ tool, config, judgeModels, order, assistant, read
       </div>
     </div>
     {source && listings[source.id]?.status === 'failed' && <p role="status" className="settings-help">{listings[source.id].error ?? '無法取得模型清單。'}</p>}
-    {error && <p role="alert" className="accent-ink">{error}</p>}
+    {error && <p role="alert" className="pending-ink">{error}</p>}
     <UndoBar notice={notice} canUndo={!!removed.current && !!notice?.undoable && !readOnly} canJudge={false} undoing={busy} onUndo={restore} onDismiss={() => setNotice(null)} />
   </section>;
 }

@@ -53,7 +53,7 @@ export function PackSuggestions({ meta }: { meta: Meta }) {
   if (!shown.length) return undo;
   return <>
     <section className="pack-suggestions" aria-label="建議啟用的規則包">
-      {shown.map(pack => {
+      {shown.map((pack, index) => {
         const effects = metrics.filter(([key]) => pack.impact[key].count > 0);
         const working = busy === pack.name;
         return <article key={pack.name} className="pack-suggestion">
@@ -70,7 +70,7 @@ export function PackSuggestions({ meta }: { meta: Meta }) {
           </div>
           <div className="pack-suggestion-actions">
             {meta.read_only ? <small>唯讀模式</small>
-              : <Button className="primary" disabled={!!busy} onClick={() => void act(pack, 'enable')}>{working ? '正在套用…' : '啟用'}</Button>}
+              : <Button className={index === 0 ? 'primary' : 'quiet'} disabled={!!busy} onClick={() => void act(pack, 'enable')}>{working ? '正在套用…' : '啟用'}</Button>}
             <Button className="quiet" disabled={!!busy} onClick={() => void act(pack, 'dismiss')}>不再建議</Button>
           </div>
         </article>;

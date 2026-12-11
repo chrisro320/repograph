@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Images, Pencil, Trash2 } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Ellipsis, FileText, Images, Pencil, Trash2 } from 'lucide-react';
 import type { DocSummary, Meta, TaxNode, Taxonomy, UnitType, ZoneSummary } from '@contract';
 import { api, currentMeta, loadRead } from '../../api';
 import { useRead } from '../../api/hooks';
@@ -42,6 +42,7 @@ export function WorkLists({ meta, zones, taxonomy, plannedCount, hideWhenEmpty =
   const [undo, setUndo] = useState<{ view: SavedView; index: number } | null>(null);
   const [error, setError] = useState('');
   const heading = useRef<HTMLHeadingElement>(null), undoBox = useRef<HTMLDivElement>(null);
+  const actionGroup = useId();
   const timeout = useRef<number | undefined>(undefined);
   const docs = views.some(view => view.target === 'docs');
   const { resource: documents } = useRead('docs', docs ? [] : null);
@@ -88,6 +89,7 @@ export function WorkLists({ meta, zones, taxonomy, plannedCount, hideWhenEmpty =
       const asset = view.target === 'assets';
       const summary = `${asset ? '資產畫廊' : '文件閱覽'} · ${summarizeSavedView(view, labels)}`;
       const Icon = asset ? Images : FileText;
+      const actionId = `${actionGroup}-${view.id}`;
       return <li className="work-list-chip" key={view.id}>
         <a className="work-list-link" href={savedViewHref(view)} title={summary}>
           <Icon size={14} aria-hidden="true" /><span className="work-list-name">{view.name}</span><span className="visually-hidden">{summary}</span>
@@ -95,11 +97,16 @@ export function WorkLists({ meta, zones, taxonomy, plannedCount, hideWhenEmpty =
             docs={documents.state === 'ready' ? documents.data.docs : null} nodes={data?.docs ?? null} types={types}
             failed={documents.state === 'error' || (!!view.params.shelf && (units.state === 'error' || taxonomy.state === 'error'))} />}
         </a>
-        <div className="work-list-actions">
-          <button type="button" className="icon-button" aria-label={`重新命名「${view.name}」`} title="重新命名"
-            onClick={() => setEdit(view)}><Pencil size={14} aria-hidden="true" /></button>
-          <button type="button" className="icon-button" aria-label={`刪除「${view.name}」`} title="刪除"
-            onClick={() => remove(view)}><Trash2 size={14} aria-hidden="true" /></button>
+        <button type="button" className="icon-button work-list-more" aria-label={`「${view.name}」的操作`} popoverTarget={actionId}>
+          <Ellipsis size={16} aria-hidden="true" />
+        </button>
+        <div className="work-list-actions" id={actionId} popover="auto" aria-label={`${view.name}的操作`}>
+          <Button className="quiet" onClick={event => {
+            event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); setEdit(view);
+          }}><Pencil size={14} aria-hidden="true" />重新命名</Button>
+          <Button className="quiet" onClick={event => {
+            event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); void remove(view);
+          }}><Trash2 size={14} aria-hidden="true" />刪除</Button>
         </div>
       </li>;
     })}</ul>}
@@ -121,7 +128,7 @@ export function WorkLists({ meta, zones, taxonomy, plannedCount, hideWhenEmpty =
 
 function WorkListCount({ count, unit, failed = false }: { count: number | null; unit: '件' | '份'; failed?: boolean }) {
   const status = count === null ? failed ? '無法取得數量' : '正在讀取數量' : undefined;
-  return <span className="work-list-count" aria-label={status} title={status}>{count === null ? '—' : `${number.format(count)} ${unit}`}</span>;
+  return <span className="work-list-count" data-empty={count === 0 || count === null ? '' : undefined} aria-label={status} title={status}>{count === null ? '—' : `${number.format(count)} ${unit}`}</span>;
 }
 
 function SavedDocCount({ view, docs, nodes, types, failed }: {

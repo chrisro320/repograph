@@ -76,14 +76,17 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
   }), [report, checkList]);
   const Screen = route.section in screens ? screens[route.section as keyof typeof screens] : null;
   const header = <>
-    <PageHeading name="專案維護" title="健檢雷達" tools={progress.state === 'ready' ?
+    <PageHeading name={progress.state === 'ready' ? '掃描完成' : progress.state === 'error' ? '掃描未完成' : '背景掃描中'} title="健檢雷達" tools={progress.state === 'ready' ?
       <Button className="quiet" disabled={rescanning} onClick={rescan}><RefreshCw size={16} aria-hidden="true" />{rescanning ? '重新掃描中…' : '重新掃描'}</Button> : undefined} />
-    <SlidingSelection className="radar-sections" role="tablist" aria-label="健檢分類" continuity="hygiene-sections">{sectionKeys.filter(key => key !== 'plugins' || pluginTab).map(key =>
-      <a className="select-row" role="tab" key={key} href={radarHref(route, { section: key })} data-radar-tab={key} aria-selected={route.section === key} tabIndex={route.section === key ? 0 : -1}>
-        {sections[key]}{key === 'boundaries' ? <span>{moduleReport && (moduleReport.violations.total || !moduleReport.coverage.pending) ? number.format(moduleReport.violations.total) : '—'}</span>
-          : key === 'drift' ? <span>{driftReport && (driftReport.docs.length || !driftPending) && driftReport.state !== 'error' ? number.format(driftReport.docs.length) : '—'}</span>
-          : counts && <span>{!counts[key] && (key === 'plugins' ? checksPending : progress.state !== 'ready') ? '—' : number.format(counts[key])}</span>}
-      </a>)}
+    <SlidingSelection className="radar-sections" role="tablist" aria-label="健檢分類" continuity="hygiene-sections">{sectionKeys.filter(key => key !== 'plugins' || pluginTab).map(key => {
+      const count = key === 'boundaries'
+        ? moduleReport && (moduleReport.violations.total || !moduleReport.coverage.pending) ? moduleReport.violations.total : null
+        : key === 'drift' ? driftReport && (driftReport.docs.length || !driftPending) && driftReport.state !== 'error' ? driftReport.docs.length : null
+        : !counts || !counts[key] && (key === 'plugins' ? checksPending : progress.state !== 'ready') ? null : counts[key];
+      return <a className="select-row" role="tab" key={key} href={radarHref(route, { section: key })} data-radar-tab={key} aria-selected={route.section === key} tabIndex={route.section === key ? 0 : -1}>
+        {sections[key]}<span data-empty={count === 0 || count === null ? '' : undefined}>{count === null ? '—' : number.format(count)}</span>
+      </a>;
+    })}
     </SlidingSelection>
     {progress.state !== 'ready' && <div className="radar-job" data-radar-job={progress.state}><HygieneJob progress={progress} />
       {progress.state === 'running' && progress.total > 0 && <progress aria-label="背景健檢進度" value={progress.done} max={progress.total} />}</div>}

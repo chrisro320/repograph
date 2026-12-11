@@ -5,12 +5,12 @@ import { UNZONED, zoneName } from '../../shared/zones';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
 
-type Tone = 'accent' | 'doc' | 'code' | 'data' | 'muted' | 'rest' | 'pending' | 'ok';
+type Tone = 'leading' | 'danger' | 'doc' | 'code' | 'data' | 'muted' | 'rest' | 'pending' | 'ok';
 interface Segment { id: string; label: string; value: number; tone: Tone; to?: string; selected?: boolean }
 interface Metric { label: string; value: string; detail?: string; text?: boolean }
 interface Counted { id: string; label: string; value: number }
 
-const tones = ['accent', 'doc', 'code', 'data', 'muted'] as const;
+const tones = ['leading', 'doc', 'code', 'data', 'muted'] as const;
 const percent = new Intl.NumberFormat('zh-TW', { style: 'percent', maximumFractionDigits: 1 });
 const fraction = (value: number, total: number) => total ? value / total : 0;
 const share = (value: number, total: number) => value > 0 && fraction(value, total) < .001 ? '<0.1%' : percent.format(fraction(value, total));
@@ -23,7 +23,7 @@ function RadarVisuals({ title, summary = '診斷摘要', children, metrics, extr
     <div className="radar-visual-cell"><h3>{title}</h3>{children}</div>
     <div className="radar-visual-cell"><h3>{summary}</h3>
       <dl className="radar-visual-kpis" data-count={metrics.length}>{metrics.map(({ label, value, detail, text }) =>
-        <div key={label}><dt>{label}</dt><dd data-text={text || undefined}>{value}</dd>{detail && <dd className="radar-visual-detail">{detail}</dd>}</div>)}</dl>
+        <div key={label}><dt>{label}</dt><dd data-text={text || undefined} data-empty={value === '0' || value === '—' ? '' : undefined}>{value}</dd>{detail && <dd className="radar-visual-detail">{detail}</dd>}</div>)}</dl>
       {extra}
     </div>
   </section>;
@@ -203,7 +203,7 @@ export function BoundaryVisuals({ rules, violations }: Pick<ModuleGraph, 'rules'
 export function DriftVisuals({ docs, dismissed }: Pick<DriftReport, 'docs' | 'dismissed'>) {
   const definite = docs.reduce((sum, doc) => sum + Number(doc.findings.some(finding => finding.kind !== 'changed_after')), 0);
   const items: Segment[] = [
-    { id: 'definite', label: '確定過期', value: definite, tone: 'accent' },
+    { id: 'definite', label: '確定過期', value: definite, tone: 'danger' },
     { id: 'possible', label: '可能過期', value: docs.length - definite, tone: 'pending' },
     { id: 'reviewed', label: '已確認', value: dismissed, tone: 'ok' },
   ];

@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, ChevronDown, FileImage, FileText, FolderTree, GripVertical } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, Ellipsis, FileImage, FileText, FolderTree, GripVertical } from 'lucide-react';
 import type { DocSummary, UnitDetail, UnitType } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage, useHeld, useMeta, useRead } from '../../api/hooks';
@@ -32,8 +32,8 @@ function CardBody({ unit, status, movable }: { unit: Unit; status: string | null
     <div className="unit-card-top"><h3><UnitTitle title={unit.title} /></h3>
       <ArrowRight size={16} className="unit-card-arrow" aria-hidden="true" />{movable && <GripVertical size={16} className="unit-grip" aria-hidden="true" />}</div>
     {status && <StatusDot tone="warm" label={status} />}
-    <div className="atlas-card-meta"><span><FileText size={14} aria-hidden="true" />{number.format(unit.docs)} 份文件</span>
-      <span><FileImage size={14} aria-hidden="true" />{number.format(unit.media)} 件素材</span>
+    <div className="atlas-card-meta"><span data-empty={unit.docs === 0 ? '' : undefined}><FileText size={14} aria-hidden="true" />{number.format(unit.docs)} 份文件</span>
+      <span data-empty={unit.media === 0 ? '' : undefined}><FileImage size={14} aria-hidden="true" />{number.format(unit.media)} 件素材</span>
       <time dateTime={unit.mtime} title={fullDate.format(new Date(unit.mtime))}>更新 {shortDate.format(new Date(unit.mtime))}</time></div>
   </>;
 }
@@ -48,8 +48,8 @@ function MoveUnit({ unit, destinations, busy, onMove }: { unit: Unit; destinatio
   const id = useId();
   const style = { '--unit-move-anchor': `--unit-${id.replace(/[^a-z0-9-]/gi, '')}` } as CSSProperties;
   return <div className="unit-move" style={style}>
-    <button type="button" popoverTarget={id} className="unit-move-trigger" disabled={busy} aria-label={`移動「${unit.title}」`}>
-      移到分組<ChevronDown size={14} aria-hidden="true" />
+    <button type="button" popoverTarget={id} className="icon-button unit-move-trigger" disabled={busy} aria-label={`移動「${unit.title}」`} title="移到分組">
+      <Ellipsis size={16} aria-hidden="true" />
     </button>
     <div className="unit-move-menu" id={id} ref={menu} popover="auto" role="group" aria-label="移到分組">
       {destinations.map(group => <button type="button" className="select-row" key={group.id} onClick={() => { menu.current?.hidePopover(); onMove(group); }}>
@@ -83,13 +83,12 @@ export function Directory({ type, move, busy = false }: { type: UnitType; move?:
     if (drag && move && !busy && group) move.drop({ id: drag.payload.id, group, revision: move.revision });
   });
   if (!groups.length) return <Empty title="尚無單元"><ArrowLink to={href('tree')}>瀏覽專案結構</ArrowLink></Empty>;
-  const total = groups.reduce((count, group) => count + group.units.length, 0);
 
   return <div ref={board} className="unit-directory" data-pointer-zone="">
     <nav className="unit-jumps" aria-label="單元分組">
-      <div><strong>{number.format(total)} 項</strong>{groups.map(group => <button type="button" key={group.id} onClick={() => {
+      <div>{groups.map(group => <button type="button" key={group.id} onClick={() => {
         jumpToSection(board.current?.querySelector<HTMLElement>(`[data-unit-group="${CSS.escape(group.id)}"] h2`));
-      }}>{group.label}<small>{number.format(group.units.length)}</small></button>)}</div>
+      }}>{group.label}<small data-empty={group.units.length === 0 ? '' : undefined}>{number.format(group.units.length)}</small></button>)}</div>
     </nav>
     <div className="unit-groups">
     {groups.map(group => {
@@ -248,8 +247,10 @@ export default function Units({ params }: { params: URLSearchParams }) {
     const item = event.target.closest('.unit-cards li > a')?.closest<HTMLElement>('[data-unit-id]');
     if (item?.dataset.unitId) boardPosition.current = { type: type.id, id: item.dataset.unitId, top: window.scrollY };
   }}>
-    {id && type && <a className="unit-back" href={href('units', { type: type.id })}><ArrowLeft size={16} aria-hidden="true" />{type.label}目錄</a>}
-    <PageHeading name={id && type ? type.label : '單元目錄'} title={unit ? <UnitTitle title={unit.title} /> : id && type ? id : type?.label ?? '專案單元'} />
+    <PageHeading name={unit ? `${number.format(unit.files)} 個檔案 · ${bytes(unit.bytes)}`
+      : type ? id ? type.label : `${number.format(type.groups.reduce((count, group) => count + group.units.length, 0))} 項`
+      : types ? `${number.format(types.length)} 種單元` : '單元目錄'} title={unit ? <UnitTitle title={unit.title} /> : id && type ? id : type?.label ?? '專案單元'}
+      tools={id && type ? <a className="button quiet" href={href('units', { type: type.id })}><ArrowLeft size={16} aria-hidden="true" />{type.label}目錄</a> : undefined} />
     {list.resource.state === 'error' ? <Failure error={list.resource.error} retry={list.retry} /> : !types ? <Skeleton variant="cards" count={6} label="讀取單元目錄…" />
       : !type ? <Empty title={typeId ? '找不到這個單元類型' : types.length ? '請選擇單元類型' : '尚未設定單元類型'}>
         {types.length > 0 ? <nav className="unit-types" aria-label="單元類型">{types.map(item => <a key={item.id} href={href('units', { type: item.id })}>{item.label}<ArrowRight size={14} aria-hidden="true" /></a>)}</nav>

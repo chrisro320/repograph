@@ -107,7 +107,9 @@ test('format mismatches retain exact named/detected formats, zone, size, path an
   assert.deepEqual(managedEntries(data, true), { items: data, noise: 1 });
   const report = { ...empty('ready'), format_mismatches: data };
   const html = render(Formats, report, '#/hygiene?section=formats');
-  for (const text of ['副檔名與內容不符', 'art/hero.png', '.png', 'jpg', 'art', '2,049 位元組', '含過程檔與第三方（1 檔）']) assert.ok(html.includes(text), text);
+  for (const text of ['副檔名與內容不符', 'art/hero.png', '.png', 'jpg', 'art', '2,049 位元組']) assert.ok(html.includes(text), text);
+  assert.match(html, /popover="auto" aria-label="顯示選項"/);
+  assert.match(html, /data-radar-noise[^>]*><span>含過程檔與第三方<\/span><small>1 檔<\/small>/);
   assert.doesNotMatch(html, /dist\/a.png/);
   assert.match(render(Formats, report, '#/hygiene?section=formats&noise=1&selected=dist%2Fa.png'), /data-radar-inspect="dist\/a.png"/);
 });
@@ -205,7 +207,7 @@ test('large orphan and naming lists stay bounded with full paths, measures and r
   assert.match(html, /已分析：md 312、ts 80、json 45/);
   assert.match(html, /未分析：py 12（副檔名未設定）、json 1（超過 2 MiB）/);
   assert.match(html, /僅被資料夾或過程檔提到/);
-  assert.match(html, /含過程檔與第三方（1 件）/);
+  assert.match(html, /<span>含過程檔與第三方<\/span><small>1 件<\/small>/);
   assert.match(html, /href="#\/assets\?path=art%2Funused-8.png&amp;preview=1"/);
   assert.match(html, /href="#\/tree\?path=art%2Funused-8.png"/);
   const end = render(Naming, report, '#/hygiene?section=naming&selected=art%2Funused-16.png');

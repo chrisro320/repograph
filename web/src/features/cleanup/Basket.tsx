@@ -13,7 +13,7 @@ import { evidenceShown, RefEvidence } from '../../shared/RefEvidence';
 import { Failure } from '../../shared/ui';
 import { Pages, Paths } from './Details';
 import { gitStates, groupPlan, moveInput, pickKey, riskOrder, risks } from './model';
-import { RoomFrame, useCleanupRead } from './RoomFrame';
+import { CleanupRowAction, RoomFrame, useCleanupRead } from './RoomFrame';
 import type { RoomControls } from './RoomFrame';
 import { readVersion } from './session';
 
@@ -49,8 +49,9 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields, picked, toggle 
           {item.notes.map((note, i) => <p className="cleanup-note" key={i}>{note}</p>)}
           <Paths title="相同內容" paths={item.duplicates} /><Paths title="附屬檔" paths={item.sidecars} />
         </div></details>
-        <Button className="quiet cleanup-row-action" data-cleanup="remove" disabled={!enabled} aria-label={`從清理籃移出 ${item.path}`}
-          onClick={() => remove(item.path)}>取消清理標記</Button></li>)}
+        <CleanupRowAction disabled={!enabled} label={`「${item.path.split('/').at(-1)}」的操作`}>
+          <Button className="quiet" data-cleanup="remove" aria-label={`從清理籃移出 ${item.path}`} onClick={() => remove(item.path)}>取消清理標記</Button>
+        </CleanupRowAction></li>)}
       </ul>}</Pages>
   </section>;
 }
@@ -108,9 +109,9 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
   }
   const panel = <Panel label="清理籃摘要" className="cleanup-panel"><PanelHeading kicker="清理籃">選取摘要</PanelHeading>
     {grouped && <><div className="cleanup-total">
-      <span>本次會移入</span><strong>{number.format(selection.items.length)} 件</strong>
+      <span>本次會移入</span><strong data-empty={selection.items.length === 0 ? '' : undefined}>{number.format(selection.items.length)} 件</strong>
       <small>{bytes(selection.bytes)}{selection.sidecars > 0 && ` · 另含 ${number.format(selection.sidecars)} 個附屬檔`}</small>
-    </div><dl className="cleanup-counts">{riskOrder.map(risk => <div key={risk}><dt>{risks[risk]}</dt><dd>{number.format(grouped.groups[risk].length)} 件</dd></div>)}</dl></>}
+    </div><dl className="cleanup-counts">{riskOrder.map(risk => <div key={risk}><dt>{risks[risk]}</dt><dd data-empty={grouped.groups[risk].length === 0 ? '' : undefined}>{number.format(grouped.groups[risk].length)} 件</dd></div>)}</dl></>}
     {catalog.resource.state === 'error' && !lock && <Failure error={catalog.resource.error} retry={retry} />}
     <div className="cleanup-instructions">
       <ArrowLink to={href('cleanup', { tab: 'trash' })}>到回收區找回檔案</ArrowLink>
@@ -118,13 +119,12 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
   </Panel>;
   const action = plan && plan.items.length > 0 && <div className="cleanup-action-bar">
     <div><strong>本次選取 {number.format(selection.items.length)} 件 · {bytes(selection.bytes)}</strong>
-      <p>清理籃共有 {number.format(plan.items.length)} 件。{selection.acknowledged > 0 &&
-        `其中 ${number.format(selection.acknowledged)} 件受保護，${selection.breaks > 0 ? `移走會讓 ${number.format(selection.breaks)} 處正式引用失效` : '沒有正式引用'}。`}</p></div>
+      {selection.acknowledged > 0 && <p>{number.format(selection.acknowledged)} 件受保護 · {selection.breaks > 0 ? `影響 ${number.format(selection.breaks)} 處正式引用` : '無正式引用'}</p>}</div>
     <Button className="primary" data-cleanup="apply" disabled={!enabled || !selection.items.length} onClick={apply}>
       <Archive size={16} aria-hidden="true" />移到回收區
     </Button>
   </div>;
-  return <RoomFrame tab="basket" lock={lock} state={state} retry={retry} panel={panel} onUndo={enabled ? undo : undefined} action={action}>
+  return <RoomFrame tab="basket" status={plan ? `清理籃 · ${number.format(plan.items.length)} 件` : '清理籃'} lock={lock} state={state} retry={retry} panel={panel} onUndo={enabled ? undo : undefined} action={action}>
     {plan && grouped ? <>{plan.items.length > 0 ? <>
       {riskOrder.map(risk => grouped.groups[risk].length > 0 && <RiskGroup key={risk} risk={risk} items={grouped.groups[risk]}
         enabled={enabled} remove={remove} reviewFields={meta?.review_fields ?? []} picked={selection.paths} toggle={toggle} />)}</> :

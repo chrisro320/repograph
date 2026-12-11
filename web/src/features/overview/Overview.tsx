@@ -7,7 +7,7 @@ import {
 import type { DocSummary, KeyDoc, Meta, Overview as OverviewData, SizeEntry, Taxonomy, ZoneSummary } from '@contract';
 import { api, loadRead, thumbUrl } from '../../api';
 import { errorMessage, useRead, useRescan } from '../../api/hooks';
-import { ArrowLink, Button, Empty, Skeleton } from '../../design/ui';
+import { ArrowLink, Button, Empty, PageHeading, Skeleton } from '../../design/ui';
 import { usePresenceMotion, useSwitchMotion } from '../../design/motion';
 import { href } from '../../routes';
 import { bytes, number, roles } from '../../shared/format';
@@ -164,7 +164,8 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     return () => window.removeEventListener('keydown', onKey);
   }, [editing]);
 
-  if (!data) return <section className="work-main overview overview-bd2"><h1>{meta.project_name}</h1>
+  if (!data) return <section className="work-main overview overview-bd2"><PageHeading title={meta.project_name}
+    name={resource.state === 'error' ? '無法讀取總覽' : '讀取總覽中'} />
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取專案總覽…" />}</section>;
 
   const { project, totals, zones, health } = data;
@@ -269,32 +270,26 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
   const customOrdered = isCustomCardOrder(cardOrder);
 
   return <section className="work-main overview overview-bd2">
-    <header className="bd2-top ov-header">
-      <div>
-        <div className="bd2-title-line"><h1 tabIndex={-1}>{project.name}</h1>
-          <span className="bd2-summary">{summaryLine}</span>
-          <button type="button" className="icon-button bd2-rescan" onClick={rescan} disabled={rescanning}
-            aria-label="重新掃描" title="重新掃描"><RefreshCw size={16} className={rescanning ? 'spinning' : ''} aria-hidden="true" /></button>
-        </div>
-        {segments.length > 0 && <div className="bd2-spec-mini" aria-label="檔案組成">
-          <div className="spec-bar" aria-hidden="true">{segments.map(s => <span key={s.kind} data-segment={s.kind} style={{ flexGrow: s.count }} />)}</div>
-          <div className="spec-legend">{segments.map(s => <span key={s.kind} title={`${s.label} · ${number.format(s.count)} 檔`}>
-            <i data-segment={s.kind} aria-hidden="true" />{s.label} <b>{percent.format(s.share)}%</b></span>)}</div>
-        </div>}
-      </div>
-      <div className="bd2-right">
-        <OverviewSearch zones={zones} keyDocs={project.key_docs} taxonomy={tax} />
-        <div className="ov-edit-actions">
-          {editing && customOrdered && <Button className="quiet" onClick={handleResetOrder}>
-            <RotateCcw size={14} aria-hidden="true" />重設順序
-          </Button>}
-          <Button className="quiet" aria-pressed={editing} onClick={() => setEditing(value => !value)}>
-            {editing ? <Check size={14} aria-hidden="true" /> : <Pencil size={14} aria-hidden="true" />}
-            {editing ? '完成編輯' : '編輯版面'}
-          </Button>
-        </div>
-      </div>
-    </header>
+    <PageHeading title={project.name} name={summaryLine} tools={<>
+      <Button className="quiet" onClick={rescan} disabled={rescanning}>
+        <RefreshCw size={16} className={rescanning ? 'spinning' : ''} aria-hidden="true" />{rescanning ? '重新掃描中…' : '重新掃描'}
+      </Button>
+      {editing && customOrdered && <Button className="quiet" onClick={handleResetOrder}>
+        <RotateCcw size={14} aria-hidden="true" />重設順序
+      </Button>}
+      <Button className="quiet ov-edit-toggle" aria-pressed={editing} onClick={() => setEditing(value => !value)}>
+        {editing ? <Check size={14} aria-hidden="true" /> : <Pencil size={14} aria-hidden="true" />}
+        {editing ? '完成編輯' : '編輯版面'}
+      </Button>
+    </>} />
+    <div className="ov-toolbar">
+      <OverviewSearch zones={zones} keyDocs={project.key_docs} taxonomy={tax} />
+      {segments.length > 0 && <div className="bd2-spec-mini" aria-label="檔案組成">
+        <div className="spec-bar" aria-hidden="true">{segments.map(s => <span key={s.kind} data-segment={s.kind} style={{ flexGrow: s.count }} />)}</div>
+        <div className="spec-legend">{segments.map(s => <span key={s.kind} title={`${s.label} · ${number.format(s.count)} 檔`}>
+          <i data-segment={s.kind} aria-hidden="true" />{s.label} <b>{percent.format(s.share)}%</b></span>)}</div>
+      </div>}
+    </div>
 
     <PackSuggestions meta={meta} />
     {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}

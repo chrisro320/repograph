@@ -77,13 +77,13 @@ export function CoreJumpStrip({ data, taxonomy }: { data: OverviewData; taxonomy
   return <nav className="ov-jumps" aria-label="核心工作區">
     {jumps.map(item => {
       const Icon = jumpIcons[item.id];
-      return <a key={item.id} className="ov-jump-card" href={item.to} data-alert={item.accent || undefined}>
+      return <a key={item.id} className="ov-jump-card" href={item.to}>
         <div className="ov-jump-head">
           <span className="ov-jump-icon"><Icon size={16} aria-hidden="true" /></span>
           <span className="ov-jump-label">{item.label}</span>
           <ArrowRight size={14} className="ov-jump-arrow" aria-hidden="true" />
         </div>
-        <strong className="ov-jump-metric">{item.metric}</strong>
+        <strong className="ov-jump-metric" data-empty={item.empty ? '' : undefined}>{item.metric}</strong>
         <span className="ov-jump-detail">{item.detail}</span>
       </a>;
     })}
@@ -158,7 +158,7 @@ export function JudgingModule({
       <strong role="status">{batchHeading}</strong>
       <div className="ov-judge-batch-actions">
         {active && <Button className="quiet" disabled={busy || !['organizing', 'running', 'paused'].includes(batch.state)} onClick={() => void update('cancel')}>取消</Button>}
-        {batch.state === 'paused' && <Button className="primary" disabled={busy} onClick={() => void update('resume')}>繼續</Button>}
+        {batch.state === 'paused' && <Button disabled={busy} onClick={() => void update('resume')}>繼續</Button>}
         {!active && canUndo && <Button className="quiet" disabled={!undo.active} onClick={() => void runUndo(batch)}>{undoLabel}</Button>}
       </div>
     </div>
@@ -175,7 +175,7 @@ export function JudgingModule({
 
   const showControls = (!active && batchKinds.length > 0) || disputed > 0;
 
-  return <section className="ov-mod ov-mod-judge" aria-labelledby="ov-judge-title">
+  return <section className="ov-mod" aria-labelledby="ov-judge-title">
     <header className="ov-mod-head">
       <h2 id="ov-judge-title"><Sparkles size={16} aria-hidden="true" />{meta.judging.label ?? '檔案判讀'}</h2>
       <span className="ov-source-tag" data-source="plugin">工作台</span>
@@ -292,7 +292,7 @@ export function AssistantModule({ meta }: { meta: Meta }) {
       </li>)}
     </ul> : <div className="ov-assistant-empty">
       <p className="ov-mod-calm">{failed ? '無法讀取對話記錄' : fetched === null ? '讀取最近對話…' : '無最近對話'}</p>
-      {fetched !== null && <button type="button" className="bd2-quiet ov-topic-start" onClick={startNewTopic}>開始對話<ArrowRight size={14} aria-hidden="true" /></button>}
+      <button type="button" className="bd2-quiet ov-topic-start" onClick={startNewTopic} inert={fetched === null} data-pending={fetched === null || undefined}>開始對話<ArrowRight size={14} aria-hidden="true" /></button>
     </div>}
   </section>;
 }

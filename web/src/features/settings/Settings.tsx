@@ -82,7 +82,7 @@ function AssistantModelSettings({ id, label, readOnly }: { id: string; label: st
   }
   const assistant = config ? { model: config.model ?? null, thinking: config.thinking ?? null } : null;
   return <section className="settings-tool-section" aria-label={`${label} 模型設定`}><header className="plugin-heading"><h2>助理</h2><span className="muted">{label}</span></header>
-    {error && <p role="alert" className="accent-ink">{error}</p>}
+    {error && <p role="alert" className="pending-ink">{error}</p>}
     {config && assistant ? <ModelSources tool={id} config={config} judgeModels={[]} order={null} assistant={assistant} readOnly={readOnly || saving}
       changed={setConfig} onAssistantChange={next => void save(next)} /> : !error && <Skeleton variant="rows" count={3} label="讀取助理模型設定…" />}
   </section>;
@@ -109,17 +109,32 @@ function PluginSettings({ meta, params, view }: SettingsProps & { view: 'plugins
 
 function Appearance() {
   const { theme, skin } = useAppearance();
-  return <section className="settings-card settings-appearance" aria-labelledby="settings-appearance-title">
-    <h2 id="settings-appearance-title">外觀</h2>
-    <div><span id="settings-theme-label">主題</span>
-      <SlidingSelection className="atlas-switch" role="group" aria-labelledby="settings-theme-label">
-        {(Object.keys(themeNames) as Theme[]).map(key => <button key={key} type="button" aria-pressed={theme === key} onClick={() => chooseTheme(key)}>{themeNames[key]}</button>)}
-      </SlidingSelection></div>
-    <div><span id="settings-skin-label">材質</span>
-      <SlidingSelection className="atlas-switch" role="group" aria-labelledby="settings-skin-label">
-        {(Object.keys(skinNames) as Skin[]).map(key => <button key={key} type="button" aria-pressed={skin === key} onClick={() => chooseSkin(key)}>{skinNames[key]}</button>)}
-      </SlidingSelection></div>
-  </section>;
+  return <div className="settings-card settings-appearance">
+    <fieldset role="radiogroup" aria-labelledby="appearance-theme-label">
+      <legend id="appearance-theme-label">主題</legend>
+      <div className="appearance-options">
+        {(Object.keys(themeNames) as Theme[]).map(key => <label key={key} className="appearance-option">
+          <input className="visually-hidden" type="radio" name="appearance-theme" value={key} checked={theme === key} onChange={() => chooseTheme(key)} />
+          <span className="appearance-sample appearance-theme theme-scope" data-theme={key} aria-hidden="true">
+            <i /><i /><i /><i />
+          </span>
+          <span>{themeNames[key]}</span>
+        </label>)}
+      </div>
+    </fieldset>
+    <fieldset role="radiogroup" aria-labelledby="appearance-skin-label">
+      <legend id="appearance-skin-label">材質</legend>
+      <div className="appearance-options">
+        {(Object.keys(skinNames) as Skin[]).map(key => <label key={key} className="appearance-option">
+          <input className="visually-hidden" type="radio" name="appearance-skin" value={key} checked={skin === key} onChange={() => chooseSkin(key)} />
+          <span className="appearance-sample appearance-material theme-scope" data-theme={theme} data-material={key} aria-hidden="true">
+            <i />
+          </span>
+          <span>{skinNames[key]}</span>
+        </label>)}
+      </div>
+    </fieldset>
+  </div>;
 }
 
 function About({ meta }: { meta: Meta }) {
@@ -141,7 +156,7 @@ export function SettingsScreen({ meta, params }: SettingsProps) {
   const content = useRef<HTMLDivElement>(null);
   useSwitchMotion(content, view, tabs.indexOf(view));
   return <section className="work-main settings-feature"><div className="settings-page">
-    <PageHeading name="設定" title="設定" />
+    <PageHeading name={{ plugins: '專案外掛', models: '判讀與助理模型', appearance: '主題與材質', about: '版本資訊' }[view]} title="設定" />
     <SlidingSelection look="underline" className="settings-tabs" role="tablist" aria-label="設定分類">
       <a role="tab" href={href('settings')} aria-selected={view === 'plugins'} tabIndex={view === 'plugins' ? 0 : -1}><Boxes size={16} />外掛</a>
       {(meta.judge || meta.assistants.length > 0) && <a role="tab" href={href('settings', { section: 'models' })} aria-selected={view === 'models'} tabIndex={view === 'models' ? 0 : -1}><SlidersHorizontal size={16} />模型</a>}

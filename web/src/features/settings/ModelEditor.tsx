@@ -9,7 +9,7 @@ import { PointerDragOverlay, pointerDropLabel, usePointerDrag, usePointerDrop } 
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { UndoBar } from '../../shared/UndoBar';
 import { useReflow } from '../../shared/listMotion';
-import { ModelPicker, Price } from './ModelPicker';
+import { ModelPicker } from './ModelPicker';
 import { moveModel } from './order';
 import type { ModelOrder } from './useModelOrder';
 
@@ -57,7 +57,7 @@ export function ModelEditor({ tool, models, orderState, readOnly, canTest, catal
         const m = modelMap.get(id), label = m?.label ?? id, rank = i === 0 ? '優先使用' : `備用 ${i}`;
         const source = dragFrom === i, destination = sortable && dragFrom !== -1 && !source;
         const modelName = <span className="settings-model-name">
-          <span className="settings-model-title"><b>{label}</b>{m && <Price model={m} />}</span>{m && <small>{m.api}</small>}
+          <b>{label}</b>{m && <small>{m.api}</small>}
         </span>;
         return <li key={id} className="select-row" data-flip={id} data-pointer-source={sortable || undefined} data-row-selected={i === 0 || undefined}
           data-pointer-drop={destination ? id : undefined} data-dragging={source || undefined}
@@ -107,7 +107,7 @@ export function ModelEditor({ tool, models, orderState, readOnly, canTest, catal
       {catalogNote && <div className="settings-catalog-note" role="status"><span>{catalogNote}</span>
         {retryCatalog && <Button onClick={retryCatalog}>重讀模型清單</Button>}</div>}
       {!catalogReady && !catalogNote && <p className="settings-help">正在讀取模型清單…</p>}
-      {!readOnly && notice?.tone === 'error' && <footer className="settings-save"><span role="alert" className="accent-ink">{notice.message}</span>
+      {!readOnly && notice?.tone === 'error' && <footer className="settings-save"><span role="alert" className="pending-ink">{notice.message}</span>
         {notice.conflict && <Button onClick={reload}>重新讀取順序</Button>}</footer>}
     </section>
     <aside className="settings-guide">
@@ -120,7 +120,7 @@ export function ModelEditor({ tool, models, orderState, readOnly, canTest, catal
         {saved.model_order.length > 0 && saved.key_status === 'missing' && <p>請先在判讀工具設定連線金鑰。</p>}
         {canTest && <>
           <Button disabled={!canTestNow} onClick={() => void testConnection()}><PlugZap size={16} aria-hidden="true" />{testing ? '正在測試…' : '測試目前模型'}</Button>
-          <p role={connection?.error ? 'alert' : 'status'} className={`settings-test-message${connection?.error ? ' accent-ink' : connection ? ' settings-test-ok' : ''}`}>
+          <p role={connection?.error ? 'alert' : 'status'} className={`settings-test-message${connection?.error ? ' settings-test-error' : connection ? ' settings-test-ok' : ''}`}>
             {connection && !connection.error && <Check size={16} aria-hidden="true" />}
             {connection?.text}
           </p>

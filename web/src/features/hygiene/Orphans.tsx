@@ -38,11 +38,11 @@ export function Orphans(props: SectionProps) {
       已分析：{analysed.map(scopeCount).join('、') || '無'}<br />
       未分析：{skipped.map(row => `${scopeCount(row)}（${scopeReasons[row.reason]}）`).join('、') || '無'}
     </>}
-    filters={<div className="radar-orphan-filters"><NoiseToggle route={route} count={groups.noise} unit="件" />
+    filters={<div className="radar-orphan-filters">
       <SlidingSelection as="nav" className="radar-partition" aria-label="依孤立素材的引用情況篩選">
         {(['silent', 'indirect'] as const).map(key => <a className="select-row" key={key} data-radar-orphan={key} href={radarHref(route, { orphan: key })} aria-current={key === route.orphan ? 'true' : undefined}>
-          {orphanLabels[key]} <b>{number.format(groups[key].length)} 件</b></a>)}
-      </SlidingSelection></div>}
+          {orphanLabels[key]} <b data-empty={groups[key].length === 0 ? '' : undefined}>{number.format(groups[key].length)} 件</b></a>)}
+      </SlidingSelection><NoiseToggle route={route} count={groups.noise} unit="件" /></div>}
     row={item => <><PathLabel path={item.path} noise={item.noise} />
       <span className="radar-meta radar-mentions">資料夾 {number.format(item.via_dir)} 筆<small>過程檔 {number.format(item.ephemeral_refs)} 筆</small></span>
       <span className="radar-value"><strong>{bytes(item.size)}</strong><small>{kinds[item.kind]}</small></span></>}

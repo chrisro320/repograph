@@ -209,7 +209,7 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
   const basket = useBasketNotices();
   return <><section ref={page} className="work-main git-view" id="git-start"><nav className="git-back" aria-label="版本導覽"><a href={gitHref({ skip: route.skip })}>
     <ArrowLeft size={16} aria-hidden="true" />所有版本</a><span>/</span><span>{working ? '尚未提交' : '已提交的版本'}</span>
-    {!!files?.length && <Button className="git-mobile-index" onClick={() => {
+    {!!files?.length && <Button className="quiet git-mobile-index" onClick={() => {
       const nav = document.getElementById('git-files'); nav?.scrollIntoView({ block: 'start' }); nav?.focus({ preventScroll: true });
     }}><List size={16} aria-hidden="true" />變更清單</Button>}</nav>
     <div className="git-revision-stage" ref={stage}>
@@ -236,7 +236,7 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
       </header>
       {allFiles && allFiles.length > 0 && <SlidingSelection as="nav" className="git-file-filters" aria-label="篩選變更檔案">
         <a className="select-row" href={gitHref({ ...route, path: selected, imagesOnly: false, filePage: 0 })} aria-current={!route.imagesOnly || undefined}>全部檔案 <b>{number.format(allFiles.length)}</b></a>
-        <a className="select-row" href={gitHref({ ...route, path: file?.kind === 'image' ? selected : null, imagesOnly: true, part: 1, filePage: 0 })} aria-current={route.imagesOnly || undefined}>只看圖片 <b>{number.format(imageCount)}</b></a>
+        <a className="select-row" href={gitHref({ ...route, path: file?.kind === 'image' ? selected : null, imagesOnly: true, part: 1, filePage: 0 })} aria-current={route.imagesOnly || undefined}>只看圖片 <b data-empty={imageCount === 0 ? '' : undefined}>{number.format(imageCount)}</b></a>
       </SlidingSelection>}
       {data ? <FileList groups={groups} route={route} selected={selected} /> : <p className="git-list-note">{resource.state === 'loading' ? '正在讀取檔案清單…' :
         '無法取得這個版本的檔案清單。'}</p>}

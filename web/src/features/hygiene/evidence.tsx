@@ -1,5 +1,7 @@
+import { useId } from 'react';
 import type { ReactNode } from 'react';
-import { ArrowLink, PanelHeading } from '../../design/ui';
+import { SlidersHorizontal } from 'lucide-react';
+import { ArrowLink, Button, PanelHeading } from '../../design/ui';
 import { href } from '../../routes';
 import { number } from '../../shared/format';
 import { radarHref } from './route';
@@ -35,9 +37,16 @@ export function PathLinks({ path, noise = false, asset = false }: { path: string
 }
 
 export function NoiseToggle({ route, count, unit }: { route: RadarRoute; count: number; unit: string }) {
-  return <label className="radar-noise-control"><input type="checkbox" data-radar-noise checked={route.noise}
-    onChange={event => { window.location.hash = radarHref(route, { noise: event.target.checked }); }} />
-    含過程檔與第三方（{number.format(count)} {unit}）</label>;
+  const id = useId();
+  return <>
+    <Button className="quiet radar-display-trigger" popoverTarget={id}><SlidersHorizontal size={16} aria-hidden="true" />顯示</Button>
+    <div className="radar-display-menu" id={id} popover="auto" aria-label="顯示選項">
+      <label className="radar-noise-control"><input type="checkbox" data-radar-noise checked={route.noise}
+        onChange={event => { window.location.hash = radarHref(route, { noise: event.target.checked }); }} />
+        <span>含過程檔與第三方</span><small>{number.format(count)} {unit}</small>
+      </label>
+    </div>
+  </>;
 }
 
 export function DetailHeading({ children, count }: { children: ReactNode; count?: string }) {

@@ -26,6 +26,6 @@ export function Pending({ resource, retry, label, missing }: {
 }
 
 export function Delta({ added, deleted }: { added: number; deleted: number }) {
-  return <span className="git-delta"><span title={`新增 ${number.format(added)} 行`}><span className="visually-hidden">新增行數：</span>+{number.format(added)}</span>
-    <span title={`刪除 ${number.format(deleted)} 行`}><span className="visually-hidden">刪除行數：</span>−{number.format(deleted)}</span></span>;
+  return <span className="git-delta"><span data-empty={added === 0 ? '' : undefined} title={`新增 ${number.format(added)} 行`}><span className="visually-hidden">新增行數：</span>+{number.format(added)}</span>
+    <span data-empty={deleted === 0 ? '' : undefined} title={`刪除 ${number.format(deleted)} 行`}><span className="visually-hidden">刪除行數：</span>−{number.format(deleted)}</span></span>;
 }

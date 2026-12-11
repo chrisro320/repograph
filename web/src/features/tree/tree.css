@@ -1,6 +1,9 @@
 .tree-workspace { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) clamp(18rem, var(--drawer-user, 38%), calc(100% - 21rem)); }
 .tree-page { display: flex; flex-direction: column; block-size: calc(100dvh - var(--header-height)); padding-inline: clamp(20px, 2.4vw, 40px); padding-block-end: var(--space-4); }
 .tree-page .page-heading { margin-block-end: var(--space-4); }
+.tree-page .page-collection { font-variant-numeric: tabular-nums; }
+.tree-display-trigger { flex: none; anchor-name: --tree-display; }
+.tree-display-menu { position: fixed; position-anchor: --tree-display; position-area: block-end span-inline-start; position-try-fallbacks: flip-block, flip-inline; inset: auto; margin: var(--space-1) 0; padding: var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); background: var(--raised); box-shadow: var(--float-shadow); }
 .tree-page .toggle { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; color: var(--muted); white-space: nowrap; }
 .tree-page .toggle input { accent-color: var(--accent); inline-size: 16px; block-size: 16px; margin: 0; }
 .tree-page .breadcrumbs { display: flex; flex: none; align-items: center; gap: var(--space-1); min-block-size: 34px; margin-block-end: var(--space-3); min-inline-size: 0; color: var(--muted); overflow: hidden; }
@@ -58,7 +61,7 @@
 .tree-page a.tree-row, .tree-page .tree-item[aria-expanded] > .tree-row { cursor: pointer; }
 .tree-page .tree-chevron { display: grid; place-items: center; flex: 0 0 22px; color: var(--muted); }
 .tree-page .tree-icon { flex: none; color: var(--muted); }
-.tree-page .tree-item[data-directory] > .tree-row .tree-icon { color: var(--accent); }
+.tree-page .tree-item[aria-current] > .tree-row .tree-icon { color: var(--accent); }
 .tree-page .tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--sm)/1.4 var(--font-code); }
 .tree-page .tree-item[data-directory] > .tree-row .tree-name { font-weight: 600; }
 .tree-page .tree-purpose {
@@ -86,14 +89,16 @@
   border: 0;
   border-radius: var(--radius);
   background: var(--raised);
-  color: var(--accent);
+  color: var(--muted);
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--motion-snappy);
 }
-.tree-page .tree-row:hover > .tree-row-action, .tree-page .tree-item:focus > .tree-row > .tree-row-action, .tree-page .tree-row-action:focus-visible { opacity: 1; pointer-events: auto; }
+.tree-page .tree-row:is(:hover, :focus-within, :has(> :popover-open)) > .tree-row-action, .tree-page .tree-item:focus > .tree-row > .tree-row-action { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .tree-page .tree-row-action { opacity: 1; pointer-events: auto; } }
 .tree-page .tree-row-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tree-row-menu { position: fixed; position-area: block-end span-inline-start; position-try-fallbacks: flip-block, flip-inline; inset: auto; margin: var(--space-1) 0; padding: var(--space-1); border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--ink); background: var(--raised); box-shadow: var(--float-shadow); }
 .tree-page .tree-keys { color: var(--muted); font-size: var(--xs); }
 .tree-page .tree-keys kbd { display: inline-block; padding-inline: 5px; margin-inline-end: 2px; background: var(--wash); border-radius: var(--radius); }
 .tree-panel { overflow-anchor: none; }
@@ -102,7 +107,7 @@
 .tree-panel .tree-change { color: var(--ink); }
 .tree-panel .tree-change[data-leaving] { animation: tree-change-exit var(--motion-snappy) forwards; }
 @keyframes tree-change-exit { from { opacity: 1; } to { opacity: 0; } }
-.tree-panel .tree-change-undo { margin-inline-start: var(--space-2); padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.tree-panel .tree-change-undo { margin-inline-start: var(--space-2); padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .tree-panel .tree-change-undo:disabled { color: var(--muted); cursor: default; }
 .tree-panel .tree-file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block-start: var(--space-3); }
 .tree-panel .panel-tabs { gap: var(--space-3); }

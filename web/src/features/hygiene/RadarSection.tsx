@@ -62,8 +62,8 @@ export function RadarSection<T>({ header, report, route, items, identify, title,
       {header}
       <div className="radar-section-body">
       <div className="radar-section-head"><div><h2>{title}</h2><span className="radar-count">{report.state !== 'ready' && '目前 '}{count}</span></div>
-        <Pager {...list} label="線索清單分頁" link={page => radarHref(current, { page })} /></div>
-      {note && <p className="radar-note">{note}</p>}{filters}
+        <div className="radar-toolbar">{filters}<Pager {...list} label="線索清單分頁" link={page => radarHref(current, { page })} /></div></div>
+      {note && <p className="radar-note">{note}</p>}
       {report.state === 'ready' && visuals?.({ ...current, selected })}
       <div ref={listContent}>
       {!list.items.length ? <Empty title={report.state === 'ready' ? empty : '這一節尚無檢查結果'}>

@@ -42,14 +42,13 @@ function Reader({ doc, location, categories, accessIssue, readOnly, askable, und
       : !directory && mediaLink.test(path) ? href('assets', { path }) : href('tree', { path, heading }), [location]);
   const heading = doc.headings.find(item => item.level === 1);
   return <article className="doc-reader" aria-label={doc.title} data-title-in-header={heading?.text === doc.title || undefined}>
-    <header className="doc-masthead">
-      <h1 className="doc-title" id="doc-reader-title" tabIndex={-1}>{doc.title}</h1>
-      <div className="doc-imprint">
-        <a className="doc-file" href={href('tree', { path: doc.path })} title={doc.path}><FolderTree size={16} aria-hidden="true" />在專案結構查看<ArrowUpRight size={14} aria-hidden="true" /></a>
-        {doc.unit && <a className="doc-unit-link" href={href('units', { type: doc.unit.type, id: doc.unit.id })}>{doc.unit.title}<ArrowUpRight size={14} aria-hidden="true" /></a>}
-      </div>
+    <div className="doc-masthead">
+      <PageHeading title={doc.title} name={doc.path} tools={
+        <a className="button quiet doc-file" href={href('tree', { path: doc.path })} title={doc.path}><FolderTree size={16} aria-hidden="true" />查看位置<ArrowUpRight size={14} aria-hidden="true" /></a>
+      } />
+      {doc.unit && <a className="doc-unit-link" href={href('units', { type: doc.unit.type, id: doc.unit.id })}>{doc.unit.title}<ArrowUpRight size={14} aria-hidden="true" /></a>}
       <DocControls doc={doc} categories={categories} accessIssue={accessIssue} onSaved={onSaved} />
-    </header>
+    </div>
     {doc.replaced_by && <aside className="doc-relation" aria-label="目前採用的文件">
       <strong>這份文件已有新版</strong>
       <a href={href('docs', { path: doc.replaced_by.path })}>{doc.replaced_by.title}<ArrowUpRight size={16} /></a>
@@ -170,7 +169,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
     const root = main.current;
     if (!root) return;
     const anchor = heading ? root.querySelector<HTMLElement>(`#doc-heading-${CSS.escape(heading)}`) ?? root.querySelector<HTMLElement>(`#${CSS.escape(heading)}`) : null;
-    const target = anchor?.getClientRects().length ? anchor : root.querySelector<HTMLElement>('#doc-reader-title');
+    const target = anchor?.getClientRects().length ? anchor : root.querySelector<HTMLElement>('.doc-reader .page-heading h1');
     (heading ? target ?? root : root).scrollIntoView({ block: 'start', inline: 'nearest' });
     if (heading || advanceFocus.current === path) {
       if (target && !target.hasAttribute('tabindex')) target.tabIndex = -1;
@@ -209,7 +208,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
           <div className="doc-reading-actions">
             {previous && <a href={readingHref(previous)} title={previous.doc.title}><ChevronLeft size={16} aria-hidden="true" />上一篇</a>}
             {next && <a href={readingHref(next)} title={next.doc.title}>下一篇<ChevronRight size={16} aria-hidden="true" /></a>}
-            <Button className="doc-mobile-nav" onClick={() => {
+            <Button className="quiet doc-mobile-nav" onClick={() => {
               panelStart.current?.scrollIntoView({ block: 'start' }); panelStart.current?.focus({ preventScroll: true });
             }}><List size={16} aria-hidden="true" />章節導覽</Button>
         </div></nav>}
@@ -218,7 +217,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
           readOnly={meta.read_only} askable={meta.assistants.length > 0} undoing={undoing} onNotice={setNotice}
           onSaved={text => void saveReceipt(shown.doc.path, text)} /> : <><PageHeading name="文件閱覽" title={path.split('/').at(-1)} /><code className="panel-path">{path}</code>
           {held.state === 'error' ? <Failure error={held.error} retry={detail.retry} /> : <Skeleton variant="article" label="讀取文件內文…" />}</>
-        : !index || !sections ? indexStatus : home ? <ShelfHome key={q ?? ''} index={index} sections={sections} repoRoot={meta.repo_root} location={location} meta={meta} taxonomy={taxonomy} />
+        : !index || !sections ? <><PageHeading title="文件書架" name={failed ? '無法讀取文件索引' : '讀取文件索引中'} />{indexStatus}</> : home ? <ShelfHome key={q ?? ''} index={index} sections={sections} repoRoot={meta.repo_root} location={location} meta={meta} taxonomy={taxonomy} />
         : <ShelfBrowse sections={sections} index={index} location={location} params={params} meta={meta} taxonomy={taxonomy} accessIssue={accessIssue} onNotice={onNotice} />}</div>
     </section>
     {path && <Panel label="文件與章節導覽" className="docs-panel"><div ref={panelStart} className="doc-panel-start" tabIndex={-1}>

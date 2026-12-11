@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { CleanupSkip, ReviewField } from '@contract';
-import { ArchiveRestore, ArrowRight, ListChecks, LockKeyhole, RefreshCw, RotateCcw } from 'lucide-react';
+import { ArchiveRestore, ArrowRight, Ellipsis, ListChecks, LockKeyhole, RefreshCw, RotateCcw } from 'lucide-react';
 import { errorMessage, useMeta } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { switchIn } from '../../design/motion';
@@ -84,6 +84,19 @@ export function ReceiptView({ receipt, retry, reviewFields, onUndo }: { receipt:
   </section>;
 }
 
+export function CleanupRowAction({ label, disabled, children }: { label: string; disabled: boolean; children: ReactNode }) {
+  const id = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  return <div className="cleanup-row-action">
+    <Button className="quiet cleanup-more" popoverTarget={id} aria-label={label} title={label} disabled={disabled}>
+      <Ellipsis size={16} aria-hidden="true" />
+    </Button>
+    <div id={id} ref={menu} className="cleanup-row-menu" popover="auto" aria-label={label} onClick={event => {
+      if (event.target instanceof Element && event.target.closest('button')) menu.current?.hidePopover();
+    }}>{children}</div>
+  </div>;
+}
+
 export function CleanupRoom({ tab, children }: { tab: 'basket' | 'trash'; children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   const order = tab === 'basket' ? 0 : 1;
@@ -97,8 +110,8 @@ export function CleanupRoom({ tab, children }: { tab: 'basket' | 'trash'; childr
   return <div ref={root} className="cleanup-room" data-cleanup={tab}>{children}</div>;
 }
 
-export function RoomFrame({ tab, lock, state, retry, children, panel, onUndo, action }: {
-  tab: 'basket' | 'trash'; lock: string | null; state: OperationState; retry: () => void; children: ReactNode; panel: ReactNode; onUndo?: () => void; action?: ReactNode;
+export function RoomFrame({ tab, status, lock, state, retry, children, panel, onUndo, action }: {
+  tab: 'basket' | 'trash'; status: string; lock: string | null; state: OperationState; retry: () => void; children: ReactNode; panel: ReactNode; onUndo?: () => void; action?: ReactNode;
 }) {
   const { meta } = useMeta();
   const undoLabel = state.receipt?.kind === 'apply' && state.receipt.result.batch ? actions.apply :
@@ -108,7 +121,7 @@ export function RoomFrame({ tab, lock, state, retry, children, panel, onUndo, ac
   useCommandSection(owner.active ? { title: '清理籃', shortcuts: [{ keys: [shortcutLabel('Z')], label: '復原上一步清理' }] } : null, sectionLevel.page);
   return <>
     <section className="work-main cleanup-page" aria-label="清理與回收">
-      <PageHeading name="素材整理" title="清理與回收" tools={<Button className="quiet" onClick={retry} disabled={!!state.pending}>
+      <PageHeading name={status} title="清理與回收" tools={<Button className="quiet" onClick={retry} disabled={!!state.pending}>
         <RefreshCw size={16} aria-hidden="true" />重新讀取</Button>} />
       <SlidingSelection className="cleanup-tabs" role="tablist" aria-label="清理工作區">
         <a className="select-row" role="tab" href={href('cleanup')} aria-selected={tab === 'basket'} tabIndex={tab === 'basket' ? 0 : -1}><ListChecks size={16} aria-hidden="true" />清理籃</a>

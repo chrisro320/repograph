@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
-import { ArrowDownToLine, ArrowUpRight, ChevronRight, File, FileAudio, FileCode, FileImage, FileText, FileVideo, Folder, FolderInput, FolderOpen, Package, Wand2 } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight, ChevronRight, Ellipsis, File, FileAudio, FileCode, FileImage, FileText, FileVideo, Folder, FolderInput, FolderOpen, Package, Wand2 } from 'lucide-react';
 import type { ChangeBatch, FileActionPlugin, Meta, Overview, Ref, TextFile, TreeNode, TreeResponse } from '@contract';
 import { api, fileUrl, loadRead } from '../../api';
 import { errorMessage, useHeld, useMeta, useRead } from '../../api/hooks';
@@ -33,7 +33,7 @@ import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { href } from '../../routes';
 import { FileOutline } from './FileOutline';
 import { ImpactView } from './ImpactView';
-import { ModuleMap, TreeViewSwitch } from './ModuleMap';
+import { ModuleMap, TreeDisplay, TreeViewSwitch } from './ModuleMap';
 import { readModuleLocation } from './moduleState';
 import { TreeMediaPreview, useTreeMediaPreview } from './TreeMediaPreview';
 import type { TreeMediaRead } from './TreeMediaPreview';
@@ -65,7 +65,8 @@ function TreeBrowser({ params, meta }: { params: URLSearchParams; meta: Meta }) 
   const { resource: overview } = useRead('overview', []);
   const { resource, retry } = useRead('tree', ['', true]);
   if (resource.state !== 'ready' || overview.state === 'loading') return <section className="work-main tree-page">
-    <PageHeading name="專案結構" title="專案結構" tools={<TreeViewSwitch modules={false} />} />
+    <PageHeading name={resource.state === 'error' ? '無法讀取專案結構' : '讀取檔案樹中'} title="專案結構" />
+    <div className="module-toolbar"><TreeViewSwitch modules={false} /></div>
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="tree" count={10} label="讀取專案結構…" />}
   </section>;
   return <ProjectTree key={meta.repo_root} params={params} meta={meta} root={resource.data.children}
@@ -163,17 +164,18 @@ function ProjectTree({ params, meta, root, overview }: {
   }, sectionLevel.page);
   return <div className="tree-workspace">
     <section className="work-main tree-page">
-      <PageHeading name="專案結構" title="專案結構" tools={<TreeViewSwitch modules={false} />} />
+      <PageHeading name={overview ? `${number.format(zoneMeta?.files ?? overview.totals.files)} 個檔案` : '檔案樹'} title="專案結構" />
       <div className="module-toolbar">
         <nav className="breadcrumbs" aria-label="路徑導覽">
           <a href={link('')}>專案根目錄</a>{location.map((part, i) => <span key={i}><ChevronRight size={14} aria-hidden="true" />
             <a href={link(location.slice(0, i + 1).join('/'))} aria-current={i === location.length - 1 ? 'page' : undefined}>{part}</a></span>)}
         </nav>
-        <label className="toggle"><input type="checkbox" checked={includeNoise} onChange={event => {
+        <TreeViewSwitch modules={false} />
+        <TreeDisplay><label className="toggle"><input type="checkbox" checked={includeNoise} onChange={event => {
           const next = new URLSearchParams(params);
           if (event.target.checked) next.set('noise', '1'); else next.delete('noise');
           window.location.hash = href('tree', Object.fromEntries(next));
-        }} /><span>顯示隱藏檔案</span></label>
+        }} /><span>顯示隱藏檔案</span></label></TreeDisplay>
       </div>
       {zoneMeta && <div className="tree-zone">
         <div className="tree-zone-summary"><RoleLabel role={zoneMeta.role} /><strong>{zoneLabel(zoneMeta)}</strong>
@@ -257,7 +259,7 @@ function moveInTree(event: KeyboardEvent<HTMLUListElement>) {
       row?.click();
       break;
     case 'i': {
-      const action = item.querySelector<HTMLElement>(':scope > .tree-row > .tree-row-action');
+      const action = item.querySelector<HTMLElement>(':scope > .tree-row .tree-import-action');
       if (!action) return;
       action.click();
       break;
@@ -295,6 +297,7 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
   annotation?: { text: string; title: string; kind: string } | null; children?: ReactNode;
 }) {
   const item = useRef<HTMLLIElement>(null);
+  const actionId = useId();
   const current = !!path && props.target === path;
   const open = expandable && props.open.has(path);
   const Icon = folder ? open ? FolderOpen : Folder : iconForKind[kind ?? 'other'];
@@ -307,8 +310,17 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
     {folder && path ? <a className="tree-name tree-folder-link" href={props.link(path)} tabIndex={-1} title={`檢視 ${path} 的影響範圍`}
       onClick={event => event.stopPropagation()}>{name}</a> : <span className="tree-name" title={path || name}>{name}</span>}
     {annotation && <span className="tree-purpose" data-kind={annotation.kind} title={annotation.title}>{annotation.text}</span>}
-    {folder && path && props.importTo && <button type="button" className="tree-row-action" tabIndex={-1} title="匯入到這裡" aria-label={`匯入外部資料夾到「${name}」`}
-      onClick={event => { event.stopPropagation(); props.importTo?.(path); }}><FolderInput size={16} aria-hidden="true" /></button>}
+    {folder && path && props.importTo && <>
+      <button type="button" className="tree-row-action" tabIndex={props.focusPath === path ? 0 : -1} title="資料夾操作" aria-label={`「${name}」的操作`}
+        popoverTarget={actionId} onClick={event => event.stopPropagation()}><Ellipsis size={16} aria-hidden="true" /></button>
+      <div id={actionId} className="tree-row-menu" popover="auto" aria-label={`${name}的操作`} onClick={event => event.stopPropagation()}>
+        <Button className="quiet tree-import-action" onClick={event => {
+          event.stopPropagation();
+          event.currentTarget.closest<HTMLElement>(':popover-open')?.hidePopover();
+          props.importTo?.(path);
+        }}><FolderInput size={16} aria-hidden="true" />匯入外部資料夾</Button>
+      </div>
+    </>}
   </>;
   return <li ref={item} className="tree-item select-row-host" role="treeitem" data-path={path} data-directory={folder || undefined}
     aria-label={`${name}${annotation ? `，${annotation.text}` : ''}${noise ? '（雜訊）' : ''}`} aria-level={level}

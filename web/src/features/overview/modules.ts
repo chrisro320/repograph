@@ -197,7 +197,7 @@ export interface CoreJumpItem {
   metric: string;
   detail: string;
   to: string;
-  accent?: boolean;
+  empty?: boolean;
 }
 
 export function buildCoreJumps(data: OverviewData, taxonomy: Taxonomy | null): CoreJumpItem[] {
@@ -205,6 +205,11 @@ export function buildCoreJumps(data: OverviewData, taxonomy: Taxonomy | null): C
   const docs = data.totals.kinds.doc;
   const code = data.totals.kinds.code + data.totals.kinds.data;
   const issues = data.health.broken_refs + data.health.format_mismatches + (data.health.duplicate_groups ?? 0);
+  const findings = [
+    data.health.broken_refs ? `${number.format(data.health.broken_refs)} 處斷鏈` : '',
+    data.health.format_mismatches ? `${number.format(data.health.format_mismatches)} 處格式異常` : '',
+    data.health.duplicate_groups ? `${number.format(data.health.duplicate_groups)} 組重複` : '',
+  ].filter(Boolean);
   const assetPending = taxonomy?.counts.assets.suggested ?? 0;
   const docUnjudged = taxonomy?.counts.docs.none ?? 0;
 
@@ -212,6 +217,7 @@ export function buildCoreJumps(data: OverviewData, taxonomy: Taxonomy | null): C
     id: 'assets',
     label: '資產畫廊',
     metric: `${number.format(media)} 件`,
+    empty: media === 0,
     detail: assetPending > 0 ? `${number.format(assetPending)} 待確認` : `${number.format(taxonomy?.assets.length ?? 0)} 個分類`,
     to: href('assets'),
   };
@@ -219,6 +225,7 @@ export function buildCoreJumps(data: OverviewData, taxonomy: Taxonomy | null): C
     id: 'docs',
     label: '文件書架',
     metric: `${number.format(docs)} 份`,
+    empty: docs === 0,
     detail: docUnjudged > 0 ? `${number.format(docUnjudged)} 份未分類` : `${number.format(data.project.key_docs.length)} 份核心文件`,
     to: href('docs'),
   };
@@ -226,6 +233,7 @@ export function buildCoreJumps(data: OverviewData, taxonomy: Taxonomy | null): C
     id: 'tree',
     label: '專案結構',
     metric: `${number.format(data.zones.length)} 分區`,
+    empty: data.zones.length === 0,
     detail: code > 0 ? `${number.format(code)} 程式與資料檔` : `${number.format(data.totals.files)} 檔案`,
     to: href('tree'),
   };
@@ -233,9 +241,8 @@ export function buildCoreJumps(data: OverviewData, taxonomy: Taxonomy | null): C
     id: 'hygiene',
     label: '健檢與清理',
     metric: issues > 0 ? `${number.format(issues)} 項異常` : '狀態良好',
-    detail: data.health.duplicate_groups ? `${number.format(data.health.duplicate_groups)} 組重複 · ${number.format(data.health.format_mismatches)} 格式` : '無異常回報',
+    detail: findings.join(' · ') || '無異常回報',
     to: href('hygiene'),
-    accent: issues > 0,
   };
 
   if (media >= 8 && media * 10 >= data.totals.files) {

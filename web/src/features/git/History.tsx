@@ -88,11 +88,13 @@ export function History({ skip, returnPoint }: { skip: number; returnPoint: RefO
   useSwitchMotion(timeline, shownSkip, shownSkip === undefined ? undefined : shownSkip / HISTORY_LIMIT);
   if (summary.resource.state === 'error' && unavailable(summary.resource.error)) return <section className="work-main git-view" id="git-start">
     <PageHeading name="專案版本" title="Git 變更" /><Unavailable retry={summary.retry} /></section>;
-  return <><section ref={page} className="work-main git-view" id="git-start"><PageHeading name="專案版本" title="Git 變更" />
-    <a data-git="worktree" href={gitHref({ rev: WORKTREE, skip: shownSkip ?? skip })} className="git-worktree-link"><FolderGit2 size={20} aria-hidden="true" />
-      <div><strong>尚未提交的變更</strong>
-        {repo && <span>{repo.changed || repo.untracked ? `${number.format(repo.changed)} 檔有修改 · ${number.format(repo.untracked)} 個新檔案` : '目前檔案和最新版本相同'}</span>}</div>
-      <ArrowRight size={16} aria-hidden="true" /></a>
+  const status = repo ? [repo.branch, repo.changed || repo.untracked
+    ? `${number.format(repo.changed)} 檔有修改 · ${number.format(repo.untracked)} 個新檔案` : '無未提交變更'].filter(Boolean).join(' · ') : '專案版本';
+  return <><section ref={page} className="work-main git-view" id="git-start">
+    <PageHeading name={status} title="Git 變更" tools={
+      <a data-git="worktree" href={gitHref({ rev: WORKTREE, skip: shownSkip ?? skip })} className="button quiet"><FolderGit2 size={16} aria-hidden="true" />
+        尚未提交的變更<ArrowRight size={14} aria-hidden="true" /></a>
+    } />
     <div ref={shown ? timeline : undefined}>{held.state === 'ready' ? <Timeline data={held.data.log} skip={held.data.skip} head={repo?.head?.sha} />
       : <Pending resource={held} retry={log.retry} label="讀取提交時間軸…" />}</div></section>
     <Panel label="Git 分支資訊" className="git-view git-panel">{summary.resource.state === 'ready' ? <BranchInfo summary={summary.resource.data} skip={shownSkip ?? skip} />

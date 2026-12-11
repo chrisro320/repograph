@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
-import { ArrowRight, ChevronRight, FolderTree, Network, Sparkles } from 'lucide-react';
+import { ArrowRight, ChevronRight, FolderTree, Network, SlidersHorizontal, Sparkles } from 'lucide-react';
 import type { BoundaryRule, Meta, ModuleEdge, ModuleGraph, ModuleNode } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useHeld, useRead } from '../../api/hooks';
@@ -27,6 +27,14 @@ export function TreeViewSwitch({ modules, scope, docs = false }: { modules: bool
     <a className="select-row" role="tab" aria-selected={!modules} tabIndex={modules ? -1 : 0} href={href('tree')}><FolderTree size={16} aria-hidden="true" />檔案樹</a>
     <a className="select-row" role="tab" aria-selected={modules} tabIndex={modules ? 0 : -1} href={moduleHref(scope, docs)}><Network size={16} aria-hidden="true" />模組圖</a>
   </SlidingSelection>;
+}
+
+export function TreeDisplay({ children }: { children: ReactNode }) {
+  const id = useId();
+  return <>
+    <Button className="quiet tree-display-trigger" popoverTarget={id}><SlidersHorizontal size={16} aria-hidden="true" />顯示</Button>
+    <div className="tree-display-menu" id={id} popover="auto" aria-label="顯示選項">{children}</div>
+  </>;
 }
 
 type Selection = { node: string } | { from: string; to: string };
@@ -378,11 +386,12 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
   }} />;
   return <div className="tree-workspace module-workspace">
     <section className="work-main tree-page module-page">
-      <PageHeading name="專案結構" title="專案結構" tools={<TreeViewSwitch modules scope={scope} docs={docs} />} />
+      <PageHeading name={graph ? `${number.format(graph.nodes.length)} 個模組 · ${number.format(graph.edges.length)} 條連線` : '模組圖'} title="專案結構" />
       <div className="module-toolbar">
         <nav className="breadcrumbs" aria-label="模組範圍"><a href={moduleHref(undefined, docs)} aria-current={scope ? undefined : 'page'}>全部模組</a>
           {scope && <span><ChevronRight size={14} aria-hidden="true" /><strong aria-current="page" title={scope}>{scopeNode ? moduleLabel(scopeNode) : scope.split('/').at(-1)?.replace(/^group:/, '')}</strong></span>}</nav>
-        <label className="toggle"><input type="checkbox" checked={docs} onChange={event => { window.location.hash = moduleHref(scope, event.target.checked); }} />顯示文件連結</label>
+        <TreeViewSwitch modules scope={scope} docs={docs} />
+        <TreeDisplay><label className="toggle"><input type="checkbox" checked={docs} onChange={event => { window.location.hash = moduleHref(scope, event.target.checked); }} />顯示文件連結</label></TreeDisplay>
       </div>
       <ul className="module-legend" aria-label="圖例">
         <li><i data-tone="normal" />引用方向</li><li><i data-tone="cycle" />循環引用</li><li><i data-tone="violation" />違反邊界</li>

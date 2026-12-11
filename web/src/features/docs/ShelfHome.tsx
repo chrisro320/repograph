@@ -32,7 +32,8 @@ export function ShelfHome({ index, sections, repoRoot, location, meta, taxonomy 
   useSwitchMotion(content, searching ? settledOnly ? 'settled' : 'search' : 'home');
   return <>
     <PageHeading title="文件書架" name={`${number.format(shelfCount(index.counts))} 份文件`}
-      tools={<JudgeEntryButton meta={meta} scope="docs" taxonomy={taxonomy} />} />
+      tools={<><a className="button quiet" href={href('docs', { all: 1 })}>全部文件<ArrowRight size={16} aria-hidden="true" /></a>
+        <JudgeEntryButton meta={meta} scope="docs" taxonomy={taxonomy} /></>} />
     <div className="doc-home-tools">
       <form className="doc-search" role="search" aria-label="搜尋文件書架" onSubmit={event => {
         event.preventDefault();
@@ -45,11 +46,10 @@ export function ShelfHome({ index, sections, repoRoot, location, meta, taxonomy 
           setText(''); event.currentTarget.form?.querySelector('input')?.focus();
         }}><X size={16} aria-hidden="true" /></button>}
       </form>
-      <a className="doc-home-all" href={href('docs', { all: 1 })}>瀏覽全部文件<ArrowRight size={16} aria-hidden="true" /></a>
+      {term && <label className="doc-only-settled"><input type="checkbox" checked={settledOnly} onChange={event => setSettledOnly(event.target.checked)} />只看定案</label>}
     </div>
     <div ref={content}>{searching ? <section className="doc-search-results" aria-label="搜尋結果">
-      <div className="doc-list-heading"><h2 className="doc-section-label">搜尋結果{results && <small role="status">{number.format(results.length)} 份</small>}</h2>
-        <label className="doc-only-settled"><input type="checkbox" checked={settledOnly} onChange={event => setSettledOnly(event.target.checked)} />只看定案</label></div>
+      <div className="doc-list-heading"><h2 className="doc-section-label">搜尋結果{results && <small role="status">{number.format(results.length)} 份</small>}</h2></div>
       {search.error !== undefined ? <Failure error={search.error} retry={search.retry} />
         : results?.length ? <DocShelf docs={results} {...location} maturity={maturity} q={term} list />
           : <Empty title={settledOnly ? '找不到相符的定案文件' : '找不到相符的文件'} />}
@@ -57,7 +57,7 @@ export function ShelfHome({ index, sections, repoRoot, location, meta, taxonomy 
     <div className="doc-shelf-top">
       <section className="doc-current" aria-label="目前可採用的定案文件">
         <div className="doc-current-heading"><h2 className="doc-section-label"><BookOpen size={16} aria-hidden="true" />目前可採用</h2>
-          <a href={href('docs', { all: 1, maturity: 'settled' })}>只看定案 <span>{number.format(index.counts.settled)} 份</span><ArrowRight size={14} /></a></div>
+          <a href={href('docs', { all: 1, maturity: 'settled' })}>只看定案 <small>{number.format(index.counts.settled)} 份</small><ArrowRight size={14} /></a></div>
         {index.current?.length ? <ul>{index.current.map(doc => <li key={doc.path}><a className="select-row" data-doc-path={doc.path} title={doc.path} href={href('docs', { path: doc.path, all: 1, maturity: 'settled' })}>
           <span>{doc.title}</span><ChevronRight size={16} aria-hidden="true" /></a></li>)}</ul> : <p className="doc-empty-note">{index.counts.settled ? '尚無可採用的定案文件。' : '尚無定案文件。'}</p>}
       </section>

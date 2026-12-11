@@ -13,7 +13,7 @@ import { PurgeConfirm } from './Confirm';
 import { Pages, Paths, Size } from './Details';
 import { freezePurge, gitStates, newestFirst, purgeInput, restoreInput } from './model';
 import type { PurgeSheet } from './model';
-import { RoomFrame, useCleanupRead } from './RoomFrame';
+import { CleanupRowAction, RoomFrame, useCleanupRead } from './RoomFrame';
 import type { RoomControls } from './RoomFrame';
 import { readVersion } from './session';
 
@@ -31,9 +31,12 @@ function BatchFiles({ batch, enabled, restore, requestPurge }: { batch: TrashBat
       <ul className="cleanup-trash-files">{page.map(item => <li key={item.path} data-cleanup-path={item.path}>
         <div className="cleanup-trash-file"><div className="cleanup-trash-file-name"><strong>{item.path.slice(item.path.lastIndexOf('/') + 1)}</strong>
           <code className="cleanup-path">{item.path}</code></div>
-          <Size value={item.size} /><Button className="quiet cleanup-row-action" data-cleanup="restore-file" disabled={!enabled || restored.has(item.path)}
-            aria-label={`${restored.has(item.path) ? '已還原' : '還原'} ${item.path}`} onClick={() => restore(item.path)}>
-            {restored.has(item.path) ? <><Check size={14} aria-hidden="true" />已還原</> : <><ArrowUpLeft size={14} aria-hidden="true" />還原</>}</Button></div>
+          <Size value={item.size} />
+          {restored.has(item.path) ? <span className="cleanup-restored"><Check size={14} aria-hidden="true" />已還原</span>
+            : <CleanupRowAction disabled={!enabled} label={`「${item.path.split('/').at(-1)}」的操作`}>
+              <Button className="quiet" data-cleanup="restore-file" aria-label={`還原 ${item.path}`} onClick={() => restore(item.path)}>
+                <ArrowUpLeft size={14} aria-hidden="true" />還原</Button>
+            </CleanupRowAction>}</div>
         {(item.git || item.sidecars.length > 0) && <details className="cleanup-trash-file-details"><summary>檔案細節</summary>
           {item.git && <p className="cleanup-meta">{gitStates[item.git]}</p>}<Paths title="附屬檔" paths={item.sidecars} />
         </details>}
@@ -76,7 +79,7 @@ export function Trash({ session, state, lock, generation, batchId }: RoomControl
       </ol>}</Pages></SlidingSelection>}
       </>}
     </Panel>;
-  return <RoomFrame tab="trash" lock={lock} state={state} retry={retry} panel={panel}>
+  return <RoomFrame tab="trash" status={list ? `回收區 · ${number.format(batches.length)} 批` : '回收區'} lock={lock} state={state} retry={retry} panel={panel}>
     <div ref={list ? content : undefined}>{!list ? resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="rows" thumb count={5} label="讀取回收區…" /> :
       batch ? <BatchFiles key={batch.id} batch={batch} enabled={enabled} restore={restore} requestPurge={() => {
         if (enabled && version) confirm({ version, sheet: freezePurge(batch) });
