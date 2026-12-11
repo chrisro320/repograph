@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assets } from '../web/mock/snapshot/files.ts';
@@ -8,7 +8,9 @@ import { pagingAssets } from '../web/mock/snapshot/paging.ts';
 import { cleanupAssets } from '../web/mock/snapshot/cleanup.ts';
 import { commits, diffs, worktreeDiff, worktreePreview } from '../web/mock/snapshot/git.ts';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../web/mock/media/assets-local');
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, '../web/mock/media/assets-local');
+const demo = resolve(here, '../examples/demo-project');
 const red = Buffer.from('UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAgA0JaACdLoB+AADsAD+8MQL/yC5YXXI1/8gP+QH/ID/+PIAAAA=', 'base64');
 const blue = Buffer.from('UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoCAAIAAgA0JaACdLoAA5gA/vmTb/+QH/+QH/+QH/8gP+IXeyAwAA==', 'base64');
 const source = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, scene: 0, scenes: [{}] }));
@@ -33,13 +35,20 @@ function save(path, bytes) {
 function color(path) {
   return createHash('sha256').update(path).digest()[0] % 2 ? red : blue;
 }
+function original(path) {
+  const file = resolve(demo, path);
+  return file.startsWith(demo + sep) && existsSync(file) ? readFileSync(file) : null;
+}
 for (const asset of [...assets, ...pagingAssets, ...cleanupAssets]) {
   const path = `file/${asset.path}`;
   if (asset.kind === 'image') save(`${path}.webp`, asset.path === worktreeDiff.path ? red : asset.path === worktreePreview ? blue : color(path));
-  else if (asset.kind === 'model') save(path, glb);
+  else if (asset.kind === 'model') save(path, original(asset.path) ?? glb);
+  else if (asset.kind === 'audio') {
+    const bytes = original(asset.path);
+    if (bytes) save(path, bytes);
+  }
   else if (asset.kind === 'video') {
-    video ??= execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=16x16:d=0.2:r=5', '-frames:v', '1', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1']);
-    save(path, video);
+    save(path, original(asset.path) ?? (video ??= execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=16x16:d=0.2:r=5', '-frames:v', '1', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'])));
     save(`${path}.webp`, blue);
   }
 }
