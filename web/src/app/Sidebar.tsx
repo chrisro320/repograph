@@ -7,6 +7,7 @@ import { href } from '../routes';
 import type { View } from '../routes';
 import { themeNames } from '../design/theme';
 import type { Theme } from '../design/theme';
+import { ResizeHandle } from '../design/ui';
 import { rememberedHref } from './navigationHistory';
 import type { NavEntry, NavGroup } from './registry';
 import './sidebar.css';
@@ -27,6 +28,8 @@ export function Sidebar({ groups, activeKey, requestedHash, view, inboxCount, re
   const otherTheme = themeNames[theme === 'paper' ? 'stone' : 'paper'];
   const tip = (label: string) => rail ? label : undefined;
   return <aside className="app-sidebar" aria-label="側欄">
+    {!rail && <ResizeHandle className="sidebar-resize" scope="root" property="--sidebar-user" storageKey="repograph.sidebar-width"
+      min={200} max={360} reserve={720} label="調整側欄寬度" />}
     <a href={href('overview')} className="wordmark" aria-label="Repograph 專案總覽" title={tip('Repograph')}>
       <span className="wordmark-full" aria-hidden="true">Repograph</span><span className="wordmark-mark" aria-hidden="true">R</span>
     </a>

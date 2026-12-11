@@ -1,4 +1,4 @@
-:root { --sidebar: 236px; }
+:root { --sidebar: var(--sidebar-user, 236px); }
 :root[data-rail] { --sidebar: 64px; }
 body { padding-inline-start: var(--sidebar); }
 
@@ -8,6 +8,8 @@ body { padding-inline-start: var(--sidebar); }
   background: var(--side); border-inline-end: 1px solid var(--line);
   overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none;
 }
+.app-sidebar > .sidebar-resize { inset-inline-end: 0; inline-size: 8px; }
+.app-sidebar > .sidebar-resize::before { inset-inline-start: auto; inset-inline-end: 0; }
 .app-sidebar .wordmark { display: flex; align-items: center; min-block-size: 32px; padding-inline: var(--space-2); color: var(--ink); font: 400 22px/1 var(--font-display); }
 .wordmark-mark { display: none; }
 
