@@ -389,9 +389,10 @@ fn metadata_regression(explicit: bool) {
         &cat.with_file_name("cleanup-log.jsonl"),
         &f.root().join(".repograph/nested/future.md"),
     ] {
-        let rel = p.strip_prefix(f.root()).unwrap().to_str().unwrap();
-        assert!(r.file(rel).unwrap().noise);
-        assert!(refs.outbound_file(rel).is_empty());
+        let absolute = p.canonicalize().unwrap();
+        let rel = repograph_core::paths::repo_key(absolute.strip_prefix(&r.root).unwrap()).unwrap();
+        assert!(r.file(&rel).unwrap().noise);
+        assert!(refs.outbound_file(&rel).is_empty());
     }
     assert!(!refs.usage("lab/pic.png").used);
     let p = f.plan();

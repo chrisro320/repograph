@@ -576,7 +576,7 @@ mod shelf_tests {
             .chain(["leaf.md".into(), "pending.md".into(), "removed.md".into()]) {
             let path = root.join(&name);
             fs::write(&path, format!("# {name}\n\n內文")).unwrap();
-            fs::File::open(path).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
+            fs::OpenOptions::new().write(true).open(path).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
         }
         let i = Index::build(root.into(), Settings::load(root, None).unwrap()).unwrap();
         let mut c = CatalogFile::default();

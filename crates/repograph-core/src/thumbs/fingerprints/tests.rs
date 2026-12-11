@@ -22,13 +22,13 @@ fn cache_reuses_unchanged_paths_and_invalidates_same_size_edits() {
     let a = FingerprintIndex::build(&first, dir.path());
     let cache = dir.path().join(CACHE);
     let mark = UNIX_EPOCH + Duration::from_secs(1_600_000_000);
-    File::open(&cache).unwrap().set_modified(mark).unwrap();
+    fs::OpenOptions::new().write(true).open(&cache).unwrap().set_modified(mark).unwrap();
     let warm = FingerprintIndex::build(&first, dir.path());
     assert!(warm.ready);
     assert_eq!(warm.hashes, a.hashes);
     assert_eq!(fs::metadata(&cache).unwrap().modified().unwrap(), mark);
     pattern(true).save(&p).unwrap();
-    File::open(&p).unwrap().set_modified(f.mtime + Duration::from_secs(2)).unwrap();
+    fs::OpenOptions::new().write(true).open(&p).unwrap().set_modified(f.mtime + Duration::from_secs(2)).unwrap();
     assert_eq!(f.size, fs::metadata(&p).unwrap().len());
     let updated = FingerprintIndex::build(&scan(), dir.path());
     assert_ne!(updated.hashes["subject.bmp"], a.hashes["subject.bmp"]);
