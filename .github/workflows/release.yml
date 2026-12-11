@@ -93,20 +93,18 @@ jobs:
             os: ubuntu-latest
             binary: target/desktop-stage/repograph
             builder: --linux deb AppImage --x64
-            desktop: linux-desktop
+            executable: desktop/dist/linux-unpacked/repograph-desktop
           - target: windows-x64
             os: windows-latest
             binary: target/desktop-stage/repograph.exe
             builder: --win nsis --x64
-            desktop: windows-desktop
+            executable: desktop/dist/win-unpacked/Repograph.exe
           - target: macos-arm64
             os: macos-15
             binary: target/desktop-stage/repograph
             builder: --mac dmg --arm64
-            desktop: macos-desktop
+            executable: desktop/dist/mac-arm64/Repograph.app/Contents/MacOS/Repograph
     runs-on: ${{ matrix.os }}
-    env:
-      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -120,7 +118,7 @@ jobs:
             desktop/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y bubblewrap libfuse2
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap libfuse2 xvfb xauth fonts-noto-cjk
       - run: node desktop/scripts/stage.mjs
       - run: node scripts/smoke.mjs ${{ matrix.binary }}
       - run: node scripts/archive.mjs ${{ matrix.target }}
@@ -131,18 +129,29 @@ jobs:
             target/cli-dist/*.tar.gz
             target/cli-dist/*.zip
           if-no-files-found: error
-      - run: node scripts/upload-release.mjs "$env:RELEASE_TAG" ${{ matrix.target }}-cli
-        if: runner.os == 'Windows' && needs.draft.result == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - run: node scripts/upload-release.mjs "$RELEASE_TAG" ${{ matrix.target }}-cli
-        if: runner.os != 'Windows' && needs.draft.result == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
       - run: npm ci
         working-directory: desktop
       - run: npm exec -- electron-builder ${{ matrix.builder }} --publish never
         working-directory: desktop
+      - name: Install desktop smoke dependency
+        run: npm install --no-save --package-lock=false playwright-core@1.66.0
+        working-directory: desktop
+      - name: Smoke test packaged desktop
+        shell: bash
+        env:
+          DESKTOP_EXECUTABLE: ${{ matrix.executable }}
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 1600x1000x24' node desktop/scripts/smoke.mjs "$DESKTOP_EXECUTABLE" target/desktop-smoke
+          else
+            node desktop/scripts/smoke.mjs "$DESKTOP_EXECUTABLE" target/desktop-smoke
+          fi
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: desktop-smoke-${{ matrix.target }}
+          path: target/desktop-smoke/*.png
+          if-no-files-found: error
       - if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -158,11 +167,32 @@ jobs:
             desktop/dist/*.exe
             desktop/dist/*.dmg
           if-no-files-found: error
-      - run: node scripts/upload-release.mjs "$env:RELEASE_TAG" ${{ matrix.desktop }}
-        if: runner.os == 'Windows' && needs.draft.result == 'success'
+
+  upload:
+    name: Upload verified release assets
+    needs: [prepare, draft, package]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cli-*
+          path: target/cli-dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-{linux-x64,windows-x64,macos-arm64}
+          path: desktop/dist
+          merge-multiple: true
+      - shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: node scripts/upload-release.mjs "$RELEASE_TAG" ${{ matrix.desktop }}
-        if: runner.os != 'Windows' && needs.draft.result == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          for kind in linux-x64-cli windows-x64-cli macos-arm64-cli linux-desktop windows-desktop macos-desktop; do
+            node scripts/upload-release.mjs "$RELEASE_TAG" "$kind"
+          done

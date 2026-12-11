@@ -61,4 +61,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --workspace --locked
       - run: node scripts/smoke.mjs ${{ matrix.binary }}
+      - name: Test first-party runners
+        run: node --test "runners/**/*.test.mjs"
+        env:
+          REPOGRAPH_BIN: ${{ github.workspace }}/${{ matrix.binary }}
       - run: cargo test --workspace --locked --no-fail-fast
