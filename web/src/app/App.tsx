@@ -37,6 +37,7 @@ const searchShortcut = shortcutLabel('K');
 const directoryKey = 'repograph.atlas.open';
 const noComposition = { files: 0, media: 0, docs: 0, code: 0 };
 const railKey = 'repograph.sidebar.rail';
+const selectableContent = 'pre, .markdown, .patch-table, .git-commit-body, .structure-value, .assistant-turn[data-role="user"]';
 
 function initialRail() {
   try { return localStorage.getItem(railKey) === 'true'; } catch { return false; }
@@ -126,6 +127,16 @@ export function App() {
         event.preventDefault();
         setShortcutMap(map => map.open ? { ...map, open: false } : map);
         setSearch(true);
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a' && !event.defaultPrevented
+          && !isTypingTarget(event.target)) {
+        event.preventDefault();
+        const selection = document.getSelection();
+        const focus = event.target instanceof Element ? event.target : null;
+        const anchor = selection?.anchorNode;
+        const caret = anchor instanceof Element ? anchor : anchor?.parentElement ?? null;
+        const region = focus?.closest(selectableContent)
+          ?? (caret && (!focus || focus === document.body || focus.contains(caret)) ? caret.closest(selectableContent) : null);
+        if (region) selection?.selectAllChildren(region);
       } else if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && !event.defaultPrevented
           && !isTypingTarget(event.target)) {
         event.preventDefault();
@@ -144,6 +155,7 @@ export function App() {
       { keys: ['?'], label: '這一頁的快捷鍵' },
       { keys: ['Esc'], label: '關閉對話框或面板' },
       { keys: ['←', '→'], label: '聚焦分隔線時調整欄寬，Enter 還原' },
+      { keys: [shortcutLabel('A')], label: '全選目前的文件、程式碼或差異內容' },
     ],
     commands: [
       { label: `切換為${otherTheme}主題`, run: toggle },

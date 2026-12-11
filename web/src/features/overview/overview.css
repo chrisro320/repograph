@@ -439,7 +439,7 @@
 .ov-edit-cell:nth-child(even) { animation-name: ov-jiggle-b; animation-duration: 420ms; }
 .ov-edit-cell:hover, .ov-edit-cell[data-dragging], .ov-edit-cell[data-pointer-over] { animation-play-state: paused; }
 .ov-edit-cell[data-dragging] { opacity: .42; }
-.ov-edit-cell .ov-edit-card-body { pointer-events: none; user-select: none; }
+.ov-edit-cell .ov-edit-card-body { pointer-events: none; }
 .ov-edit-cell .ov-mod-head-end, .ov-edit-cell .ov-mod-head > .ov-source-tag { visibility: hidden; }
 .ov-edit-cell .ov-mod { border-style: dashed; border-color: var(--line-strong); }
 .ov-edit-cell[data-pointer-over] .ov-mod { border-style: solid; border-color: var(--control-border); background: var(--wash); }

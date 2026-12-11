@@ -71,7 +71,7 @@
 :where(.gallery-feature) .marquee-pick { position: absolute; inset: 0; border: 1px solid var(--accent); border-radius: var(--card-radius); pointer-events: none; }
 :where(.gallery-feature) .marquee-pick .plate-check { color: var(--accent-contrast); background: var(--accent); border-color: var(--accent); }
 :where(.gallery-feature) .marquee-pick .plate-check > svg { scale: 1; }
-:where(.gallery-feature) .gallery-scrollbar { position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: var(--gallery-scrollbar-gutter); touch-action: none; user-select: none; }
+:where(.gallery-feature) .gallery-scrollbar { position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: var(--gallery-scrollbar-gutter); touch-action: none; }
 :where(.gallery-feature) .gallery-scroll-thumb { border-radius: var(--radius); background: var(--subtle); will-change: transform; }
 :where(.gallery-feature) .gallery-scroll-thumb:hover { background: var(--muted); }
 :where(.gallery-feature) .gallery-scroll-thumb[data-dragging] { background: var(--ink); }
