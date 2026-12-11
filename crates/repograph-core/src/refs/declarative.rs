@@ -1,4 +1,4 @@
-use super::resolve::clean;
+use super::resolve::{clean, clean_pattern};
 use crate::{api::RefKind, config::Resolver, kinds::extension, paths::{name, parent, parents}, scan::{FileEntry, Repo}};
 use serde_json::Value;
 use std::{collections::HashMap, path::Path, sync::Arc};
@@ -78,7 +78,7 @@ impl Resolvers {
                         for (key, values) in map {
                             let (prefix, suffix) = key.split_once('*').map_or((key.as_str(), None), |(p,s)| (p, Some(s.to_owned())));
                             let targets = values.as_array().into_iter().flatten().filter_map(Value::as_str)
-                                .filter_map(|v| clean(&base, v)).collect();
+                                .filter_map(|v| clean_pattern(&base, v)).collect();
                             aliases.push(Alias { prefix: prefix.to_owned(), suffix, targets });
                         }
                         aliases.sort_by_key(|a| (a.suffix.is_some(), std::cmp::Reverse(a.prefix.len())));

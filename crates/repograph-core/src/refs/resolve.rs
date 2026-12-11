@@ -1,7 +1,7 @@
 use crate::{
     api::{FileKind, RefKind, TargetType},
     kinds::extension,
-    paths::{normalize, parent, parents},
+    paths::{normalize, normalize_pattern, parent, parents},
     scan::Repo,
 };
 use percent_encoding::percent_decode_str;
@@ -99,6 +99,13 @@ pub(super) fn clean(base: &str, p: &str) -> Option<String> {
         Cow::Borrowed(_) => Some(s),
         Cow::Owned(s) => Some(s),
     }
+}
+pub(super) fn clean_pattern(base: &str, pattern: &str) -> Option<String> {
+    let joined = join(base, pattern);
+    Some(match normalize_pattern(&joined).ok()? {
+        Cow::Borrowed(_) => joined,
+        Cow::Owned(pattern) => pattern,
+    })
 }
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:[\pL\pM\pN_./~@+*{}<>\-]|\$\{[^}\r\n]*\}|%[0-9]*[sd])+$").unwrap()
