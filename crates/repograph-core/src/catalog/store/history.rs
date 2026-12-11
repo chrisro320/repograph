@@ -11,9 +11,31 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+pub(super) enum CatalogUndo {
+    Unchanged,
+    Remove,
+    Replace { start: usize, end: usize, original: Box<[u8]> },
+}
+
+impl CatalogUndo {
+    pub(super) fn capture(before: Option<Vec<u8>>, after: Option<&[u8]>) -> Self {
+        let Some(after) = after else { return Self::Unchanged };
+        let Some(before) = before else { return Self::Remove };
+        let start = before.iter().zip(after).take_while(|(a, b)| a == b).count();
+        let suffix = before[start..].iter().rev().zip(after[start..].iter().rev())
+            .take_while(|(a, b)| a == b).count();
+        let original = if start + suffix == 0 {
+            before.into_boxed_slice()
+        } else {
+            Box::from(&before[start..before.len() - suffix])
+        };
+        Self::Replace { start, end: after.len() - suffix, original }
+    }
+}
+
 struct Step {
     tag: Option<String>,
-    catalog: Option<Vec<u8>>,
+    catalog: CatalogUndo,
     config: Option<Arc<str>>,
     after_config: Option<Arc<str>>,
     after_revision: String,
@@ -155,7 +177,7 @@ impl UndoHistory {
 
     pub(super) fn record(
         &self,
-        catalog: Option<Vec<u8>>,
+        catalog: CatalogUndo,
         config: Option<Arc<str>>,
         after_config: Option<Arc<str>>,
         after_revision: &str,
@@ -173,7 +195,7 @@ impl UndoHistory {
 
     pub(super) fn record_unit(
         &self,
-        catalog: Option<Vec<u8>>,
+        catalog: CatalogUndo,
         config: Option<Arc<str>>,
         after_revision: &str,
         unit: crate::units::MovedUnit,
@@ -222,7 +244,7 @@ impl CatalogStore {
         let _lock = catalog_lock(&dir)?;
         let mut steps = history.steps.lock().expect("undo journal");
         let step = steps.back().ok_or_else(|| conflict(crate::tr!("catalog.undo_empty")))?;
-        let current = self.bytes_at(&dir)?;
+        let mut current = self.bytes_at(&dir)?;
         let current_rev = current.as_deref().map_or_else(|| "empty".into(), revision);
         super::check_revision(expected, &current_rev)?;
         if current_rev != step.after_revision
@@ -236,20 +258,26 @@ impl CatalogStore {
             .zip(step.config.as_deref())
             .filter(|(a, b)| a != b);
         let prepared = config.map(|(_, text)| prepare(text)).transpose()?;
-        let restored = step
-            .catalog
-            .as_deref()
-            .map_or_else(|| "empty".into(), revision);
-        let restore_catalog = || {
-            if current_rev == restored {
-                return Ok(());
+        let restored = match &step.catalog {
+            CatalogUndo::Unchanged => current_rev,
+            CatalogUndo::Remove => "empty".into(),
+            CatalogUndo::Replace { start, end, original } => {
+                let bytes = current.as_mut().expect("verified catalog revision");
+                bytes.splice(*start..*end, original.iter().copied());
+                revision(bytes)
             }
+        };
+        let restore_catalog = || {
             let name = self.path.file_name().context("catalog filename")?;
-            if let Some(bytes) = &step.catalog {
-                Self::install(&dir, name, bytes, true, None)
-            } else {
-                unlinkat(&dir, name, AtFlags::empty())?;
-                Ok(sync_dir(&dir)?)
+            match &step.catalog {
+                CatalogUndo::Unchanged => Ok(()),
+                CatalogUndo::Remove => {
+                    unlinkat(&dir, name, AtFlags::empty())?;
+                    Ok(sync_dir(&dir)?)
+                }
+                CatalogUndo::Replace { .. } => {
+                    Self::install(&dir, name, current.as_deref().expect("restored catalog"), true, None)
+                }
             }
         };
         let moved_unit = step.unit.is_some();
@@ -260,5 +288,78 @@ impl CatalogStore {
         }
         steps.pop_back();
         Ok((restored, prepared, moved_unit))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::AssetMeta;
+    use std::fs;
+
+    #[test]
+    fn note_history_retains_only_changes_and_restores_the_latest_fifty_steps() {
+        let root = tempfile::tempdir().unwrap();
+        let store = CatalogStore::new(root.path(), &Default::default(), None).unwrap();
+        store.update(None, |c| {
+            for i in 0..100 {
+                c.assets.insert(format!("{i:03}.png"), AssetMeta::default());
+            }
+            Ok(())
+        }).unwrap();
+        let history = Arc::new(UndoHistory::new(root.path(), None).unwrap());
+        let store = store.with_history(history.clone());
+        let mut originals = Vec::new();
+        for i in 0..51 {
+            originals.push(fs::read(&store.path).unwrap());
+            store.update(None, |c| {
+                c.assets.get_mut("050.png").unwrap().review_note = format!("寫入 {i} {}", "λ".repeat(i % 5));
+                Ok(())
+            }).unwrap();
+        }
+        let retained: usize = history.steps.lock().unwrap().iter().map(|s| match &s.catalog {
+            CatalogUndo::Replace { original, .. } => original.len(),
+            _ => panic!("each edit changed an existing catalog"),
+        }).sum();
+        let full: usize = originals[1..].iter().map(Vec::len).sum();
+        assert!(retained * 10 < full, "{retained} of {full}");
+        for bytes in originals[1..].iter().rev() {
+            store.undo(None, |_| Ok(())).unwrap();
+            assert_eq!(fs::read(&store.path).unwrap(), *bytes);
+        }
+        assert!(store.undo(None, |_| Ok(())).is_err());
+        assert_eq!(fs::read(&store.path).unwrap(), originals[1]);
+    }
+
+    #[test]
+    fn undo_restores_noncanonical_v2_bytes_across_config_only_changes_and_conflicts() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("repograph.toml");
+        let path = root.path().join("catalog.json");
+        let old = b" { \"version\":2, \"assets\":{}, \"planned\":[], \"docs\":{} }";
+        fs::write(&path, old).unwrap();
+        fs::write(&config, "a = 1").unwrap();
+        let store = CatalogStore::new(root.path(), &Default::default(), Some(&path)).unwrap()
+            .with_history(Arc::new(UndoHistory::new(root.path(), None).unwrap()));
+        let (rev, _) = store.update(None, |c| {
+            c.assets.insert("art.png".into(), AssetMeta::default());
+            Ok(())
+        }).unwrap();
+        let v3 = fs::read(&path).unwrap();
+        store.edit_project(Some(&rev), |_, _| Ok(("a = 2".into(), crate::catalog::Edit::new((), false)))).unwrap();
+        fs::write(&config, "a = 3").unwrap();
+        assert!(store.undo(None, |_| Ok(())).is_err());
+        assert_eq!(fs::read_to_string(&config).unwrap(), "a = 3");
+        fs::write(&config, "a = 2").unwrap();
+        assert!(store.undo(Some("empty"), |_| Ok(())).is_err());
+        store.undo(Some(&rev), |_| Ok(())).unwrap();
+        assert_eq!(fs::read_to_string(&config).unwrap(), "a = 1");
+        assert_eq!(fs::read(&path).unwrap(), v3);
+        fs::write(&path, b"external").unwrap();
+        assert!(store.undo(None, |_| Ok(())).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"external");
+        fs::write(&path, v3).unwrap();
+        store.undo(Some(&rev), |_| Ok(())).unwrap();
+        assert_eq!(fs::read(path).unwrap(), old);
     }
 }

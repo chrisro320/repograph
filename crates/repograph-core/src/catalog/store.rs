@@ -352,11 +352,13 @@ impl CatalogStore {
         if let Some(history) = &self.history {
             if let Some(unit) = unit {
                 let unit = unit.commit(install)?;
-                history.record_unit(original, before, &after_revision, unit);
+                let undo = history::CatalogUndo::capture(original, bytes.as_deref());
+                history.record_unit(undo, before, &after_revision, unit);
             } else {
                 history.commit_pair(before.as_deref().zip(next.as_deref()), install)?;
                 let after = next.map(Arc::from).or_else(|| before.clone());
-                history.record(original, before, after, &after_revision, self.undo_tag.clone());
+                let undo = history::CatalogUndo::capture(original, bytes.as_deref());
+                history.record(undo, before, after, &after_revision, self.undo_tag.clone());
             }
         } else {
             install()?;
