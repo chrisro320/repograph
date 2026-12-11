@@ -163,8 +163,11 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [editing]);
+  const judgingEnabled = !meta.read_only && meta.judging.classify;
+  const modulesSettled = units.resource.state !== 'loading' && (!judgingEnabled || classification.sectionReady
+    || taxonomy.resource.state === 'error' || review.resource.state === 'error');
 
-  if (!data) return <section className="work-main overview overview-bd2"><PageHeading title={meta.project_name}
+  if (!data || !modulesSettled) return <section className="work-main overview overview-bd2"><PageHeading title={meta.project_name}
     name={resource.state === 'error' ? '無法讀取總覽' : '讀取總覽中'} />
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label="讀取專案總覽…" />}</section>;
 
