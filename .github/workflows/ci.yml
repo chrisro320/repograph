@@ -34,7 +34,7 @@ jobs:
         working-directory: web
       - run: cargo build --workspace --locked
       - run: node scripts/smoke.mjs target/debug/repograph
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
       - run: npm ci
         working-directory: desktop
       - run: npm test
@@ -61,4 +61,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --workspace --locked
       - run: node scripts/smoke.mjs ${{ matrix.binary }}
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
