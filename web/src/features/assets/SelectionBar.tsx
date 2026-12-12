@@ -28,8 +28,9 @@ export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, 
             {working === 'collect' ? t.assets.selection.selecting : t.assets.selection.selectAllResults}</button>
           <button type="button" className="button quiet" data-selection="clear" onClick={clear} disabled={working === 'submit' || (!draft.paths.size && !working)}>{t.assets.shared.clear}</button>
         </div>
-        <p id="gallery-selection-hint">{readonlyReason ? <><Lock size={14} aria-hidden="true" />{readonlyReason}</> : !hasMedia && !working ? t.assets.selection.thereAreNoAssetsToSelect :
-          <>{t.assets.selection.shiftSelectsARangeMMovesToACategoryOrDragToTheLeftPanel}</>}</p>
+        {(readonlyReason || (!hasMedia && !working)) && <p id="gallery-selection-hint">
+          {readonlyReason ? <><Lock size={14} aria-hidden="true" />{readonlyReason}</> : t.assets.selection.thereAreNoAssetsToSelect}
+        </p>}
       </div>
       {exit}
     </section>}

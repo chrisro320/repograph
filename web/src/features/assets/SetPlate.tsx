@@ -98,8 +98,7 @@ function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, d
       aria-label={t.assets.sets.accessibleSummary(set.title, statusLabel, countText, basket ?? 0)}
       data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
       onPointerEnter={hover.trigger} onPointerLeave={hover.leave}>
-      <span className="plate-image set-mosaic" data-thumbs={1 + previews.length} data-shared-media={cover.path} data-shared-role="card"
-        aria-description={drag ? t.assets.shared.dragToACategoryOrAnotherAssetCard : undefined}>
+      <span className="plate-image set-mosaic" data-thumbs={1 + previews.length} data-shared-media={cover.path} data-shared-role="card">
         <SetThumb item={cover} kind={cover.kind} width={320} eager />
         {previews.map((item, i) => <SetThumb key={set.previews[i]} item={item} kind={item?.kind ?? 'image'} eager />)}
         {!!basket && <span className="set-plate-basket"><ShoppingBasket size={14} aria-hidden="true" />{t.assets.sets.basketCount(basket)}</span>}

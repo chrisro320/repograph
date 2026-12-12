@@ -294,9 +294,8 @@ export function GalleryCategoryRail({
       />
     )}
     <div className="category-rail-guide" aria-live="polite">
-      {canDropRoot ? <div className="category-root-drop" data-pointer-drop="">
-        <ArrowUpToLine size={14} aria-hidden="true" /><span data-pointer-feedback>{resolveCategoryDropParent(drag.id, null) === undefined ? t.assets.taxonomy.keepInPlace : pointerDropLabel({ action: 'top' })}</span></div> :
-        drag?.kind === 'assets' ? <span className="category-drag-hint"><FolderInput size={14} aria-hidden="true" />{t.assets.taxonomy.dragToTheDestinationCategory}</span> : null}
+      {canDropRoot && <div className="category-root-drop" data-pointer-drop="">
+        <ArrowUpToLine size={14} aria-hidden="true" /><span data-pointer-feedback>{resolveCategoryDropParent(drag.id, null) === undefined ? t.assets.taxonomy.keepInPlace : pointerDropLabel({ action: 'top' })}</span></div>}
     </div>
     <SlidingSelection className="atlas-directory-scroll" data-pointer-scroll="" options=".select-row" reflow=":scope > *">
       {option(null, t.assets.taxonomy.allAssets, counts.total)}
@@ -344,7 +343,7 @@ export function GalleryCategoryRail({
             } : undefined}
           >
             {editable && (
-              <span className="category-rail-grip" aria-hidden="true" title={t.assets.taxonomy.dragToAdjustHierarchy}>
+              <span className="category-rail-grip" aria-hidden="true">
                 <GripVertical size={14} />
               </span>
             )}

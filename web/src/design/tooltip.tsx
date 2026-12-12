@@ -33,7 +33,7 @@ function redundant(anchor: HTMLElement, title: string) {
   return text.replace(/\s+/g, ' ').trim() === label && ![anchor, ...anchor.querySelectorAll('*')].some(clipped);
 }
 
-const restDelay = 500;
+const restDelay = 500, restRadius = 5, fadeDelay = 140;
 
 function place(tip: HTMLElement, anchor: HTMLElement, pointer: { x: number; y: number } | null) {
   tip.toggleAttribute('data-pointer', !!pointer);
@@ -70,7 +70,7 @@ export function AnchorTooltip() {
     tip.className = 'anchor-tooltip';
     tip.popover = 'manual';
     tip.setAttribute('role', 'tooltip');
-    let anchor: HTMLElement | null = null, timer = 0;
+    let anchor: HTMLElement | null = null, timer = 0, fadeTimer = 0;
     let title = '', previousDescription: string | null = null;
     let fallbackName: string | null = null;
     let pointer: { x: number; y: number } | null = null;
@@ -78,16 +78,22 @@ export function AnchorTooltip() {
     const sizes = new ResizeObserver(() => {
       if (!anchor) return;
       if (!anchor.getClientRects().length) hide();
-      else if (tip.matches(':popover-open')) place(tip, anchor, pointer);
+      else if (tip.matches(':popover-open') && !tip.hasAttribute('data-leaving')) place(tip, anchor, pointer);
     });
     const watch = () => {
       if (!anchor) return;
       observer.observe(anchor, { attributes: true, attributeFilter: ['title', 'aria-keyshortcuts', 'aria-describedby'] });
       observer.observe(document.body, { childList: true, subtree: true });
     };
+    const descriptionIds = () => previousDescription ? `${previousDescription} ${id}` : id;
+    function unlinkDescription() {
+      if (!anchor || anchor.getAttribute('aria-describedby') !== descriptionIds()) return;
+      if (previousDescription === null) anchor.removeAttribute('aria-describedby');
+      else anchor.setAttribute('aria-describedby', previousDescription);
+    }
     function linkDescription() {
       if (!anchor) return;
-      anchor.setAttribute('aria-describedby', previousDescription ? `${previousDescription} ${id}` : id);
+      anchor.setAttribute('aria-describedby', descriptionIds());
       const description = !previousDescription && anchor.getAttribute('aria-description');
       tip.setAttribute('aria-label', description ? `${description}。${title}` : title);
     }
@@ -108,7 +114,7 @@ export function AnchorTooltip() {
           anchor.setAttribute('aria-label', title);
         }
       }
-      if (tip.matches(':popover-open')) {
+      if (tip.matches(':popover-open') && !tip.hasAttribute('data-leaving')) {
         if (redundant(anchor, title)) { hide(); return; }
         describe(tip, anchor, title);
         linkDescription();
@@ -117,27 +123,45 @@ export function AnchorTooltip() {
       watch();
     }
     function dismiss() {
-      clearTimeout(timer);
+      window.clearTimeout(timer);
+      window.clearTimeout(fadeTimer);
       sizes.disconnect();
+      unlinkDescription();
       if (tip.matches(':popover-open')) tip.hidePopover();
+      tip.removeAttribute('data-leaving');
     }
-    function hide() {
-      dismiss();
+    function fade() {
+      sizes.disconnect();
+      if (!tip.matches(':popover-open') || tip.hasAttribute('data-leaving')) return;
+      unlinkDescription();
+      tip.setAttribute('data-leaving', '');
+      fadeTimer = window.setTimeout(() => {
+        if (tip.matches(':popover-open')) tip.hidePopover();
+        tip.removeAttribute('data-leaving');
+      }, fadeDelay);
+    }
+    function release() {
+      window.clearTimeout(timer);
       pointer = null;
       if (!anchor) return;
       const records = observer.takeRecords();
       observer.disconnect();
       if (title && !records.some(record => record.attributeName === 'title')) anchor.title = title;
-      if (!records.some(record => record.attributeName === 'aria-describedby')) {
-        if (previousDescription === null) anchor.removeAttribute('aria-describedby');
-        else anchor.setAttribute('aria-describedby', previousDescription);
-      }
       if (fallbackName !== null && anchor.getAttribute('aria-label') === fallbackName) anchor.removeAttribute('aria-label');
       anchor = null;
     }
+    function hide() {
+      dismiss();
+      release();
+    }
+    function dismissInteraction() {
+      if (anchor && pointer) dismiss();
+      else hide();
+    }
     function bind(next: HTMLElement) {
       if (next === anchor) return;
-      hide();
+      fade();
+      release();
       if (!next.title || !next.isConnected) return;
       anchor = next;
       title = next.title;
@@ -149,6 +173,7 @@ export function AnchorTooltip() {
       watch();
     }
     function show() {
+      if (tip.hasAttribute('data-leaving')) dismiss();
       const next = anchor;
       if (!next?.isConnected || !next.getClientRects().length) { hide(); return; }
       if (redundant(next, title)) return;
@@ -166,15 +191,10 @@ export function AnchorTooltip() {
     const titled = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>('[title]') : null;
     function rest(event: PointerEvent) {
       if (!anchor || event.pointerType === 'touch' || event.buttons) return;
-      if (pointer?.x === event.clientX && pointer.y === event.clientY) return;
-      if (tip.matches(':popover-open')) {
-        hide();
-        const next = titled(event.target);
-        if (!next?.title) return;
-        bind(next);
-      }
+      if (pointer && (event.clientX - pointer.x) ** 2 + (event.clientY - pointer.y) ** 2 <= restRadius ** 2) return;
+      fade();
       pointer = { x: event.clientX, y: event.clientY };
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       timer = window.setTimeout(show, restDelay);
     }
     const events = new AbortController();
@@ -187,25 +207,36 @@ export function AnchorTooltip() {
       rest(event);
     }, options);
     window.addEventListener('pointermove', event => {
-      if (anchor && pointer) rest(event);
+      if (!anchor || !pointer || event.pointerType === 'touch' || event.buttons) return;
+      const next = titled(event.target);
+      if (next !== anchor) {
+        fade();
+        release();
+        if (!next?.title) return;
+        bind(next);
+      }
+      rest(event);
     }, { ...options, passive: true });
     window.addEventListener('pointerout', event => {
-      if (pointer && anchor && titled(event.relatedTarget) !== anchor) hide();
+      if (event.pointerType !== 'touch' && pointer && anchor && titled(event.relatedTarget) !== anchor) {
+        fade();
+        release();
+      }
     }, options);
     window.addEventListener('focusin', event => {
       const next = event.target instanceof Element && event.target.matches(':focus-visible') ? titled(event.target) : null;
-      if (!next) { hide(); return; }
+      if (!next) { dismissInteraction(); return; }
       bind(next);
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       pointer = null;
       show();
     }, options);
-    window.addEventListener('focusout', hide, options);
-    window.addEventListener('pointerdown', hide, options);
-    window.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); }, options);
-    window.addEventListener('wheel', hide, { ...options, passive: true });
-    window.addEventListener('scroll', hide, options);
-    window.addEventListener('resize', hide, options);
+    window.addEventListener('focusout', dismissInteraction, options);
+    window.addEventListener('pointerdown', dismissInteraction, options);
+    window.addEventListener('keydown', event => { if (event.key === 'Escape') dismissInteraction(); }, options);
+    window.addEventListener('wheel', dismissInteraction, { ...options, passive: true });
+    window.addEventListener('scroll', dismissInteraction, options);
+    window.addEventListener('resize', dismissInteraction, options);
     window.addEventListener('blur', hide, { signal: events.signal });
     return () => { events.abort(); hide(); tip.remove(); };
   }, [id]);

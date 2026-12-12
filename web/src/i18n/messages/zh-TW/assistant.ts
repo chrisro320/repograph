@@ -1,7 +1,6 @@
 export const assistant = {
   title: '助理',
   answering: '助理（正在回答）',
-  draggable: '助理，可拖動位置',
   evidence: '依據',
   line: (path: string, line: number) => `${path} 第 ${line} 行`,
   more: (n: number) => `還有 ${n} 個`,

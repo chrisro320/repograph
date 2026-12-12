@@ -169,6 +169,53 @@ function placePopover(
   popover.dataset.side = side;
 }
 
+export function useCategoryPreviewLayer(
+  anchor: HTMLElement | null,
+  dismiss: () => void,
+  containerRef: RefObject<HTMLElement | null> | undefined,
+  preferSide: 'left' | 'right' | 'auto',
+) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const popup = ref.current;
+    return () => {
+      if (!popup?.matches(':popover-open')) return;
+      popup.hidePopover();
+      dismiss();
+    };
+  }, [dismiss]);
+  useLayoutEffect(() => {
+    const popup = ref.current;
+    if (!popup) return;
+    if (!anchor) {
+      if (popup.matches(':popover-open')) popup.hidePopover();
+      return;
+    }
+    const reposition = (event?: Event) => {
+      if (event && event.target instanceof Node && popup.contains(event.target)) return;
+      if (!anchor.isConnected || !anchor.getClientRects().length) {
+        dismiss();
+        return;
+      }
+      if (!popup.matches(':popover-open')) popup.showPopover();
+      placePopover(popup, anchor, containerRef?.current, preferSide);
+    };
+    popup.toggleAttribute('data-moving', popup.matches(':popover-open'));
+    reposition();
+    const observer = new ResizeObserver(() => reposition());
+    observer.observe(popup);
+    observer.observe(anchor);
+    window.addEventListener('resize', reposition);
+    window.addEventListener('scroll', reposition, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('scroll', reposition, true);
+    };
+  }, [anchor, containerRef, preferSide, dismiss]);
+  return ref;
+}
+
 export function CategoryPreviewPopover({
   controller,
   containerRef,
@@ -181,70 +228,24 @@ export function CategoryPreviewPopover({
   onSelect?: (entry: GroupPreviewEntry) => void;
 }) {
   const { active, keepOpen, scheduleClose, dismiss } = controller;
-  const popoverRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const wasOpen = useRef(false);
-  const lastPlanKey = useRef('');
   const plan = useMemo(() => active ? buildCategoryPreview(active.node, active.mode ?? 'auto') : null, [active]);
   const visible = !!(active && plan && shouldShowCategoryPreview(plan));
   const planKey = active ? `${active.node.id}:${active.mode ?? 'auto'}` : '';
+  const popoverRef = useCategoryPreviewLayer(visible && active ? active.anchor : null, dismiss, containerRef, preferSide);
 
   useLayoutEffect(() => {
-    const popup = popoverRef.current;
-    if (!popup) return;
-    if (!visible || !active) {
-      wasOpen.current = false;
-      lastPlanKey.current = '';
-      if (popup.matches(':popover-open')) popup.hidePopover();
-      return;
-    }
-    if (!active.anchor.isConnected || !active.anchor.getClientRects().length) {
-      dismiss();
-      return;
-    }
-    if (scrollRef.current && lastPlanKey.current !== planKey) {
-      scrollRef.current.scrollTop = 0;
-    }
-    lastPlanKey.current = planKey;
-    popup.toggleAttribute('data-moving', wasOpen.current);
-    if (!popup.matches(':popover-open')) popup.showPopover();
-    placePopover(popup, active.anchor, containerRef?.current, preferSide);
-    wasOpen.current = true;
-  }, [visible, active, planKey, containerRef, preferSide, dismiss]);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [planKey]);
 
   useEffect(() => {
-    if (!visible || !active) return;
-    const popup = popoverRef.current;
-    if (!popup) return;
-    const reposition = (event?: Event) => {
-      if (event && event.target instanceof Node && popup.contains(event.target)) return;
-      if (!active.anchor.isConnected || !active.anchor.getClientRects().length) {
-        dismiss();
-        return;
-      }
-      placePopover(popup, active.anchor, containerRef?.current, preferSide);
-    };
-    const resizeObserver = new ResizeObserver(() => reposition());
-    resizeObserver.observe(popup);
-    resizeObserver.observe(active.anchor);
+    if (!visible) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') dismiss();
     };
-    window.addEventListener('resize', reposition);
-    window.addEventListener('scroll', reposition, true);
     window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      resizeObserver.disconnect();
-      window.removeEventListener('resize', reposition);
-      window.removeEventListener('scroll', reposition, true);
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [visible, active, containerRef, preferSide, dismiss]);
-
-  useEffect(() => () => {
-    const popup = popoverRef.current;
-    if (popup?.matches(':popover-open')) popup.hidePopover();
-  }, []);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [visible, dismiss]);
 
   const heading = active?.heading ?? (plan?.kind === 'leaf' && plan.directOnly ? t.shared.categoryPreviewPopover.levelHeading(plan.node.label) : plan?.node.label ?? '');
   const totalLabel = !plan ? ''

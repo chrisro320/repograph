@@ -4,7 +4,6 @@ import type { Messages } from '../../types';
 export const assistant: Messages['assistant'] = {
   title: 'Assistant',
   answering: 'Assistant (answering)',
-  draggable: 'Assistant, drag to reposition',
   evidence: 'Evidence',
   line: (path: string, line: number) => `${path} line ${number.format(line)}`,
   more: (n: number) => count(n, 'more', 'more'),

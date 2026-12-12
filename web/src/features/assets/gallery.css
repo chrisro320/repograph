@@ -178,7 +178,6 @@
 :where(.gallery-feature) .category-rail .atlas-directory-row[data-pointer-invalid][data-pointer-over] { background: var(--alert-wash); outline-color: var(--alert-ink); }
 :where(.gallery-feature) [data-pointer-invalid] > .category-drop-label { background: var(--alert-wash); color: var(--alert-ink); border-color: var(--alert-ink); }
 :where(.gallery-feature) .category-rail-guide:not(:empty) { min-block-size: 27px; padding-inline: 6px; margin-block-end: 4px; display: grid; align-items: center; color: var(--muted); font-size: var(--xs); }
-:where(.gallery-feature) .category-drag-hint { display: flex; align-items: center; gap: 5px; font-weight: 650; }
 :where(.gallery-feature) .category-root-drop { display: flex; align-items: center; justify-content: center; gap: 5px; block-size: 27px; border: 1px dashed var(--accent); border-radius: var(--radius); background: var(--accent-wash); color: var(--accent); font-weight: 600; transition: background-color var(--motion-snappy), color var(--motion-snappy); }
 :where(.gallery-feature) .category-root-drop[data-pointer-over] { background: var(--ok-wash); color: var(--ok); border-color: var(--ok); border-style: solid; }
 :where(.gallery-feature) .category-inline-form { display: grid; gap: 6px; padding: 8px; margin-block: 4px 6px; margin-inline-start: calc(min(var(--category-depth, 0), 5) * 14px); background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius); }

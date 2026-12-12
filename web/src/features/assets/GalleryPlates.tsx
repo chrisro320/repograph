@@ -63,7 +63,6 @@ export function AssetPlate({ asset, stamp, navigation, choice, reviewFields, dra
           navigation.rememberOrigin(event);
         }} aria-current={navigation.current ? 'true' : undefined}
         data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
-        aria-description={drag ? t.assets.shared.dragToACategoryOrAnotherAssetCard : undefined}
         aria-label={t.assets.plates.reviewWithStatus(asset.name, status)} aria-describedby={description}>{body}</a>}
     {!choice && <div className="plate-actions"><PlateCommands name={asset.name} menu={menu} tabIndex={tab} /></div>}
     {hover.preview && <HoverPreview {...hover.preview} media={asset} />}

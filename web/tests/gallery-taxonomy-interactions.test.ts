@@ -166,6 +166,7 @@ test('category drag accepts original positions and reports descendants without s
   }
   await render(createElement(Rail));
   assert.equal(mount.querySelector('.category-rail-guide')?.textContent, '');
+  assert.equal(mount.querySelector('.category-rail-grip')?.getAttribute('title'), null);
   assert.equal(mount.querySelector('[data-category-id="empty"] [data-zero-count]')?.textContent, '0');
   async function drop(sourceId: string, targetId: string, message: string, invalid = false) {
     const source = mount.querySelector(`[data-category-id="${sourceId}"]`)!;
@@ -192,6 +193,19 @@ test('category drag accepts original positions and reports descendants without s
   await drop('building/tower', 'props', '成為「道具」的子類別');
   await drop('props', 'root', '成為「根類」的子類別');
   assert.deepEqual(moves, [['building/tower', '塔樓', 'props'], ['props', '道具', 'root']]);
+});
+
+test('asset drags keep destination feedback without a general drag instruction', async () => {
+  const drag: DragPayload = { kind: 'assets', paths: ['art/hero.png'], sets: [], count: 1, sourceCategories: [] };
+  await render(createElement(GalleryCategoryRail, {
+    open: true, taxonomy, categories, params: new URLSearchParams(), value: null, editable: true, writable: true, canJudge: false,
+    drag, judgeJob: null, startDrag: () => {},
+    onCreateCategory: async () => 'new', onRenameCategory: async () => {}, onReparentCategory: async () => {},
+    onDeleteCategory: async () => {}, onDropAssets: async () => {}, onOpenRehome: () => {},
+  }));
+  assert.equal(mount.querySelector('.category-rail-guide')?.textContent, '');
+  assert.equal(mount.querySelector('[data-category-id="props"] [data-pointer-feedback]')?.textContent, '移入「道具」（1 件）');
+  assert.ok(mount.querySelector('[data-category-id="props"][data-pointer-drop="props"]'));
 });
 
 test('category forms explain empty names, close unchanged edits, and save note changes', async () => {

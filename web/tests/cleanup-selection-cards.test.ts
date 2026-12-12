@@ -28,8 +28,8 @@ const plan: PlannedItem = { id: 'pl-10203040', title: '夜間渡口', status: 'p
 const unexpected = () => assert.fail('rendering must not write or navigate');
 const navigation = { href: '#/assets?quick=art%2Fhero.png', current: false, rememberOrigin: unexpected };
 
-function bar(state: SelectionState, readonlyReason: string | null = null) {
-  return renderToStaticMarkup(createElement(SelectionBar, { state, readonlyReason, hasMedia: true, actions: null,
+function bar(state: SelectionState, readonlyReason: string | null = null, hasMedia = true) {
+  return renderToStaticMarkup(createElement(SelectionBar, { state, readonlyReason, hasMedia, actions: null,
     collect: unexpected, clear: unexpected, exit: createElement('button', { 'data-selection': 'cancel' }, '完成選取') }));
 }
 
@@ -61,6 +61,25 @@ test('protection reasons remain accessible; only selection mode adds the lock an
     assert.match(html, /<img\b/);
     assert.doesNotMatch(html, /<a\b/);
   }
+});
+
+test('draggable asset and set cards keep names and protection details without drag descriptions', () => {
+  const drag = { start: unexpected, dragging: false };
+  const item = renderToStaticMarkup(createElement(AssetPlate, { asset, navigation, stamp: null, choice: null, reviewFields, menu: unexpected, drag }));
+  const set: SetRef = { id: 'set-00000001', title: '風車', size: 2, state: 'proposed', role: 'concept', previews: [], kinds: ['image'] };
+  const group = renderToStaticMarkup(createElement(SetPlate, { set, cover: asset, href: navigation.href, current: false,
+    rememberOrigin: unexpected, memberHref: unexpected, menu: unexpected, drag }));
+  const itemLink = item.match(/<a class="plate-link"[^>]*>/)?.[0];
+  const groupLink = group.match(/<a class="plate-link"[^>]*>/)?.[0];
+  const mosaic = group.match(/<span class="plate-image set-mosaic"[^>]*>/)?.[0];
+  assert.ok(itemLink && groupLink && mosaic);
+  assert.match(itemLink, /aria-label="審閱 hero\.png，已通過"/);
+  assert.match(itemLink, /aria-describedby="[^"]+"/);
+  assert.match(groupLink, /aria-label="風車，待核准素材組，1 件可閱"/);
+  assert.match(itemLink, /data-pointer-source="true"/);
+  assert.match(groupLink, /data-pointer-source="true"/);
+  assert.doesNotMatch(itemLink, /aria-description=/);
+  assert.doesNotMatch(mosaic, /aria-description=/);
 });
 
 test('classification, pending proposals, and their reasons stay off browsing cards', () => {
@@ -104,6 +123,8 @@ test('the batch dock is absent until selecting and contains the exit once active
   assert.equal(bar(idle), '');
   const draft = { route: '#/assets', revision: 'r1', paths: new Set<string>(), anchor: null };
   assert.match(bar({ ...idle, draft }), /<section class="gallery-selection-bar"[^]*data-selection="cancel"[^]*完成選取[^]*<\/section>/);
+  assert.doesNotMatch(bar({ ...idle, draft }), /gallery-selection-hint/);
+  assert.match(bar({ ...idle, draft }, null, false), /<p id="gallery-selection-hint">[^<]+<\/p>/);
 });
 
 test('read-only sessions keep nonwriting selection controls and explain the restriction', () => {

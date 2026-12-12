@@ -121,6 +121,7 @@ test('dragging the bubble updates the anchor without toggling the chat', async (
   root = createRoot(mount);
   await act(async () => root.render(createElement(Bubble, { onPositionChange: spot => positions.push(spot) })));
   const bubble = mount.querySelector('#assistant-trigger');
+  assert.equal(bubble.getAttribute('title'), bubble.getAttribute('aria-label'));
   assert.deepEqual(positions.at(-1), { right: 28, bottom: 104 });
   await act(async () => {
     bubble.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, isPrimary: true, button: 0, pointerId: 1, clientX: 300, clientY: 200 }));

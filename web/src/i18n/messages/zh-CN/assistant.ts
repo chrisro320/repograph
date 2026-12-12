@@ -4,7 +4,6 @@ import type { Messages } from '../../types';
 export const assistant: Messages['assistant'] = {
   title: '助手',
   answering: '助手（正在回答）',
-  draggable: '助手，可拖动位置',
   evidence: '依据',
   line: (path: string, line: number) => `${path} 第 ${number.format(line)} 行`,
   more: (n: number) => `还有 ${number.format(n)} 个`,
