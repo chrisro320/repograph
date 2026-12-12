@@ -329,13 +329,14 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
   </>;
   const style = { '--atlas-depth': level - 1 } as CSSProperties;
   return <li ref={item} className="tree-item select-row-host" role="treeitem" data-path={path} data-directory={folder || undefined}
+    data-folder-path={folder ? path : undefined} data-file-path={folder ? undefined : path}
     aria-label={t.tree.itemLabel(name, annotation?.text, noise)} aria-level={level}
     aria-expanded={expandable ? open : undefined} aria-current={current ? 'location' : undefined} tabIndex={props.focusPath === path ? 0 : -1}>
     {folder ? <div className="tree-row atlas-directory-row select-row" style={style} onClick={() => {
       item.current?.focus({ preventScroll: true });
       if (expandable) props.toggle(path);
     }}>{content}</div> :
-      <a className="tree-row atlas-directory-row select-row" style={style} href={props.link(path)} tabIndex={-1} onClick={() => { item.current?.focus({ preventScroll: true }); }}>{content}</a>}
+      <a className="tree-row atlas-directory-row select-row" data-file-path={path} style={style} href={props.link(path)} tabIndex={-1} onClick={() => { item.current?.focus({ preventScroll: true }); }}>{content}</a>}
     {open && (children ?? <TreeBranch {...props} path={path} level={level + 1} parentZone={zone ?? null} />)}
   </li>;
 }
@@ -417,7 +418,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
   if (held.state === 'loading' && !showPending && selectedTab !== 'impact') return <EmptyFilePanel />;
   return <div ref={panelContent}>
     <PanelHeading onClose={onClose}>{path.split('/').at(-1)}</PanelHeading>
-    <code className="panel-path">{path}</code>
+    <code className="panel-path" data-file-path={node?.type === 'file' ? path : undefined} data-folder-path={node?.type === 'dir' ? path : undefined}>{path}</code>
     {node && <>
       <div className="preview-metadata" key={path}><strong>{node.type === 'dir' ? t.tree.folder : node.kind && kinds[node.kind]}</strong><span>{node.type === 'dir' ? t.tree.fileCount(node.files ?? 0) : bytes(node.size)}</span>
         {node.zone && <span>{labels.get(node.zone) ?? node.zone}</span>}
@@ -442,7 +443,8 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
       <button type="button" role="tab" aria-selected={selectedTab === 'impact'} tabIndex={selectedTab === 'impact' ? 0 : -1} onClick={() => chooseTab('impact')}>{t.tree.impact}</button>
     </SlidingSelection>
     <PendingStatus show={showPending && held.state === 'ready'} label={selectedTab === 'impact' ? t.tree.loadingImpact : t.tree.loadingFile} />
-    <div ref={tabContent} key={tab} role="tabpanel" className={tab === 'inbound' || tab === 'outbound' ? 'panel-section refs-panel' : 'panel-section'}>
+    <div ref={tabContent} key={tab} role="tabpanel" data-file-path={node?.type === 'file' && (tab === 'preview' || tab === 'summary') ? path : undefined}
+      className={tab === 'inbound' || tab === 'outbound' ? 'panel-section refs-panel' : 'panel-section'}>
       {tab === 'summary'
         ? <>{shown.structure.state === 'ready' && shown.structure.data.root
           ? <StructureSummary key={path} root={shown.structure.data.root} truncated={shown.structure.data.truncated} pathHref={path => href('tree', { path })} />

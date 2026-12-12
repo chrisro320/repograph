@@ -20,14 +20,14 @@ export function ReviewMedia({ asset, stamp, open, expanded }: { asset: AssetDeta
   const supported = asset.kind !== 'model' || asset.ext === 'glb';
   const download = <DownloadOriginal asset={asset} />;
   const player = <MediaPreview kind={asset.kind} path={asset.path} mtime={asset.mtime} w={640} />;
-  return <figure className="review-plate" data-review="preview">
+  return <figure className="review-plate" data-review="preview" data-file-path={asset.path}>
     <div ref={stage} className={`review-stage review-stage-${asset.kind}`} data-shared-media={asset.path} data-shared-role="drawer" onErrorCapture={event => {
       if (event.target instanceof HTMLMediaElement) setMediaError(true);
     }}>
       {!supported ? <Empty title={t.review.thisModelFormatCannotBePreviewed}>{t.review.downloadTheOriginalToViewIt}<br />{download}</Empty>
         : mediaError ? <Empty title={t.review.cannotPlayThisFormat}>{t.review.downloadTheOriginalToViewIt2}<br />{download}</Empty>
         : asset.kind === 'image'
-          ? <button type="button" className="dossier-cover" onClick={event => { markSharedMediaOrigin(event.currentTarget, asset.path, 'drawer'); open(); }} aria-label={t.review.enterWorkbench(asset.name)}>{player}</button>
+          ? <button type="button" className="dossier-cover" data-file-path={asset.path} data-file-open onClick={event => { markSharedMediaOrigin(event.currentTarget, asset.path, 'drawer'); open(); }} aria-label={t.review.enterWorkbench(asset.name)}>{player}</button>
           : <>{asset.kind === 'audio' && <Music2 size={32} aria-hidden="true" />}{player}</>}
       {stamp && <Stamp key={stamp.revision} label={actions[stamp.action]} positive={stamp.action === 'approved'} />}
     </div>

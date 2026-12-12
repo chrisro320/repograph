@@ -41,7 +41,7 @@ function Reader({ doc, location, categories, accessIssue, readOnly, askable, und
     !directory && /\.(md|markdown)$/i.test(path) ? href('docs', { ...location, path, heading })
       : !directory && mediaLink.test(path) ? href('assets', { path }) : href('tree', { path, heading }), [location]);
   const heading = doc.headings.find(item => item.level === 1);
-  return <article className="doc-reader" aria-label={doc.title} data-title-in-header={heading?.text === doc.title || undefined}>
+  return <article className="doc-reader" data-file-path={doc.path} aria-label={doc.title} data-title-in-header={heading?.text === doc.title || undefined}>
     <div className="doc-masthead">
       <PageHeading title={doc.title} name={doc.path} tools={
         <a className="button quiet doc-file" href={href('tree', { path: doc.path })} title={doc.path}><FolderTree size={16} aria-hidden="true" />{t.docs.viewLocation}<ArrowUpRight size={14} aria-hidden="true" /></a>

@@ -193,7 +193,7 @@ export function DisputeReview({ meta, taxonomy, page, title, toolbar }: { meta: 
                 setSelected(previous => { const next = new Set(previous); if (checked) next.add(key); else next.delete(key); return next; });
               }} /></label>
               {item.kind === 'assets' ? <JudgeThumbnail path={item.path} /> : <span className="judge-doc-icon"><BookOpen size={24} aria-hidden="true" /></span>}
-              <div className="judge-dispute-title"><h2>{item.title}</h2><small>{item.path}</small>
+              <div className="judge-dispute-title" data-file-path={item.path}><h2>{item.title}</h2><small>{item.path}</small>
                 {item.kind === 'docs' && <p>{excerpts.get(item.path) || (documentList ? t.assets.dispute.thereIsNoContentToPreview : t.assets.dispute.loadingContent)}</p>}</div>
             </header>
             <Opinion answer={item.first} heading={t.assets.dispute.modelOpinion} categories={index} />

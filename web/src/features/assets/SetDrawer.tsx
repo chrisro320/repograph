@@ -2,7 +2,7 @@ import { t, number } from '../../i18n';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from 'react';
 import { Check, Expand, Layers3, ShoppingBasket } from 'lucide-react';
-import type { SetDetail, SetPatch, SetRole, SetSimilar } from '@contract';
+import type { AssetItem, SetDetail, SetPatch, SetRole, SetSimilar } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
@@ -10,6 +10,8 @@ import { focusInOverlay } from '../../design/outsideDismiss';
 import { Button, Panel, PanelHeading, Skeleton, StatusDot } from '../../design/ui';
 import { AccessNote, accessIssue } from '../../shared/AccessNote';
 import { indexRoles, memberCaptions, membersByRole } from '../../shared/assetSets';
+import { cardContext, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
+import { copyFiles, copySetFiles, isFileCopyShortcut } from '../../shared/fileClipboard';
 import { useReflow } from '../../shared/listMotion';
 import { SetIdentity } from '../../shared/SetIdentity';
 import { SetThumb } from '../../shared/SetThumb';
@@ -55,7 +57,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
   const roleGrid = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<(PathSelection & { revision: string }) | null>(null);
-  const [memberMenu, setMemberMenu] = useState<{ path: string; location: ActionLocation; serial: number; revision: string } | null>(null);
+  const [menu, setMenu] = useState<{ path: string | null; location: ActionLocation; serial: number; revision: string } | null>(null);
   const serial = useRef(0);
   const [roleTab, setRoleTab] = useState<SetRole | null>(null);
   const [term, setTerm] = useState('');
@@ -90,8 +92,12 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
       ...selecting ? [{ keys: ['Esc'], label: t.assets.sets.clearSelection }] : embedded ? [] : [{ keys: ['Esc'], label: t.assets.sets.closeAssetSet }],
     ],
   }, sectionLevel.panel, heading);
-  const menuItem = memberMenu?.revision === set?.revision ? set?.items.find(item => item.path === memberMenu?.path) : null;
-  useLayoutEffect(() => { setMemberMenu(null); }, [draft, section, set?.revision]);
+  const activeMenu = set && menu?.revision === set.revision ? menu : null;
+  const menuItem = activeMenu?.path && set ? set.items.find(item => item.path === activeMenu.path) : null;
+  function openMenu(location: ActionLocation, path: string | null = null) {
+    if (set) setMenu({ location, path, serial: ++serial.current, revision: set.revision });
+  }
+  useLayoutEffect(() => { setMenu(null); }, [draft, section, set?.revision]);
   useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0; }, [section, filteredRole, needle]);
 
   function changeBusy(next: boolean) {
@@ -173,14 +179,36 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
     }
   }
 
-  return <div ref={layout} className="set-drawer-layout" tabIndex={-1} onKeyDown={handleKeys} aria-busy={working || undefined}>
+  return <div ref={layout} className="set-drawer-layout" tabIndex={-1} onKeyDown={handleKeys} aria-busy={working || undefined}
+    onContextMenu={event => {
+      const target = event.target;
+      if (!set || event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target) ||
+          shouldUseNativeContextMenu(target) || target.closest('button, a, input, select, textarea, label, .set-edit, .set-similar, [role="menu"]')) return;
+      event.preventDefault();
+      const selected = selecting && target.closest('.set-roles, .set-drawer-footer') ? selection.paths.values().next().value : null;
+      openMenu({ x: event.clientX, y: event.clientY, trigger: heading.current ?? event.currentTarget }, selected);
+    }}>
       <div className="set-drawer-top">
-      <div tabIndex={-1} ref={heading}>{embedded ? <h3>{set?.title ?? t.assets.shared.assetSet}</h3>
+      <div tabIndex={-1} ref={heading} onKeyDown={set ? event => {
+        if (event.target !== event.currentTarget) return;
+        if (!selecting && isFileCopyShortcut(event.nativeEvent)) {
+          event.preventDefault(); void copySetFiles(set.id); return;
+        }
+        cardContext((x, y, trigger) => openMenu({ x, y, trigger })).onContextKeyDown(event);
+      } : undefined}>{embedded ? <h3>{set?.title ?? t.assets.shared.assetSet}</h3>
         : <PanelHeading kicker={t.assets.shared.assetSet} onClose={working ? undefined : onClose}>{set?.title ?? t.assets.shared.assetSet}</PanelHeading>}</div>
       {!set ? fallback : <>
         <div className="set-drawer-overview">
           {cover && <button className="set-cover" type="button" disabled={!!blocked} data-shared-media={cover.path} data-shared-role="drawer" aria-label={t.assets.sets.viewCover(cover.name)}
             onPointerDown={event => { if (event.button === 0 && meta) void prepareFileDetail(cover.path, meta.repo_root, undefined, true, cover); }}
+            onContextMenu={event => {
+              if (shouldUseNativeContextMenu(event.target)) return;
+              event.preventDefault();
+              openMenu({ x: event.clientX, y: event.clientY, trigger: event.currentTarget }, cover.path);
+            }}
+            onKeyDown={event => {
+              if (!selecting && isFileCopyShortcut(event.nativeEvent)) { event.preventDefault(); void copyFiles([cover.path]); }
+            }}
             onClick={event => { if (!embedded) markSharedMediaOrigin(event.currentTarget, cover.path, 'drawer'); openPreview(cover.path); }}>
             <SetThumb item={cover} kind={cover.kind} width={640} eager /><span><Expand size={14} aria-hidden="true" />{t.assets.sets.cover}</span></button>}
           <div>
@@ -237,12 +265,13 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
               onFollow={event => {
                 if (!embedded || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
                 event.preventDefault();
-                if (!blocked && item.path !== activePath) openPreview(item.path);
+                if (!blocked) openPreview(item.path);
               }}
-              open={location => setMemberMenu({ path: item.path, location, serial: ++serial.current, revision: set.revision })} />)}</MemberList>
+              open={location => openMenu(location, item.path)} />)}</MemberList>
           </section>)}
         </div>
-        <SimilarMembers id={set.id} locked={locked} writeReason={!working ? writeReason : undefined}
+        <SimilarMembers id={set.id} locked={locked} writable={writable} writeReason={!working ? writeReason : undefined}
+          onNotice={onManageAction} beforeWrite={beforeWrite}
           onAdd={(paths, similarRevision) => patch({ add: paths }, t.assets.sets.addedCount(paths.length), similarRevision)} />
         </> : <section className="set-edit" aria-label={t.assets.sets.manageAssetSet}>
           {(set.reason || set.confidence !== null) && <div className="set-reason">
@@ -251,7 +280,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
           </div>}
           <h3>{t.assets.sets.manageMembers}</h3>
           <MemberList className="set-edit-list">{set.items.map(item => <li key={item.path} data-flip={item.path}>
-            <span title={item.name}>{item.name}</span>
+            <span title={item.name} data-file-path={item.path}>{item.name}</span>
             <div className="suggestion-actions">
               <select aria-label={t.assets.sets.roleOf(item.name)} value={set.roles[item.path] ?? ''} disabled={locked}
                 onChange={event => patch({ roles: { [item.path]: event.target.value || null } })}>
@@ -264,18 +293,21 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
             </div>
           </li>)}</MemberList>
           {set.missing.length > 0 && <ul className="set-missing-list">{set.missing.map(path => <li key={path}>
-            <code>{path}</code>{t.assets.sets.fileMissing}<Button className="quiet" disabled={locked} onClick={() => patch({ remove: [path] })}>{t.assets.sets.remove}</Button>
+            <code data-copy-path={path}>{path}</code>{t.assets.sets.fileMissing}<Button className="quiet" disabled={locked} onClick={() => patch({ remove: [path] })}>{t.assets.sets.remove}</Button>
             {!working && writeReason && <small>{writeReason}</small>}
           </li>)}</ul>}
         </section>}
         </div>
-        {memberMenu && menuItem && <ObjectActions key={memberMenu.serial} target={selection.paths.has(menuItem.path)
+        {activeMenu?.path === null && <ObjectActions key={activeMenu.serial} target={{ kind: 'set', set }}
+          revision={set.revision} location={activeMenu.location} writable={writable} onMenuDone={() => setMenu(null)}
+          onNotice={onManageAction} onBusy={changeBusy} blocked={blocked} beforeWrite={beforeWrite} beforeChange={afterChange} detach={detach} />}
+        {activeMenu && menuItem && <ObjectActions key={activeMenu.serial} target={selection.paths.has(menuItem.path)
           ? { kind: 'selection', parent: set, items: set.items.filter(item => selection.paths.has(item.path)) }
-          : { kind: 'asset', item: menuItem }} revision={set.revision} location={memberMenu.location} writable={writable}
-          onMenuDone={() => setMemberMenu(null)}
+          : { kind: 'asset', item: menuItem }} revision={set.revision} location={activeMenu.location} writable={writable}
+          onMenuDone={() => setMenu(null)}
           onBusy={changeBusy} blocked={blocked} onNotice={onManageAction} beforeWrite={beforeWrite}
           beforeChange={(kind, dissolves) => afterMemberChange(kind, dissolves, selection.paths.has(menuItem.path) ? selection.paths : new Set([menuItem.path]))}
-          onChanged={clearSelection} onReview={() => openPreview(menuItem.path)} />}
+          onChanged={clearSelection} onReview={embedded && activePath === menuItem.path ? undefined : () => openPreview(menuItem.path)} />}
         {section === 'members' && <div className="set-drawer-footer" ref={footer}>
           <section className="selection-bar" aria-label={t.assets.sets.selectSetMembersInBulk}>
             <div className="selection-actions">
@@ -300,8 +332,11 @@ function MemberList({ children, className }: { children: ReactNode; className?: 
   return <ul ref={list} className={className}>{children}</ul>;
 }
 
-function SimilarMembers({ id, locked, writeReason, onAdd }: { id: string; locked: boolean; writeReason?: string; onAdd: (paths: string[], revision: string) => void }) {
+function SimilarMembers({ id, locked, writable, writeReason, onAdd, onNotice, beforeWrite }: { id: string; locked: boolean; writable: boolean; writeReason?: string;
+  onAdd: (paths: string[], revision: string) => void; onNotice: (notice: ManageNotice) => void; beforeWrite?: () => Promise<boolean> }) {
   const { resource, retry } = useRead('setSimilar', [id, 24]);
+  const [menu, setMenu] = useState<{ item: AssetItem; location: ActionLocation; serial: number; revision: string } | null>(null);
+  const serial = useRef(0);
   const latest = resource.state === 'ready' ? resource.data : null;
   const pending = !!latest && !latest.ready;
   const held = useRef<SetSimilar | null>(null);
@@ -314,14 +349,17 @@ function SimilarMembers({ id, locked, writeReason, onAdd }: { id: string; locked
 
   const similar = held.current;
   const items = similar ? similar.items : [];
-  if (!items.length && !pending) return null;
-  return <section className="set-similar" aria-label={items.length ? t.assets.sets.mayAlsoBelongInThisSet : undefined}>
+  if (!items.length && !pending && resource.state !== 'error') return null;
+  return <section className="set-similar" aria-label={t.assets.sets.mayAlsoBelongInThisSet}>
     {items.length > 0 && similar && <>
       <div className="set-role-head"><h3>{t.assets.sets.mayAlsoBelongInThisSet}</h3>
         <Button disabled={locked} onClick={() => onAdd(items.map(item => item.path), similar.revision)}>{t.assets.sets.addAll}</Button>
         {writeReason && <small>{writeReason}</small>}
       </div>
-      <ul>{items.map(item => <li key={item.path}>
+      <ul>{items.map(item => <li key={item.path} tabIndex={-1} onContextMenu={event => {
+        if (event.target instanceof Element && event.target.closest('button, input, select, textarea')) return;
+        cardContext((x, y, trigger) => setMenu({ item, location: { x, y, trigger }, serial: ++serial.current, revision: similar.revision })).onContextMenu(event);
+      }}>
         <SetThumb item={item} kind={item.kind} />
         <span className="set-similar-name" title={item.name}>{item.name}
           {item.source === 'same_folder'
@@ -333,7 +371,12 @@ function SimilarMembers({ id, locked, writeReason, onAdd }: { id: string; locked
           {writeReason && <small>{writeReason}</small>}
         </div>
       </li>)}</ul>
+      {menu?.revision === similar.revision && items.some(item => item.path === menu.item.path) && <ObjectActions key={menu.serial}
+        target={{ kind: 'asset', item: menu.item }} revision={menu.revision} location={menu.location} writable={writable}
+        blocked={locked ? writeReason ?? t.assets.sets.waitForTheCurrentOperationToFinish : undefined}
+        onMenuDone={() => setMenu(null)} onNotice={onNotice} beforeWrite={beforeWrite} />}
     </>}
+    {resource.state === 'error' && <Failure error={resource.error} retry={retry} />}
     {pending && <p className="muted" role="status">{t.assets.sets.comparingImages}</p>}
   </section>;
 }

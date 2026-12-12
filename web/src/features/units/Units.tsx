@@ -220,6 +220,7 @@ function Members({ unit, type }: { unit: UnitDetail; type: UnitType }) {
 export default function Units({ params }: { params: URLSearchParams }) {
   const typeId = params.get('type');
   const id = params.get('id');
+  const group = params.get('group');
   const list = useRead('units', []);
   const detail = useRead('unit', typeId && id ? [typeId, id] : null);
   const types = list.resource.state === 'ready' ? list.resource.data.types : null;
@@ -227,7 +228,7 @@ export default function Units({ params }: { params: URLSearchParams }) {
   const requestedType = types?.find(item => item.id === typeId);
   const unit = id && requestedType && held.state === 'ready' ? held.data : null;
   const type = unit ? types?.find(item => item.id === unit.type) : requestedType;
-  const boardPosition = useRef<{ type: string; id: string; top: number } | null>(null);
+  const boardPosition = useRef<{ type: string; id: string; group: string | null; top: number } | null>(null);
   const page = useRef<HTMLElement>(null);
   const members = useRef<HTMLDivElement>(null);
   const shownUnit = unit ? `${unit.type}:${unit.id}` : held.state === 'error' ? id : null;
@@ -237,16 +238,20 @@ export default function Units({ params }: { params: URLSearchParams }) {
   useLayoutEffect(() => {
     if (!shownType || (detailOpen && !shownUnit)) return;
     const saved = boardPosition.current;
-    const returning = !detailOpen && saved?.type === shownType;
+    const returning = !detailOpen && saved?.type === shownType && saved.group === group;
+    if (!detailOpen && group && !returning) {
+      const heading = page.current?.querySelector<HTMLElement>(`[data-unit-group="${CSS.escape(group)}"] h2`);
+      if (heading) { jumpToSection(heading); return; }
+    }
     window.scrollTo(0, returning ? saved.top : 0);
     if (returning) {
       page.current?.querySelector<HTMLElement>(`[data-unit-id="${CSS.escape(saved.id)}"] > a`)?.focus({ preventScroll: true });
     }
-  }, [detailOpen, shownType, shownUnit]);
+  }, [detailOpen, shownType, shownUnit, group]);
   return <section className="work-main units-page" ref={page} onClickCapture={event => {
     if (!type || id || !(event.target instanceof Element) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     const item = event.target.closest('.unit-cards li > a')?.closest<HTMLElement>('[data-unit-id]');
-    if (item?.dataset.unitId) boardPosition.current = { type: type.id, id: item.dataset.unitId, top: window.scrollY };
+    if (item?.dataset.unitId) boardPosition.current = { type: type.id, id: item.dataset.unitId, group, top: window.scrollY };
   }}>
     <PageHeading name={unit ? `${t.units.files(unit.files)} · ${bytes(unit.bytes)}`
       : type ? id ? type.label : t.units.items(type.groups.reduce((count, group) => count + group.units.length, 0))

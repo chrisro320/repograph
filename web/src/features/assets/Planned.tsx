@@ -140,7 +140,8 @@ export function PlanPanel({ plan, planning, categories, assetUrl, onClose }: { p
     <div className="planned-panel" ref={body}>
       <div className="plan-file"><FilePlus2 size={32} strokeWidth={1.5} /><span>{plan.fulfilled ? t.assets.shared.fileReady : status}</span></div>
       <dl className="plan-summary">
-        <dt>{t.assets.planning.plannedLocation}</dt><dd><code>{plan.target_path}</code></dd><dt>{t.assets.planning.status}</dt><dd>{status}</dd>
+        <dt>{t.assets.planning.plannedLocation}</dt><dd><code data-file-path={plan.fulfilled ? plan.target_path : undefined}
+          data-copy-path={!plan.fulfilled ? plan.target_path : undefined}>{plan.target_path}</code></dd><dt>{t.assets.planning.status}</dt><dd>{status}</dd>
         <dt>{t.assets.shared.category}</dt><dd>{categoryPath(categories, plan.category)}</dd><dt>{t.assets.planning.priority}</dt><dd>{priorities[plan.priority]}</dd>
         <dt>{planning.used_in_hint_label}</dt><dd>{plan.used_in_hint || t.assets.planning.notProvided}</dd><dt>{t.assets.planning.createdOn}</dt><dd>{shortDate.format(new Date(plan.created_at))}</dd>
       </dl>

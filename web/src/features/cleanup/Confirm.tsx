@@ -20,7 +20,7 @@ export function PurgeConfirm({ sheet, blocked, close, refresh, submit }: Actions
       <div className="cleanup-confirm-scroll" tabIndex={0} aria-label={t.cleanup.confirmView.scope}>
         <p className="cleanup-caution"><ShieldAlert size={20} aria-hidden="true" />{t.cleanup.confirmView.caution}</p>
         <p className="cleanup-confirm-total">{t.cleanup.confirmView.remaining(sheet.held.length)}<Size value={sheet.bytes} /></p>
-        {sheet.held.length > 0 && <ul className="cleanup-manifest">{sheet.held.map(item => <li key={item.path}><code>{item.path}</code>
+        {sheet.held.length > 0 && <ul className="cleanup-manifest">{sheet.held.map(item => <li key={item.path}><code data-copy-path={item.path} tabIndex={0}>{item.path}</code>
           <Paths title={t.cleanup.confirmView.sidecars} paths={item.sidecars} />
           {item.git !== 'tracked' && <p className="cleanup-note">{t.cleanup.confirmView.noBackup}</p>}</li>)}</ul>}
       </div>

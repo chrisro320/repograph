@@ -89,3 +89,15 @@ test('file links round-trip exact paths, revision and skip; worktree entries ret
   assert.match(html, /重新命名/);
   assert.match(html, /已選入下次提交/); assert.match(html, /尚未加入版本記錄的新檔/);
 });
+
+test('current, historical and staged-deleted paths never share a file-copy target', () => {
+  const path = 'art/restored.png';
+  const entry: ChangeEntry = { path, kind: 'image', staged: true, old_path: null, status: 'deleted' };
+  const groups = worktreeGroups([entry, { ...entry, staged: false, status: 'untracked' }]);
+  const render = (rev: string) => renderToStaticMarkup(createElement(FileList, { groups, route: { ...working, rev }, selected: path }));
+  const html = render('WORKTREE');
+  assert.equal(html.match(/aria-current="page"/g)?.length, 1);
+  assert.match(html, /data-copy-path="art\/restored.png" href="#\/git/);
+  assert.match(html, /data-file-path="art\/restored.png" href="#\/tree/);
+  assert.doesNotMatch(render('abc123'), /data-file-path=/);
+});

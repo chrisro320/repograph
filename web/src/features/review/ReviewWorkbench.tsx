@@ -2,7 +2,7 @@ import { number, t } from '../../i18n';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Film, Grid2X2, Image as ImageIcon, Scan, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Film, Grid2X2, Image as ImageIcon, Scan, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { AssetDetail } from '@contract';
 import { fileUrl } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
@@ -29,7 +29,9 @@ import { ObjectActions } from '../../shared/ObjectActions';
 import { cancelSharedMediaFlight, launchSharedClose, launchSharedOpen, snapshotStageImage, takeSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { ContextMenu } from '../../shared/ContextMenu';
 import type { ContextMenuItem } from '../../shared/ContextMenu';
-import { canCopyImage, copyImage, copyRelativePaths, downloadFile, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
+import { canCopyImage, copyImage, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
+import { copyFiles, isFileCopyShortcut } from '../../shared/fileClipboard';
+import { fileMenu } from '../../shared/fileMenu';
 import { clampStage, closeUpZoom, fittedStage, panStage, zoomStage } from './stageZoom';
 import type { StageGeometry, StageView } from './stageZoom';
 import { DownloadOriginal } from './ReviewMedia';
@@ -203,9 +205,9 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   function openMenu(event: ReactMouseEvent<HTMLDivElement>) {
     const target = event.target instanceof Element ? event.target : null;
     const area = imageArea.current;
-    if (!asset || !area || !target || showContact || shouldUseNativeContextMenu(target) || target.closest('video, audio, .model-preview')) return;
+    if (!asset || !area || !target || showContact || roundComplete || shouldUseNativeContextMenu(target)) return;
     const keyboard = target === root.current;
-    if (!keyboard && !area.contains(target)) return;
+    if (!keyboard && !area.contains(target) && !target.matches('.bench-canvas')) return;
     event.preventDefault();
     const box = area.getBoundingClientRect();
     setMenu(keyboard ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : { x: event.clientX, y: event.clientY });
@@ -229,6 +231,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     return () => observer.disconnect();
   }, [zoomed, displayedPath]);
   useLayoutEffect(() => {
+    setMenu(null);
     setStage(null);
     press.current = null;
     setPanning(false);
@@ -336,6 +339,12 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     });
   }
   function keys(event: KeyboardEvent) {
+    if (asset && !roundComplete && !showContact && isFileCopyShortcut(event) && event.target instanceof Element &&
+        (event.target === root.current || event.target.closest('.bench-main'))) {
+      event.preventDefault();
+      void copyFiles([asset.path]);
+      return;
+    }
     if (event.defaultPrevented || event.isComposing || usesFieldKey(event) || !(event.target instanceof HTMLElement) ||
         event.target.closest('audio, video, [role="menu"], [role="tree"], [role="treeitem"], [role="separator"], [role="tablist"]')) return;
     const dialog = root.current?.closest('dialog[open]');
@@ -407,15 +416,12 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     ...asset.kind === 'image' && original && canCopyImage() ? [{ id: 'copy-image', label: t.review.copyImage, icon: <ImageIcon size={16} aria-hidden="true" />, onSelect: () => {
       void copyImage(original).then(ok => onManageAction({ message: ok ? t.review.imageCopied : t.review.couldNotCopyImage, undoable: false, tone: ok ? 'default' : 'error' }));
     } }] : [],
-    { id: 'copy-path', label: t.review.copyRelativePath, icon: <Copy size={16} aria-hidden="true" />, onSelect: () => {
-      void copyRelativePaths([asset.path]).then(ok => onManageAction({ message: ok ? t.review.relativePathCopied : t.review.couldNotCopyPath, undoable: false, tone: ok ? 'default' : 'error' }));
-    } },
-    { id: 'download', label: t.review.downloadOriginal, icon: <Download size={16} aria-hidden="true" />, onSelect: () => downloadFile(fileUrl(asset.path, asset.mtime), asset.name) },
+    ...fileMenu(asset.path, asset.mtime),
   ].map((item, index, items) => ({ ...item, separated: index > 0 && !item.id.startsWith('zoom') && items[index - 1].id.startsWith('zoom') }));
   return <Dialog title={t.review.reviewWorkbench} open onClose={requestClose}>
     <div className="review-workbench" data-review="workbench" ref={root} tabIndex={-1} onContextMenu={openMenu}>
       <div className="bench-main">
-        <header className="bench-tools"><div className="bench-file"><strong title={asset?.path}>{asset?.name ?? t.review.assetPreview}</strong>
+        <header className="bench-tools"><div className="bench-file" data-file-path={asset?.path}><strong title={asset?.path}>{asset?.name ?? t.review.assetPreview}</strong>
           <small>{asset && <>{kinds[asset.kind]} · {asset.ext.toUpperCase()} · {bytes(asset.size)}{asset.width && asset.height ? ` · ${asset.width} × ${asset.height}` : ''}</>}</small></div>
           <div className="bench-views"><SlidingSelection className="atlas-switch bench-grounds" role="group" aria-label={t.review.previewBackground}>
             {(Object.keys(grounds) as Ground[]).map(key => <button key={key} type="button" aria-pressed={ground === key} onClick={() => setGround(key)}>
@@ -440,10 +446,11 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
             <button type="button" aria-label={t.review.previousImage} title={t.review.previousImage2} aria-keyshortcuts="ArrowLeft" disabled={locked || !navigation.previous} onClick={() => step(-1)}><ChevronLeft /></button>
             <button type="button" aria-label={t.review.nextImage} title={t.review.nextImage2} aria-keyshortcuts="ArrowRight" disabled={locked || !navigation.next} onClick={() => step(1)}><ChevronRight /></button>
           </nav>}
-          {showContact && <SlidingSelection look="ring" className="bench-contact" ref={contactExit} aria-label={t.review.allAssetsInSet} options="section > div > button">{roles.map(({ role, members: items }) => <section key={role}>
+          {showContact && <SlidingSelection look="ring" className="bench-contact" ref={contactExit} data-file-set={set.id} aria-label={t.review.allAssetsInSet} options="section > div > button">{roles.map(({ role, members: items }) => <section key={role}>
             <h3>{labels.get(role) ?? role} <small>{number.format(items.length)}</small></h3>
             <div>{items.map(item => <button type="button" key={item.path} ref={item.path === asset?.path ? contactMember : undefined}
-              aria-current={item.path === asset?.path ? 'true' : undefined} title={item.name} disabled={locked} onClick={() => choose(item.path, set?.id)}>
+              data-file-path={item.path} data-file-open aria-current={item.path === asset?.path ? 'true' : undefined}
+              title={item.name} disabled={locked} onClick={() => item.path === asset?.path ? closeContact() : choose(item.path, set.id)}>
               <SetThumb item={item} kind={item.kind} /><span>{item.name}</span></button>)}</div>
           </section>)}</SlidingSelection>}
         </div>
@@ -453,6 +460,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
             onClick={() => { if (showContact) closeContact(); else setContact(set?.id); }}><Grid2X2 size={14} />{showContact ? t.review.returnToSingleView : t.review.overviewSize(membership.size)}</button>}
           {set && compareFirst && compareSecond && <ComparisonTrigger key={set.id} className="bench-compare" items={comparison} initial={[compareFirst, compareSecond]} disabled={transitioning} />}</div>
           <SlidingSelection className="bench-frames" options="button" reflow=":scope > button" aria-label={walking ? t.review.setAssetThumbnails : inbox ? t.review.nearbyTaskThumbnails : t.review.nearbyAssetThumbnails} scrollSelection>{members.map(item => <button type="button" key={item.path}
+            data-file-path={item.path} data-file-open={item.path !== asset?.path || undefined}
             aria-current={item.path === asset?.path ? 'true' : undefined} disabled={locked}
             aria-label={t.review.viewAsset(item.name)} title={item.name} onClick={() => choose(item.path, walking && set ? set.id : undefined)}>
             <SetThumb item={item} kind={item.kind} /><span className="bench-caption">{captions.get(item.path)}</span>
@@ -493,13 +501,19 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
                   }} />
               </>}
               <div ref={inspectorRail} />
-              {asset && <details className="review-more bench-location"><summary>{t.review.location}<ChevronDown size={16} aria-hidden="true" /></summary><code>{asset.path}</code></details>}
+              {asset && <details className="review-more bench-location"><summary>{t.review.location}<ChevronDown size={16} aria-hidden="true" /></summary><code data-file-path={asset.path}>{asset.path}</code></details>}
             </div>
             {groupId && !roundComplete && <div id={`${tabId}-members`} role="tabpanel" aria-labelledby={`${tabId}-set`} hidden={!groupActions}>
               {groupActions && <SetPanel id={groupId} embedded activePath={asset?.path} writable={writable} categories={categories}
                 blockedReason={locked && !!path ? t.review.waitForTheCurrentOperationTo : undefined} beforeWrite={beforeWrite}
                 memberUrl={member => memberUrl?.(member, groupId) ?? href('assets', { quick: member, set: groupId })}
-                openPreview={member => choose(member, groupId)} onBusy={setBusy} onClose={onDetach ?? (() => onClose())}
+                openPreview={member => {
+                  if (member !== asset?.path) choose(member, groupId);
+                  else {
+                    if (showContact) closeContact();
+                    setScope({ id: groupId, group: false });
+                  }
+                }} onBusy={setBusy} onClose={onDetach ?? (() => onClose())}
                 moveShortcutBlocked={showContact} onManageAction={onManageAction} findNext={() => navigation.findNextSet(groupId)}
                 noNext={() => setEnd(groupId)} settle={inbox?.kind === 'set' && set ? write => inbox.settle({ id: set.id, kind: 'set', title: set.title }, write) : undefined} />}
             </div>}
@@ -523,7 +537,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
           <p className="bench-hint">{inbox && !roundComplete && <span><kbd>↑</kbd> <kbd>↓</kbd> {t.review.switchTask}</span>}<span><kbd>Esc</kbd> {zoomed ? t.review.fitToWindow : round ? t.review.returnToInbox : quickLook ? t.review.returnToGallery : t.review.returnToFilePage}</span><span><kbd>?</kbd> {t.review.allShortcuts}</span></p>
         </footer>
       </aside>
-      {menu && createPortal(<ContextMenu label={t.review.image} x={menu.x} y={menu.y} testId="stage" items={menuItems}
+      {menu && asset && createPortal(<ContextMenu label={asset.name} x={menu.x} y={menu.y} testId="stage" items={menuItems} restoreOnSelect
         onClose={restore => { setMenu(null); if (restore) root.current?.focus({ preventScroll: true }); }} />, root.current?.closest('dialog') ?? document.body)}
     </div>
   </Dialog>;

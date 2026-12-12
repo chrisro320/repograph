@@ -49,6 +49,8 @@ export function RadarSection<T>({ header, report, route, items, identify, title,
   const list = selectPage(items, identify, route);
   const current = { ...route, page: list.page };
   const selected = list.selection === undefined ? null : identify(list.selection);
+  const folder = route.section === 'hotspots';
+  const file = !folder && route.section !== 'duplicates';
   const listContent = useRef<HTMLDivElement>(null);
   const panelTop = useRef<HTMLDivElement>(null);
   const position = list.selection === undefined ? undefined : list.start + list.items.indexOf(list.selection);
@@ -74,6 +76,7 @@ export function RadarSection<T>({ header, report, route, items, identify, title,
           {list.items.map((item, i) => {
             const key = identify(item);
             return <li key={key}><a className="radar-grid radar-row select-row" href={radarHref(current, { selected: key })} aria-current={key === selected ? 'true' : undefined}
+              data-file-path={file ? key : undefined} data-folder-path={folder ? key : undefined}
               aria-controls="radar-inspector" data-radar-row={key}>
               <span className="radar-number" aria-hidden="true">{String(list.start + i + 1).padStart(2, '0')}</span>{row(item)}<ChevronRight className="radar-chevron" size={16} aria-hidden="true" />
             </a></li>;
@@ -84,7 +87,8 @@ export function RadarSection<T>({ header, report, route, items, identify, title,
       </div>
     </section>
     <Panel label={t.hygiene.text.checkDetails} className="radar-panel">
-      <div id="radar-inspector" data-radar-inspect={selected ?? ''} ref={panelTop} tabIndex={-1}>
+      <div id="radar-inspector" data-radar-inspect={selected ?? ''} ref={panelTop} tabIndex={-1}
+        data-file-path={file ? selected ?? undefined : undefined} data-folder-path={folder ? selected ?? undefined : undefined}>
         {list.selection !== undefined ? detail(list.selection, { ...current, selected }, position) : <>
           <PanelHeading kicker={t.hygiene.text.projectHealth}>{t.hygiene.text.checkDetails}</PanelHeading>
           {route.selected && <Empty title={t.hygiene.text.missingClue}><code>{route.selected}</code><br />

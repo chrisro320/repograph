@@ -1,20 +1,21 @@
 import { t } from '../i18n';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, Download, Expand, FolderInput, FolderOpen, FolderPlus, Image, Layers3, ListMinus, MoreHorizontal, Pencil, ShoppingBasket, Ungroup } from 'lucide-react';
+import { Check, Download, Expand, FolderInput, FolderOpen, FolderPlus, Image, Layers3, ListMinus, MoreHorizontal, Pencil, ShoppingBasket, Ungroup } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { AssetItem, SetDetail, SetRef } from '@contract';
 import { api, fileUrl, UserFacingError } from '../api';
 import { errorMessage, useMeta, useRead } from '../api/hooks';
 import { Button, Dialog } from '../design/ui';
 import { ContextMenu } from './ContextMenu';
-import { copyRelativePaths, downloadFile } from './contextMenuSupport';
+import { downloadFile } from './contextMenuSupport';
+import { copyCommands, isFileCopyShortcut } from './fileClipboard';
 import { categoryCreatedNotice } from './manageNotice';
 import type { ManageNotice } from './manageNotice';
 import { basketChoices, basketNotice, changeBasket } from './objectBasket';
 import type { BasketItem } from './objectBasket';
 import { protectionGuidance, protectionText } from './protection';
-import { usesFieldKey } from './shortcuts';
+import { shortcutLabel, usesFieldKey } from './shortcuts';
 import { sectionLevel, useCommandSection } from './commandRegistry';
 import { categoryPath, indexCategories } from './taxonomy';
 import { TreePicker } from './TreePicker';
@@ -177,24 +178,32 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     add('group', t.shared.general.groupTogether, Layers3, () => openForm('group'), itemReason, target.kind === 'selection');
     if (asset?.path.includes('/')) add('folder', t.shared.objectActions.createSetFromFolderEllipsis, Layers3, () => openForm('folder'), readOnly);
   }
+  if (items?.length) {
+    const commands = copyCommands(items.map(item => item.path));
+    for (const command of commands) {
+      const reason = command.id === 'copy-file' && group && set?.missing.length ? t.shared.contextMenu.setIncomplete : undefined;
+      add(command.id, command.label, command.icon, command.select, reason, false, command.key);
+    }
+  }
   if (group) {
     add('rename', t.shared.objectActions.renameAction, Pencil, () => { setName(membership!.title); setNameError(false); openForm('rename'); }, readOnly);
     add('dissolve', t.shared.objectActions.dissolveSet, Ungroup, () => void run(async () => ({ ...await api.deleteSet(membership!.id, token!), message: t.shared.objectActions.dissolvedTitle(title) }), 'dissolve', true), readOnly, false, membership?.state === 'proposed' ? 'X' : undefined);
   } else {
     if (asset && onReview) add('review', t.shared.objectActions.reviewDesk, Expand, onReview, undefined, true, 'Space');
     if (asset) add('download', t.shared.objectActions.downloadOriginal, Download, () => downloadFile(fileUrl(asset.path, asset.mtime), asset.name));
-    add('copy', t.shared.objectActions.copyRelativePath, Copy, () => { void copyRelativePaths(paths()).then(ok => onNotice({ message: ok ? t.shared.objectActions.copiedRelativePath : t.shared.objectActions.copyPathFailed, undoable: false, tone: ok ? 'default' : 'error' })); }, !count ? t.shared.general.selectAssetsFirst : undefined);
   }
   const latest = useRef(actions);
   useLayoutEffect(() => { latest.current = actions; });
   useEffect(() => {
     if (!shortcuts || location || menu || picker || form) return;
     function keydown(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || usesFieldKey(event)) return;
+      const copy = isFileCopyShortcut(event);
+      if (!copy && (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || usesFieldKey(event))) return;
+      if (copy && target.kind !== 'selection' && !(event.target instanceof Node && root.current?.contains(event.target))) return;
       const dialog = root.current?.closest('dialog[open]');
       const top = Array.from(document.querySelectorAll('dialog[open]')).at(-1);
       if (top !== (dialog ?? undefined) || document.querySelector('[role="menu"]')) return;
-      const key = event.key === ' ' ? 'Space' : event.key.toLowerCase();
+      const key = copy ? shortcutLabel('C') : event.key === ' ' ? 'Space' : event.key.toLowerCase();
       const action = latest.current.find(a => a.key?.toLowerCase() === key.toLowerCase());
       if (!action || action.reason || (['Space', 'enter'].includes(key) && event.target instanceof Element && event.target.closest('a,button,summary,video,audio'))) return;
       const anchor = root.current?.querySelector<HTMLElement>(`[data-object-action="${action.id}"]`) ?? root.current;
@@ -202,7 +211,7 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     }
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [shortcuts, location, menu, picker, form]);
+  }, [shortcuts, location, menu, picker, form, target.kind]);
   const label = group ? t.shared.objectActions.setActions : target.kind === 'selection' ? t.shared.objectActions.selectedAssetActions : t.shared.objectActions.assetActions;
   useCommandSection(shortcuts && !location && !menu && !picker && !form ? {
     title: label,

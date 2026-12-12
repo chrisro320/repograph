@@ -80,6 +80,8 @@ export function PlannedPlate({ plan, label, navigation, selecting, tabbable }: {
     <span className="plate-caption"><span className="plate-name" title={plan.title}>{plan.title}</span><StatusDot quiet label={status} tone={plan.fulfilled ? 'good' : 'warm'} /></span></>;
   return <article role="listitem" className="atlas-card plate planned-plate">
     {selecting ? <button type="button" className="plate-link" disabled aria-label={t.assets.plates.planExcluded(label, plan.title)}>{body}</button>
-      : <a className="plate-link" tabIndex={tabbable === false ? -1 : undefined} href={navigation.href} onClick={navigation.rememberOrigin} aria-current={navigation.current ? 'true' : undefined}>{body}</a>}
+      : <a className="plate-link" tabIndex={tabbable === false ? -1 : undefined} href={navigation.href} onClick={navigation.rememberOrigin}
+        data-file-path={plan.fulfilled ? plan.target_path : undefined} data-copy-path={!plan.fulfilled ? plan.target_path : undefined}
+        aria-current={navigation.current ? 'true' : undefined}>{body}</a>}
   </article>;
 }

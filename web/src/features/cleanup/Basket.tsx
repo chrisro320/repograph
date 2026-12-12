@@ -19,8 +19,8 @@ import type { RoomControls } from './RoomFrame';
 import { readVersion } from './session';
 
 const icons = { safe: ShieldCheck, review: TriangleAlert, protected: LockKeyhole };
-function RiskGroup({ risk, items, enabled, remove, reviewFields, picked, toggle }: {
-  risk: CleanupRisk; items: CleanupCandidate[]; enabled: boolean; remove: (path: string) => void; reviewFields: ReviewField[];
+function RiskGroup({ risk, items, enabled, current, remove, reviewFields, picked, toggle }: {
+  risk: CleanupRisk; items: CleanupCandidate[]; enabled: boolean; current: boolean; remove: (path: string) => void; reviewFields: ReviewField[];
   picked: ReadonlySet<string>; toggle: (item: CleanupCandidate, on: boolean) => void;
 }) {
   const Icon = icons[risk];
@@ -37,7 +37,8 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields, picked, toggle 
             disabled={!enabled} onChange={event => toggle(item, event.target.checked)} aria-label={risk === 'protected' ? t.cleanup.basketView.pickProtected(item.path) : t.cleanup.basketView.pick(item.path)} />
             {risk === 'protected' ? t.cleanup.basketView.moveProtected : t.cleanup.basketView.moveIn}</label>
           <span className="cleanup-size" title={`${number.format(item.size)} B`}>{bytes(item.size)}</span></div>
-        <a className="cleanup-card-link" href={['image', 'video', 'audio', 'model'].includes(item.kind) ? href('assets', { path: item.path, preview: 1 }) : href('tree', { path: item.path })}>
+        <a className="cleanup-card-link" data-file-path={current ? item.path : undefined} data-copy-path={current ? undefined : item.path}
+          href={['image', 'video', 'audio', 'model'].includes(item.kind) ? href('assets', { path: item.path, preview: 1 }) : href('tree', { path: item.path })}>
           <span className="cleanup-thumb">{item.kind === 'image' || item.kind === 'video' ?
             <ContactImage path={item.path} kind={item.kind} mtime={item.sha256} w={160} /> : <File size={24} aria-hidden="true" />}</span>
           <div><h3 title={item.path.split('/').at(-1)}>{item.path.split('/').at(-1)}</h3><code className="cleanup-path" title={item.path}>{item.path}</code></div></a>
@@ -45,10 +46,10 @@ function RiskGroup({ risk, items, enabled, remove, reviewFields, picked, toggle 
           {item.reasons.length > 0 && <p className="cleanup-protection">{protectionText(item.reasons, reviewFields)}</p>}
           <RefEvidence evidence={item.evidence} reasons={item.reasons} /></div>}
         <details className="cleanup-card-details"><summary>{t.cleanup.basketView.details}</summary><div className="cleanup-card-facts">
-          <code className="cleanup-path">{item.path}</code>
+          <code className="cleanup-path" data-file-path={current ? item.path : undefined} data-copy-path={current ? undefined : item.path} tabIndex={0}>{item.path}</code>
           <p className="cleanup-meta">{kinds[item.kind]} · {item.role ? roles[item.role] : item.zone || t.cleanup.basketView.unzoned} · {item.git ? gitStates[item.git] : t.cleanup.basketView.noGit}</p>
           {item.notes.map((note, i) => <p className="cleanup-note" key={i}>{note}</p>)}
-          <Paths title={t.cleanup.basketView.duplicates} paths={item.duplicates} /><Paths title={t.cleanup.sidecars} paths={item.sidecars} />
+          <Paths title={t.cleanup.basketView.duplicates} paths={item.duplicates} current={current} /><Paths title={t.cleanup.sidecars} paths={item.sidecars} current={current} />
         </div></details>
         <CleanupRowAction disabled={!enabled} label={t.cleanup.rowActions(item.path.split('/').at(-1) ?? '')}>
           <Button className="quiet" data-cleanup="remove" aria-label={t.cleanup.basketView.removePath(item.path)} onClick={() => remove(item.path)}>{t.cleanup.removeMark}</Button>
@@ -83,6 +84,7 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
     return { items, paths, bytes, sidecars, acknowledged, breaks };
   }, [grouped, choices]);
   const enabled = !lock && session.canStart(version);
+  const current = basket.resource.state === 'ready' && !basket.fetching && !state.pending && (version === null || state.consumed !== version);
   const retry = () => { basket.retry(); catalog.retry(); };
   function toggle(item: CleanupCandidate, picked: boolean) {
     setChoices(previous => new Map(previous).set(item.path, { key: pickKey(item), picked }));
@@ -128,7 +130,7 @@ export function Basket({ session, state, lock, generation }: RoomControls) {
   return <RoomFrame tab="basket" status={plan ? t.cleanup.basketView.status(plan.items.length) : t.cleanup.basket} lock={lock} state={state} retry={retry} panel={panel} onUndo={enabled ? undo : undefined} action={action}>
     {plan && grouped ? <>{plan.items.length > 0 ? <>
       {riskOrder.map(risk => grouped.groups[risk].length > 0 && <RiskGroup key={risk} risk={risk} items={grouped.groups[risk]}
-        enabled={enabled} remove={remove} reviewFields={meta?.review_fields ?? []} picked={selection.paths} toggle={toggle} />)}</> :
+        enabled={enabled} current={current} remove={remove} reviewFields={meta?.review_fields ?? []} picked={selection.paths} toggle={toggle} />)}</> :
       hasAssets ? <Empty page icon={ArchiveRestore} title={t.cleanup.basketView.empty} action={<><ArrowLink to={href('hygiene', { section: 'duplicates' })}>{t.cleanup.basketView.viewDuplicates}</ArrowLink>
         <ArrowLink to={href('hygiene', { section: 'orphans' })}>{t.cleanup.basketView.viewOrphans}</ArrowLink><ArrowLink to={href('assets')}>{t.cleanup.basketView.gallery}</ArrowLink></>} />
       : <Empty page icon={ArchiveRestore} title={t.cleanup.basketView.empty}>{t.cleanup.basketView.noAssets}</Empty>}</> :

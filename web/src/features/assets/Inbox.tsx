@@ -1,6 +1,6 @@
 import { t, number } from '../../i18n';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { ComponentType } from 'react';
+import type { ComponentType, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, Inbox as InboxIcon, LoaderCircle } from 'lucide-react';
 import type { AssetMeta, Meta, TaxNode, Taxonomy } from '@contract';
 import { api, loadRead, UserFacingError } from '../../api';
@@ -9,6 +9,10 @@ import { Button, Dialog, Empty, PageHeading, Panel, PanelHeading, Skeleton } fro
 import { switchIn, usePresenceMotion } from '../../design/motion';
 import { href } from '../../routes';
 import { AccessNote, accessIssue } from '../../shared/AccessNote';
+import { cardContext } from '../../shared/contextMenuSupport';
+import { copyFiles, copySetFiles, isFileCopyShortcut } from '../../shared/fileClipboard';
+import { ObjectActions } from '../../shared/ObjectActions';
+import type { ActionLocation, ActionTarget } from '../../shared/ObjectActions';
 import { statuses } from '../../shared/format';
 import { reviewQuery, useInboxCounts } from '../../shared/inboxCounts';
 import type { ManageNotice } from '../../shared/manageNotice';
@@ -133,6 +137,8 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<ManageNotice | null>(null);
+  const [itemMenu, setItemMenu] = useState<{ key: string; location: ActionLocation; serial: number; revision: string | null } | null>(null);
+  const menuSerial = useRef(0);
   const noticeRef = useRef<ManageNotice | null>(null);
   const lastDecision = useRef<{ key: string; id: string; round: Pick<ReviewRound, 'scope' | 'kind'> | null; notice: ManageNotice } | null>(null);
   const latestDecision = useRef(0);
@@ -164,6 +170,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   const previous = current > 0 || page > 0;
   const next = current < 0 ? rows.length > 0 : current + 1 < rows.length || page < last;
   const route = href('inbox', params);
+  useLayoutEffect(() => { setItemMenu(null); }, [route, revision]);
   const changingRoute = window.location.hash !== route;
   const roundKind = params.get('round');
   const activeRound = session?.current.scope === scope && session.current.kind === roundKind ? session.current
@@ -623,6 +630,12 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   });
   useCommandSection(expanded ? null : { title: t.assets.inbox.inbox2, shortcuts: [{ keys: ['↑', '↓'], label: t.assets.inbox.previousOrNextTask }] }, sectionLevel.page);
 
+  const menuRow = itemMenu?.revision === revision ? rows.find(row => itemKey(row.kind, row.id) === itemMenu.key) : undefined;
+  const menuTarget: ActionTarget | null = menuRow?.media
+    ? menuRow.kind === 'set' ? menuRow.media.set?.id === menuRow.id ? { kind: 'set', set: menuRow.media.set } : null
+      : { kind: 'asset', item: menuRow.media }
+    : null;
+
   return <section className="work-main inbox-page">
     <PageHeading name={queueStatus(ready ? count : null)} title={inboxTitle}
       tools={<>
@@ -657,6 +670,11 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
       </div>
     </div>
     <AccessNote meta={meta} className="inbox-feedback" />
+    {itemMenu && menuRow && menuTarget && <ObjectActions key={itemMenu.serial} target={menuTarget} location={itemMenu.location}
+      revision={revision} writable={writable} blocked={busy || undoing || changingRoute ? t.assets.sets.waitForTheCurrentOperationToFinish : undefined}
+      onBusy={next => { busyRef.current = next; setBusy(next); }} onNotice={report} onMenuDone={() => setItemMenu(null)}
+      onReview={menuTarget.kind === 'asset' ? () => navigate(opened(menuRow, true)) : undefined}
+      onOpenSet={id => navigate({ set: id, path: null, preview: null })} />}
     <div className="inbox-body" data-empty={ready && !shown.length && !drawer || undefined}>
       <div className="inbox-list-column">
       <div className="inbox-list" ref={scrollList}>
@@ -668,7 +686,20 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
           const chooseOpinion = disagreement && row.kind === 'suggestion';
           return <li key={key} className="select-row" data-row-surface="external" data-key={key} data-leaving={leaving ? '' : undefined} inert={leaving} aria-hidden={leaving || undefined}
             aria-current={!leaving && row.id === openId ? 'true' : undefined}>
-            <a className="inbox-item" data-row-primary href={itemUrl(opened(row))} aria-label={t.assets.inbox.viewItem(row.title, !!disagreement)}>
+            <a className="inbox-item" data-row-primary data-file-path={queue === 'docs' ? row.id : undefined}
+              {...row.media && (row.kind !== 'set' || row.media.set?.id === row.id) ? (() => {
+                const context = cardContext((x, y, trigger) => setItemMenu({
+                  key: itemKey(row.kind, row.id), location: { x, y, trigger }, serial: ++menuSerial.current, revision,
+                }));
+                return { onContextMenu: context.onContextMenu, onKeyDown: (event: ReactKeyboardEvent<HTMLAnchorElement>) => {
+                  context.onContextKeyDown(event);
+                  if (!isFileCopyShortcut(event.nativeEvent) || !row.media) return;
+                  event.preventDefault();
+                  if (row.kind === 'set' && row.media.set) void copySetFiles(row.media.set.id);
+                  else void copyFiles([row.media.path]);
+                } };
+              })() : {}}
+              href={itemUrl(opened(row))} aria-label={t.assets.inbox.viewItem(row.title, !!disagreement)}>
               <span className="inbox-thumb" data-shared-media={row.media?.path} data-shared-role={row.media ? 'card' : undefined}>{row.media ? <SetThumb item={row.media} kind={row.media.kind} /> : <BookOpen size={24} strokeWidth={1.5} />}</span>
               <span className="inbox-copy"><strong>{row.title}</strong><span className="inbox-context">{row.context}</span>
                 {disagreement ? <small className="inbox-disagreement">{t.assets.inbox.theTwoModelsDisagree}</small> : row.reason && <small title={row.reason}>{row.reason}</small>}</span>

@@ -97,7 +97,7 @@ export function OverviewSearch({ zones, taxonomy, keyDocs }: { zones: ZoneSummar
       {enabled && docs.resource.state === 'error' && <Failure error={docs.resource.error} retry={docs.retry} />}
       {enabled && assets.resource.state === 'error' && <Failure error={assets.resource.error} retry={assets.retry} />}
       {!visibleHits.length && enabled && docs.resource.state === 'ready' && assets.resource.state === 'ready' && <p role="status">{t.overview.noSearchResults}</p>}
-      <a className="bd2-path-jump" href={href('tree', { path: typed.replace(/^\.\//, '').replace(/\/$/, '') })} onClick={() => setOpen(false)}>
+      <a className="bd2-path-jump" data-no-file-menu href={href('tree', { path: typed.replace(/^\.\//, '').replace(/\/$/, '') })} onClick={() => setOpen(false)}>
         <FolderTree size={16} aria-hidden="true" /><span>{t.overview.goToPath}<small>{typed}</small></span><ArrowRight size={16} aria-hidden="true" />
       </a>
     </div>}

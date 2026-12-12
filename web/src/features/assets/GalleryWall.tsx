@@ -1,6 +1,6 @@
 import { t } from '../../i18n';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Box, Check, Images, Layers3, ListChecks, SearchX } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef } from '@contract';
@@ -18,10 +18,13 @@ import type { CategoryIndex } from '../../shared/taxonomy';
 import { UNCATEGORIZED } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
 import type { StartPointerDrag } from '../../shared/pointerDrag';
-import { cardContext, resolveAssetContextTarget } from '../../shared/contextMenuSupport';
+import { cardContext, resolveAssetContextTarget, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
+import { ContextMenu } from '../../shared/ContextMenu';
+import { copyFiles, copySetFiles, isFileCopyShortcut } from '../../shared/fileClipboard';
 import { registerAssistantGallerySelection } from '../../shared/assistantGalleryContext';
 import { useHoverIntent } from '../../shared/hoverIntent';
 import { ObjectActions } from '../../shared/ObjectActions';
+import { isGalleryBackground } from './galleryContext';
 import type { ActionLocation, ActionTarget } from '../../shared/ObjectActions';
 import { plannedKind } from './galleryQuery';
 import { captionHeight, densityLabels, galleryGap, plateHeight, stableColumns, usePixelRatio, wallLayout } from './galleryLayout';
@@ -41,12 +44,12 @@ import { stepCell, wallMoves } from './wallKeys';
 import { edgeVelocity, intersectsMarquee, marqueeBounds, marqueeItems } from './wallMarquee';
 import type { MarqueeBounds } from './wallMarquee';
 
-type CardMenu = { target: ActionTarget; location: ActionLocation; serial: number; draft?: PathSelection };
+type CardMenu = { target: ActionTarget; location: ActionLocation; serial: number; draft?: PathSelection; fromSet?: string };
 
 type TileActions = {
   assetUrl: (path: string, preview?: boolean, fromSet?: string | null) => string;
   rememberOrigin: (event: { currentTarget: HTMLAnchorElement }) => void;
-  open: (item: AssetItem, set: SetRef | null, location: ActionLocation) => void;
+  open: (item: AssetItem, set: SetRef | null, location: ActionLocation, release?: () => void, fromSet?: string) => void;
   assetDrag: (asset: AssetItem) => AssetDragPayload;
   startDrag: StartPointerDrag<DragPayload>;
   toggleAsset: (path: string, index: number, chunk: readonly AssetItem[], range: boolean) => void;
@@ -195,6 +198,7 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
   const move = writable && !chunk ? (el: HTMLElement) => context(0, 0, el, true) : undefined;
   if (set) {
     return <SetPlate set={set} cover={asset} href={assetUrl(asset.path, true, set.id)} memberHref={path => assetUrl(path, true, set.id)}
+      openHover={(item, location, release) => open(item ?? asset, item ? null : set, location, release, item ? set.id : undefined)}
       tabbable={tabbable} hoverEnabled={hoverEnabled} current={current} rememberOrigin={rememberOrigin} drag={drag} menu={menu} {...cardContext(context, move)} />;
   }
   return <><AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path, true), current, rememberOrigin }}
@@ -221,6 +225,9 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   onManageAction: (notice: ManageNotice) => void;
 }) {
   const [contextMenu, setContextMenu] = useState<CardMenu | null>(null);
+  const [backgroundMenu, setBackgroundMenu] = useState<ActionLocation | null>(null);
+  const menuRelease = useRef<(() => void) | null>(null);
+  const menuTrigger = useRef<HTMLElement | null>(null);
   const serial = useRef(0);
   const { meta } = useMeta();
   const selectionScope = useRef(filterKey);
@@ -237,7 +244,11 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     selectionScope.current = filterKey;
     selection.reset();
   }, [filterKey, selection]);
-  useLayoutEffect(() => { setContextMenu(null); }, [filterKey, selected, revision, clearSelectionSignal]);
+  useLayoutEffect(() => {
+    menuRelease.current?.(); menuRelease.current = null; menuTrigger.current = null;
+    setContextMenu(null); setBackgroundMenu(null);
+  }, [filterKey, selected, revision, clearSelectionSignal]);
+  useLayoutEffect(() => () => { menuRelease.current?.(); }, []);
   const lastClearSignal = useRef(clearSelectionSignal);
   useLayoutEffect(() => {
     if (clearSelectionSignal !== lastClearSignal.current) {
@@ -274,12 +285,18 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     void selection.reconcile(revision, firstByPath, page.total > page.items.length, query, controller.signal);
     return () => controller.abort();
   }, [selection, state.draft, state.working, revision, page, firstByPath, query]);
-  const open = useCallback((asset: AssetItem, set: SetRef | null, location: ActionLocation) => {
+  const open = useCallback((asset: AssetItem, set: SetRef | null, location: ActionLocation, release?: () => void, fromSet?: string) => {
+    if (release || menuTrigger.current !== location.trigger) {
+      menuRelease.current?.();
+      menuRelease.current = release ?? null;
+    }
+    menuTrigger.current = location.trigger;
+    setBackgroundMenu(null);
     const draft = selection.snapshot().draft;
     const batch = !set && resolveAssetContextTarget(asset.path, draft?.paths).preserveSelection && draft;
     const target: ActionTarget = set ? { kind: 'set', set } : batch
       ? { kind: 'selection', items: selection.selectedItems(batch) } : { kind: 'asset', item: asset };
-    setContextMenu({ target, location, draft: batch || undefined, serial: ++serial.current });
+    setContextMenu({ target, location, draft: batch || undefined, fromSet, serial: ++serial.current });
   }, [selection]);
   const scroller = useRef<HTMLDivElement>(null);
   const wall = useRef<HTMLDivElement>(null);
@@ -602,9 +619,20 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     };
   }, []);
   function wallKeys(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
     const target = event.target as HTMLElement;
     const cell = target.closest<HTMLElement>('.plate-cell');
+    if (!event.defaultPrevented && !state.draft?.paths.size && cell && target.matches('.plate-link') &&
+      isFileCopyShortcut(event.nativeEvent)) {
+      const index = Number(cell.dataset.index);
+      const asset = assetWindow.get(index);
+      const plan = index >= assetCount ? plans[index - assetCount] : undefined;
+      if (!asset && !plan?.fulfilled) return;
+      event.preventDefault();
+      if (asset && query.sets && asset.set) void copySetFiles(asset.set.id);
+      else void copyFiles([asset?.path ?? plan!.target_path]);
+      return;
+    }
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
     if (!cell || !target.closest('.plate-link, .plate-actions')) return;
     const from = Number(cell.dataset.index);
     if (wallMoves[event.key]) {
@@ -671,15 +699,51 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   const renderActions = (target: ActionTarget, context?: CardMenu) => {
     const draft = target.kind === 'selection' ? context?.draft ?? state.draft : null;
     return <ObjectActions key={context?.serial} target={target} location={context?.location} revision={revision} writable={writable}
-      onMenuDone={context ? () => setContextMenu(null) : undefined}
+      onMenuDone={context ? () => { menuRelease.current?.(); menuRelease.current = null; menuTrigger.current = null; setContextMenu(null); } : undefined}
       blocked={readonlyReason ?? (state.working || revalidating ? t.assets.wall.waitForTheSelectionToUpdate : undefined)} shortcuts={!selected && !!draft?.paths.size}
       initialCategory={query.category?.length === 1 && categories.has(query.category[0]) ? query.category[0] : null}
       guardWrite={draft ? (token, operation) => selection.perform(token, draft, operation) : undefined}
-      onReview={target.kind === 'asset' ? () => { window.location.hash = assetUrl(target.item.path, true); } : undefined}
+      onReview={target.kind === 'asset' ? () => { window.location.hash = assetUrl(target.item.path, true, context?.fromSet); } : undefined}
       onOpenSet={id => onOpenSet(id, window.location.hash)} onNotice={onManageAction} />;
   };
 
-  return <div className="wall-host" onPointerDown={startMarquee} onClickCapture={event => {
+  function backgroundContext(event: MouseEvent<HTMLDivElement>) {
+    if (event.defaultPrevented || shouldUseNativeContextMenu(event.target)) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!isGalleryBackground(target)) return;
+    const trigger = scroller.current;
+    if (!trigger) return;
+    event.preventDefault();
+    const location = { x: event.clientX, y: event.clientY, trigger };
+    menuRelease.current?.(); menuRelease.current = null; menuTrigger.current = null;
+    const draft = selection.snapshot().draft;
+    if (draft?.paths.size) {
+      setBackgroundMenu(null);
+      setContextMenu({ target: { kind: 'selection', items: selection.selectedItems(draft) }, location, draft, serial: ++serial.current });
+    } else {
+      setContextMenu(null);
+      setBackgroundMenu(location);
+    }
+  }
+
+  const backgroundActions = [
+    ...!planned && !selectionLocked ? [{
+      id: selecting ? 'finish-selecting' : 'select',
+      label: selecting ? t.assets.wall.finishSelecting : query.sets ? t.assets.wall.selectIndividualFiles : t.assets.wall.selectAssets,
+      onSelect: toggleSelection,
+    }] : [],
+    ...!planned && !query.sets && !!page?.total && !state.working && !revalidating && !!revision ? [{
+      id: 'select-all', label: t.assets.selection.selectAllResults, onSelect: () => {
+        if (!selection.snapshot().draft) { selectionFocus.current = 'exit'; selection.enter(revision); }
+        void selection.collect(query);
+      },
+    }] : [],
+    ...tagClearHref ? [{ id: 'clear-tag-filter', label: t.assets.wall.clearTagFilter, onSelect: () => { window.location.hash = tagClearHref; } }] : [],
+  ];
+  if (!backgroundActions.length) backgroundActions.push({ id: 'browse-project', label: t.assets.wall.browseProjectStructure,
+    onSelect: () => { window.location.hash = href('tree'); } });
+
+  return <div className="wall-host" onContextMenu={backgroundContext} onPointerDown={startMarquee} onClickCapture={event => {
     if (consumed.current && event.detail) { consumed.current = false; event.preventDefault(); event.stopPropagation(); }
   }}>
     <div className="wall-caption" role="group" aria-label={t.assets.wall.galleryToolbar}>{tools}
@@ -689,6 +753,8 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     </div>
     {popovers}
     {contextMenu && (!contextMenu.draft || state.draft === contextMenu.draft) && renderActions(contextMenu.target, contextMenu)}
+    {backgroundMenu && <ContextMenu label={t.assets.wall.gallery} x={backgroundMenu.x} y={backgroundMenu.y} testId="gallery"
+      items={backgroundActions} onClose={restore => { setBackgroundMenu(null); if (restore) backgroundMenu.trigger.focus({ preventScroll: true }); }} />}
     <GalleryScroller scroller={scroller}>
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label={t.assets.wall.loadingAssets} />)}
       {page && !plates && planned && <Empty page icon={SearchX} title={t.assets.gallery.noMatchingPlan(planLabel)} />}
@@ -732,8 +798,19 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
               plate = <div className="atlas-card plate plate-placeholder" aria-hidden="true"><Skeleton variant="tile" label={t.assets.wall.loadingAssets} /></div>;
             }
           }
-          return <div key={asset?.path ?? plan?.id ?? i} data-flip={asset?.path ?? plan?.id ?? i} data-index={i} data-lane={cell.lane} role="presentation" className="plate-cell" data-selected={current || undefined} style={{ width: cell.width, height: cell.height,
-            transform: `translate(${cell.x}px, ${cell.y}px)`, '--plate-height': `${cell.height - captionHeight - 2}px` } as CSSProperties}>{plate}</div>;
+          return <div key={asset?.path ?? plan?.id ?? i} data-flip={asset?.path ?? plan?.id ?? i} data-index={i} data-lane={cell.lane} role="presentation" className="plate-cell" data-selected={current || undefined}
+            onContextMenu={asset ? event => {
+              if (event.defaultPrevented || shouldUseNativeContextMenu(event.target)) return;
+              const target = event.target instanceof Element ? event.target : null;
+              if (target?.closest('.stack-drop-hint, [data-pointer-feedback]') ||
+                target?.closest('button, input, textarea, select, [contenteditable], [role="button"]') &&
+                !target.closest('.plate-link, .plate-actions')) return;
+              const trigger = event.currentTarget.querySelector<HTMLElement>('.plate-link');
+              if (!trigger) return;
+              event.preventDefault();
+              open(asset, query.sets ? asset.set : null, { x: event.clientX, y: event.clientY, trigger });
+            } : undefined}
+            style={{ width: cell.width, height: cell.height, transform: `translate(${cell.x}px, ${cell.y}px)`, '--plate-height': `${cell.height - captionHeight - 2}px` } as CSSProperties}>{plate}</div>;
         })}
       </SlidingSelection>
       <div className="wall-marquee" aria-hidden="true" ref={marqueeFrame} />

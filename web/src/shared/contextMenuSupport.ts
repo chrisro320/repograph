@@ -72,9 +72,15 @@ export function resolveAssetContextTarget(
   return { preserveSelection: false, paths: [assetPath], count: 1 };
 }
 
-export async function copyRelativePaths(paths: readonly string[]): Promise<boolean> {
-  const text = paths.join('\n');
+export async function copyText(text: string): Promise<boolean> {
   if (!text) return false;
+  if (typeof window !== 'undefined' && window.repographDesktop?.copyText) {
+    try {
+      return await window.repographDesktop.copyText(text);
+    } catch {
+      return false;
+    }
+  }
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
@@ -89,15 +95,19 @@ export async function copyRelativePaths(paths: readonly string[]): Promise<boole
   area.style.position = 'fixed';
   area.style.opacity = '0';
   area.style.pointerEvents = 'none';
-  document.body.append(area);
+  const focused = document.activeElement;
+  const host = focused?.closest('dialog[open]') ?? Array.from(document.querySelectorAll('dialog[open]')).at(-1) ?? document.body;
+  host.append(area);
+  area.focus({ preventScroll: true });
   area.select();
   let ok = false;
   try {
-    ok = document.execCommand('copy');
+    ok = document.activeElement === area && area.selectionEnd === text.length && document.execCommand('copy');
   } catch {
     ok = false;
   } finally {
     area.remove();
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
   }
   return ok;
 }

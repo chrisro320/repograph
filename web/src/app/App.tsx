@@ -9,6 +9,7 @@ import { switchIn, usePresenceMotion } from '../design/motion';
 import { AnchorTooltip } from '../design/tooltip';
 import { t } from '../i18n';
 import { Failure } from '../shared/ui';
+import { FileContext } from './FileContext';
 import { useInboxCounts } from '../shared/inboxCounts';
 import { isTypingTarget, shortcutLabel } from '../shared/shortcuts';
 import { sectionLevel, shortcutsFor, useCommandSection } from '../shared/commandRegistry';
@@ -52,7 +53,16 @@ function initialDirectoryOpen() {
   return window.matchMedia('(min-width: 961px)').matches;
 }
 
-declare global { interface Window { repographDesktop?: { ready(): void; readonly version?: string } } }
+declare global {
+  interface Window {
+    repographDesktop?: {
+      ready(): void;
+      readonly version?: string;
+      copyFiles?(paths: string[]): Promise<boolean>;
+      copyText?(text: string): Promise<boolean>;
+    };
+  }
+}
 
 export function App() {
   const destination = useRoute();
@@ -232,6 +242,7 @@ export function App() {
     <Search open={search} repoRoot={meta?.repo_root ?? null} onClose={() => setSearch(false)} />
     <ShortcutMap open={shortcutMap.open} groups={shortcutMap.groups} onClose={() => setShortcutMap(map => ({ ...map, open: false }))} />
     <AnchorTooltip />
+    {projectRoot && <FileContext key={projectRoot} route={destination.hash} />}
     {meta && <AssistantDrawer meta={meta} spot={assistantSpot} />}
     {hasAssistant && <AssistantBubble onPositionChange={setAssistantSpot} />}
   </>;

@@ -4,6 +4,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { clampMenuPosition } from './contextMenuSupport';
 import { usePresenceMotion } from '../design/motion';
 import { sectionLevel, useCommandSection } from './commandRegistry';
+import { shortcutLabel } from './shortcuts';
 
 export interface ContextMenuItem {
   id: string;
@@ -22,10 +23,11 @@ export interface ContextMenuProps {
   y: number;
   items: ContextMenuItem[];
   onClose: (restoreFocus: boolean) => void;
+  restoreOnSelect?: boolean;
   testId?: string;
 }
 
-export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenuProps) {
+export function ContextMenu({ label, x, y, items, onClose, restoreOnSelect = false, testId }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const exit = usePresenceMotion(menuRef);
   useCommandSection({
@@ -82,12 +84,19 @@ export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenu
     };
   }, [onClose]);
 
+  function choose(item: ContextMenuItem) {
+    if (item.disabled) return;
+    onClose(restoreOnSelect);
+    item.onSelect();
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const el = menuRef.current;
     if (!el) return;
-    if (event.key.length === 1 && event.key !== ' ' && !event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.repeat) {
-      const action = items.find(item => !item.disabled && item.shortcut?.toLowerCase() === event.key.toLowerCase());
-      if (action) { event.preventDefault(); onClose(false); action.onSelect(); return; }
+    if (event.key !== ' ' && !event.nativeEvent.isComposing && !event.altKey && (!event.shiftKey || event.key === '+') && !event.repeat) {
+      const key = event.ctrlKey || event.metaKey ? shortcutLabel(event.key) : event.key;
+      const action = items.find(item => !item.disabled && item.shortcut?.toLowerCase() === key.toLowerCase());
+      if (action) { event.preventDefault(); choose(action); return; }
     }
     const buttons = [...el.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)')];
     if (!buttons.length) return;
@@ -131,11 +140,7 @@ export function ContextMenu({ label, x, y, items, onClose, testId }: ContextMenu
           disabled={item.disabled}
           aria-keyshortcuts={item.shortcut}
           title={item.title}
-          onClick={() => {
-            if (item.disabled) return;
-            onClose(false);
-            item.onSelect();
-          }}
+          onClick={() => choose(item)}
         >
           {item.icon}
           <span>{item.label}</span>

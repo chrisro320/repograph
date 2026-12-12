@@ -11,10 +11,10 @@ import type { ImageSize } from './comparisonView';
 import { sectionLevel, useCommandSection } from './commandRegistry';
 import { useHoverIntent } from './hoverIntent';
 
-export interface ComparisonImage { id: string; name: string; src: string; fallback?: string; label?: string }
+export interface ComparisonImage { id: string; name: string; src: string; fallback?: string; label?: string; filePath?: string; copyPath?: string }
 
 export function assetComparisonImage(item: Pick<AssetItem, 'path' | 'name' | 'mtime'>): ComparisonImage {
-  return { id: item.path, name: item.name, src: fileUrl(item.path, item.mtime), fallback: thumbUrl(item.path, 1024, item.mtime) };
+  return { id: item.path, filePath: item.path, name: item.name, src: fileUrl(item.path, item.mtime), fallback: thumbUrl(item.path, 1024, item.mtime) };
 }
 
 type Picture = { item: ComparisonImage; image: HTMLImageElement | null | undefined };
@@ -182,6 +182,10 @@ export function ImageComparison({ items, initial, differences = false }: Props) 
       style={{ width: image.naturalWidth * scale, height: image.naturalHeight * scale }} />;
   }
 
+  function target(item: ComparisonImage, index: number) {
+    return diff && index === 1 ? {} : { 'data-file-path': item.filePath, 'data-copy-path': item.copyPath };
+  }
+
   useCommandSection({
     title: t.shared.imageComparison.imageComparison,
     shortcuts: [
@@ -206,7 +210,7 @@ export function ImageComparison({ items, initial, differences = false }: Props) 
     </div>
     <div className="image-compare-headings">{pictures.map(({ item, image }, index) => {
       const side = index === 0 ? t.shared.imageComparison.leftImage : t.shared.imageComparison.rightImage;
-      return <div className="image-compare-heading" key={index}><div className="image-compare-caption"><b>{diff && index === 1 ? t.shared.imageComparison.difference : item.label ?? (paired ? side : t.shared.general.image)}</b>
+      return <div className="image-compare-heading" key={index} {...target(item, index)}><div className="image-compare-caption"><b>{diff && index === 1 ? t.shared.imageComparison.difference : item.label ?? (paired ? side : t.shared.general.image)}</b>
         {image && <small>{image.getAttribute('src') === item.fallback ? t.shared.imageComparison.thumbnailPrefix : ''}{image.naturalWidth} × {image.naturalHeight}</small>}</div>
         {items.length > 2 ? <select aria-label={t.shared.imageComparison.chooseSide(side)} value={item.id} aria-busy={loading || undefined} onChange={event => void choose(index, event.currentTarget.value)}>
           {items.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select> : <strong title={item.name}>{item.name}</strong>}</div>;
@@ -214,6 +218,7 @@ export function ImageComparison({ items, initial, differences = false }: Props) 
     <div className="image-compare-stage" ref={stage} data-pan={canPan || undefined} data-difference={diff || undefined}
       style={{ '--compare-x': `${position.x * scale}px`, '--compare-y': `${position.y * scale}px` } as CSSProperties}>
       {pictures.map((picture, index) => <div className="image-compare-pane" key={index} ref={index === 0 ? firstPane : undefined} tabIndex={0}
+        {...target(picture.item, index)}
         aria-label={t.shared.imageComparison.imageSideLabel(paired ? index === 0 ? t.shared.imageComparison.leftImage : t.shared.imageComparison.rightImage : t.shared.general.image, picture.item.name)} onPointerDown={grab} onPointerMove={drag}
         onLostPointerCapture={() => { pointer.current = null; }}>
         {diff && index === 1 ? <>{art(pictures[0], 'compare-reference')}{art(picture, 'compare-difference')}</> : art(picture)}

@@ -59,7 +59,7 @@ export function SetCandidateReview({ onClose, onNotice, onSkipped, receipt }: {
           {items?.length ? <div className="set-candidate-groups" aria-busy={busy !== null}>{items.map(group => <section key={group.key} className="set-role">
             <h3>{group.title}</h3>
             <p className="muted">{group.clues.join('；')}</p>
-            <ul>{group.members.map(member => <li className="set-member" key={member.path}>
+            <ul>{group.members.map(member => <li className="set-member" key={member.path} data-file-path={member.path}>
               <SetThumb item={member} kind={member.kind} />
               <span className="set-member-name">{member.path}</span>
             </li>)}</ul>

@@ -100,7 +100,7 @@ export function ProjectSwitcher({ meta, repo, rescan, rescanning, rescanError, r
     <div className="header-popover project-info" id="project-info" popover="auto" ref={popover}>
       <span className="menu-label">{t.app.switcher.current}</span>
       <strong>{repo}</strong>{meta && <p className="project-location">{meta.repo_root}</p>}
-      {meta && host?.openInBrowser && <button type="button" className="button quiet project-browser" onClick={() => void host.openInBrowser!()}>
+      {meta && host?.openInBrowser && <button type="button" className="button quiet project-browser" disabled={!!busy} onClick={() => void run('browser', () => host.openInBrowser!())}>
         <ExternalLink size={14} aria-hidden="true" />{t.app.switcher.browser}</button>}
       <div className="project-facts"><ScanIndicator meta={meta} />
         {meta && (toggleLock ? <button type="button" className="access-tag" onClick={toggleLock} disabled={!!busy || locking} aria-pressed={readOnly}
@@ -125,7 +125,7 @@ export function ProjectSwitcher({ meta, repo, rescan, rescanning, rescanError, r
             <FolderPlus size={16} aria-hidden="true" />{t.app.switcher.addFolder}</button>}
           {host.pickFolder && <button type="button" className="button" disabled={!!busy} onClick={() => void run('folder', () => host.pickFolder!())}>
             {busy?.key === 'folder' ? <LoaderCircle size={16} className="spinning" aria-hidden="true" /> : <FolderPlus size={16} aria-hidden="true" />}{t.app.switcher.addFolder}</button>}
-          {host.openLauncher && <button type="button" className="button quiet" onClick={() => void host.openLauncher!()}>{t.app.switcher.launcher}<kbd>{shortcutLabel('Shift+O')}</kbd></button>}
+          {host.openLauncher && <button type="button" className="button quiet" disabled={!!busy} onClick={() => void run('launcher', () => host.openLauncher!())}>{t.app.switcher.launcher}<kbd>{shortcutLabel('Shift+O')}</kbd></button>}
         </div>
       </section>}
       {meta && <small className="project-version">Repograph {meta.version}</small>}

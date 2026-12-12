@@ -30,7 +30,7 @@ export function useCleanupRead<T>(resource: Resource<T>) {
 
 function Skips({ items }: { items: CleanupSkip[] }) {
   return items.length > 0 && <><h4>{t.cleanup.receipt.skipped(items.length)}</h4><ul>{items.map(item =>
-    <li key={item.path}><code>{item.path}</code><span>{skipReasons[item.reason]}</span></li>)}</ul></>;
+    <li key={item.path}><code data-copy-path={item.path} tabIndex={0}>{item.path}</code><span>{skipReasons[item.reason]}</span></li>)}</ul></>;
 }
 
 export function ReceiptView({ receipt, retry, reviewFields, onUndo }: { receipt: Receipt; retry: () => void; reviewFields: ReviewField[]; onUndo?: () => void }) {
@@ -45,7 +45,7 @@ export function ReceiptView({ receipt, retry, reviewFields, onUndo }: { receipt:
       const { batch, skipped } = receipt.result;
       title = batch ? t.cleanup.receipt.moved(batch.items.length) : t.cleanup.receipt.noneMoved;
       if (batch) link = href('cleanup', { tab: 'trash', batch: batch.id });
-      body = <>{batch && <ul>{batch.items.map(item => <li key={item.path}><code>{item.path}</code></li>)}</ul>}
+      body = <>{batch && <ul>{batch.items.map(item => <li key={item.path}><code data-copy-path={item.path} tabIndex={0}>{item.path}</code></li>)}</ul>}
         <Skips items={skipped} /></>;
       break;
     }
@@ -53,7 +53,7 @@ export function ReceiptView({ receipt, retry, reviewFields, onUndo }: { receipt:
       const { restored, skipped } = receipt.result;
       title = restored.length ? t.cleanup.receipt.restored(restored.length) : t.cleanup.receipt.noneRestored;
       body = <>
-        {restored.length > 0 && <ul>{restored.map(path => <li key={path}><code>{path}</code></li>)}</ul>}
+        {restored.length > 0 && <ul>{restored.map(path => <li key={path}><code data-copy-path={path} tabIndex={0}>{path}</code></li>)}</ul>}
         <Skips items={skipped} /></>;
       break;
     }
@@ -61,16 +61,16 @@ export function ReceiptView({ receipt, retry, reviewFields, onUndo }: { receipt:
       const { updated, rejected } = receipt.result;
       title = updated.length ? t.cleanup.receipt.unmarked(updated.length) : t.cleanup.receipt.unchangedBasket;
       body = <>{updated.length > 0 && <><p>{t.cleanup.receipt.removed}</p>
-        <ul>{updated.map(path => <li key={path}><code>{path}</code></li>)}</ul></>}
+        <ul>{updated.map(path => <li key={path}><code data-copy-path={path} tabIndex={0}>{path}</code></li>)}</ul></>}
         {rejected.length > 0 && <><h4>{t.cleanup.receipt.unchanged(rejected.length)}</h4><ul>{rejected.map(item =>
-          <li key={item.path}><code>{item.path}</code><span>{protectionText(item.reasons, reviewFields)}</span></li>)}</ul></>}</>;
+          <li key={item.path}><code data-copy-path={item.path} tabIndex={0}>{item.path}</code><span>{protectionText(item.reasons, reviewFields)}</span></li>)}</ul></>}</>;
       break;
     }
     case 'relabel': {
       const { updated, rejected } = receipt.result;
       title = updated.length ? t.cleanup.receipt.relabeled(updated.length) : t.cleanup.receipt.noneRelabeled;
-      body = <>{updated.length > 0 && <ul>{updated.map(path => <li key={path}><code>{path}</code></li>)}</ul>}
-        {rejected.length > 0 && <ul>{rejected.map(item => <li key={item.path}><code>{item.path}</code><span>{protectionText(item.reasons, reviewFields)}</span></li>)}</ul>}</>;
+      body = <>{updated.length > 0 && <ul>{updated.map(path => <li key={path}><code data-copy-path={path} tabIndex={0}>{path}</code></li>)}</ul>}
+        {rejected.length > 0 && <ul>{rejected.map(item => <li key={item.path}><code data-copy-path={item.path} tabIndex={0}>{item.path}</code><span>{protectionText(item.reasons, reviewFields)}</span></li>)}</ul>}</>;
       break;
     }
     case 'purge': title = t.cleanup.receipt.purged; body = null; break;

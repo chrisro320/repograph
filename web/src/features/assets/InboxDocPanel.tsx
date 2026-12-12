@@ -94,7 +94,7 @@ export function InboxDocPanel({ path, position, categories, disabled, onDecide, 
     <div className="inbox-doc-layout" onKeyDown={keys}>
       <div className="inbox-doc-head" ref={head} tabIndex={-1}>
         <PanelHeading kicker={t.assets.inbox.inboxDocumentSuggestions} onClose={onClose}>{doc ? docTitle(doc) : path.split('/').at(-1)}</PanelHeading>
-        <code className="panel-path">{shownPath}</code>
+        <code className="panel-path" data-file-path={displayedPath || undefined} data-copy-path={displayedPath ? undefined : shownPath}>{shownPath}</code>
       </div>
       {round && progress && <div className="inbox-doc-progress"><span>{t.assets.inbox.progress(shownPosition ?? 1, progress.total, round.remaining)}</span>
         <Button className="quiet" aria-label={t.assets.inbox.previousDocument} disabled={disabled || !round.previous} onClick={() => step(-1)}><ChevronLeft size={16} /></Button>

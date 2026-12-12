@@ -147,7 +147,7 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
         const copy = copies?.get(path);
         const checked = picked.has(path) && selected.eligible.has(path);
         const eligible = selected.eligible.has(path);
-        return <li key={path} className="select-row" data-row-selected={checked || undefined}>
+        return <li key={path} className="select-row" data-file-path={path} data-row-selected={checked || undefined}>
           {eligible ? <input type="checkbox" aria-label={t.hygiene.dynamic.addPath(path)} data-row-primary checked={checked}
             disabled={!fresh || !!action} onChange={event => {
               setActionError('');

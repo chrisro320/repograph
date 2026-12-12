@@ -31,7 +31,7 @@ function Timeline({ data, skip, head }: { data: GitLog; skip: number; head?: str
         const clock = [time.getHours(), time.getMinutes()].map(value => number.format(value).padStart(2, '0')).join(':');
         return <li key={c.sha}>
           {(i === 0 || day !== dayKey(data.commits[i - 1].date)) && <h3 className="git-day"><time dateTime={day}>{shortDate.format(time)}</time></h3>}
-          <a data-git="commit" data-sha={c.sha} href={gitHref({ rev: c.sha, skip })} className="git-entry">
+          <a data-git="commit" data-sha={c.sha} data-commit-id={c.sha} href={gitHref({ rev: c.sha, skip })} className="git-entry">
             <time className="git-time" dateTime={c.date} title={fullDate.format(time)}>{clock}</time>
             <span className="git-entry-body"><strong>{c.subject || t.git.noCommitSubject}</strong><span className="git-entry-meta">
               <span>{c.author}</span>{c.sha === head && <span className="git-head-tag">{t.git.latestVersion}</span>}
@@ -50,8 +50,8 @@ function BranchInfo({ summary, skip }: { summary: GitSummary; skip: number }) {
   const { branch, upstream, ahead, behind, head } = summary;
   return <><PanelHeading kicker={t.git.versionHistory}>{t.git.currentVersion}</PanelHeading>
     <section className="git-tip"><div className="kicker">{t.git.latestCommit}</div>{head ? <>
-      <a className="git-tip-link" data-git="tip" data-sha={head.sha} href={gitHref({ rev: head.sha, skip })}><GitCommitHorizontal size={16} aria-hidden="true" />{t.git.viewChanges}
-        <ArrowRight size={16} aria-hidden="true" /></a><h3>{head.subject || t.git.noCommitSubject}</h3>
+      <a className="git-tip-link" data-git="tip" data-sha={head.sha} data-commit-id={head.sha} href={gitHref({ rev: head.sha, skip })}><GitCommitHorizontal size={16} aria-hidden="true" />{t.git.viewChanges}
+        <ArrowRight size={16} aria-hidden="true" /></a><h3 data-commit-id={head.sha}>{head.subject || t.git.noCommitSubject}</h3>
       <p className="git-notes">{head.author} · <time dateTime={head.date}>{fullDate.format(new Date(head.date))}</time></p>
     </> : <p className="git-notes">{t.git.noCommittedVersion}</p>}</section>
     <details className="git-details"><summary>{t.git.viewBranchInfo}</summary>

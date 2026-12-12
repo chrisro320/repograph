@@ -34,6 +34,10 @@ if (process.isMainFrame) {
     contextBridge.exposeInMainWorld('repographDesktop', {
       version: bootstrap.version,
       ready: () => ipcRenderer.send('project:ready'),
+      ...(bootstrap.clipboard ? {
+        copyFiles: paths => ipcRenderer.invoke('project:copy', 'files', paths),
+        copyText: text => ipcRenderer.invoke('project:copy', 'text', text),
+      } : {}),
     });
     contextBridge.exposeInMainWorld('repographProjectViews', {
       read: () => bootstrap.views ?? [],

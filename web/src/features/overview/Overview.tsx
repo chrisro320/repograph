@@ -620,7 +620,7 @@ function KeyDocuments({ docs, meta }: { docs: KeyDoc[]; meta: Meta }) {
     {docs.length ? <div className="doc-chips" aria-label={t.overview.keyDocs}>{docs.map(d => d.exists ?
       <a className="doc-chip" key={d.path} href={href('docs', { path: d.path })}>
         <FileText size={14} aria-hidden="true" /><span title={d.title}>{d.title}</span></a> :
-      <span key={d.path} className="doc-chip missing" title={d.path}><span>{t.overview.missingDoc(d.title)}</span>
+      <span key={d.path} className="doc-chip missing" data-copy-path={d.path} title={d.path}><span>{t.overview.missingDoc(d.title)}</span>
         {editable && <button type="button" className="icon-button doc-chip-remove" disabled={busy} aria-label={t.overview.removeNamedKeyDoc(d.title)} title={t.overview.removeKeyDoc}
           onClick={() => void save(paths.filter(path => path !== d.path), t.overview.removeKeyDocAction)}><X size={14} aria-hidden="true" /></button>}</span>)}
       {add}</div>

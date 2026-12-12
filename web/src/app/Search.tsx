@@ -358,6 +358,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
               <span className="project-search-action">{hit.action ?? action}<ArrowRight size={16} aria-hidden="true" /></span></>;
             return 'to' in hit
               ? <a key={flip ?? `${hit.to}:${index}`} className="project-search-hit select-row" data-flip={flip} id={resultId(index)} href={hit.to}
+                data-file-path={hit.file?.path} onMouseDown={event => { if (event.button === 2) event.preventDefault(); }}
                 role="option" aria-selected={selected === index} tabIndex={-1} onClick={onClose}>{body}</a>
               : <div className="project-search-hit select-row" key={hit.name} id={resultId(index)} role="option"
                 aria-selected={selected === index} tabIndex={-1} onClick={() => { onClose(); hit.run(); }}>{body}</div>;

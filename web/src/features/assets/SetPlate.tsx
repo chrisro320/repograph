@@ -5,7 +5,8 @@ import { Check, ShoppingBasket } from 'lucide-react';
 import type { AssetItem, SetRef } from '@contract';
 import { useRead } from '../../api/hooks';
 import { StatusDot } from '../../design/ui';
-import { cardContext } from '../../shared/contextMenuSupport';
+import { cardContext, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
+import { copyFiles, isFileCopyShortcut } from '../../shared/fileClipboard';
 import { HoverPreview, useHoverPreview } from '../../shared/HoverPreview';
 import { Failure } from '../../shared/ui';
 import { basketCount } from '../../shared/objectBasket';
@@ -13,6 +14,7 @@ import { SetThumb } from '../../shared/SetThumb';
 import { isPlainNavigationClick, markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { StackPlate } from './StackDrag';
 import { PlateCommands } from './GalleryPlates';
+import { expandedSetTarget } from './galleryContext';
 import type { PlateDrag } from './GalleryPlates';
 import type { ActionLocation } from '../../shared/ObjectActions';
 
@@ -23,12 +25,21 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
   const inBasket = item.cleanup === 'to_clean';
   const name = inBasket ? t.assets.sets.inBasket(item.name) : item.name;
   const context = cardContext((x, y, trigger) => open({ x, y, trigger }), !disabled && !selecting ? trigger => open({ x: 0, y: 0, trigger, move: true }) : undefined);
-  return <li className="set-member" data-flip={item.path} data-picked={picked || undefined}>
+  return <li className="set-member" data-flip={item.path} data-picked={picked || undefined} onContextMenu={event => {
+    if (shouldUseNativeContextMenu(event.target)) return;
+    const trigger = event.currentTarget.querySelector<HTMLElement>('a');
+    if (!trigger) return;
+    event.preventDefault();
+    open({ x: event.clientX, y: event.clientY, trigger });
+  }}>
     <a href={selecting ? undefined : href} role={selecting ? 'button' : undefined} tabIndex={selecting ? 0 : undefined}
       aria-pressed={selecting ? picked : undefined} aria-disabled={selecting && disabled || undefined} title={item.name}
       aria-label={t.assets.sets.selectOrReview(selecting, name)}
       onClick={selecting ? event => { if (!disabled) toggle(event.shiftKey); } : onFollow}
-      onContextMenu={context.onContextMenu} onKeyDown={event => {
+      onKeyDown={event => {
+        if (!selecting && isFileCopyShortcut(event.nativeEvent)) {
+          event.preventDefault(); void copyFiles([item.path]); return;
+        }
         context.onContextKeyDown(event);
         if (event.defaultPrevented) return;
         if (event.key !== ' ' && (!selecting || event.key !== 'Enter')) return;
@@ -64,6 +75,7 @@ interface PlateProps {
   rememberOrigin: (event: { currentTarget: HTMLAnchorElement }) => void;
   drag?: PlateDrag; tabbable?: boolean; hoverEnabled?: boolean;
   menu: (trigger: HTMLElement) => void;
+  openHover: (item: AssetItem | null, location: ActionLocation, release?: () => void) => void;
   onContextMenu?: MouseEventHandler<HTMLElement>; onContextKeyDown?: KeyboardEventHandler<HTMLElement>;
 }
 
@@ -81,7 +93,7 @@ function ResolvedSetPlate(props: PlateProps) {
     count={set.matching_size ?? items?.length ?? (set.previews.length < 3 ? 1 + set.previews.length : null)} />;
 }
 
-function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, drag, tabbable, hoverEnabled = true, menu, onContextMenu, onContextKeyDown, previews, count, basket }:
+function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, drag, tabbable, hoverEnabled = true, menu, openHover, onContextMenu, onContextKeyDown, previews, count, basket }:
   PlateProps & { previews: (AssetItem | undefined)[]; count: number | null; basket: number | null }) {
   const proposed = set.state === 'proposed';
   const statusLabel = proposed ? t.assets.sets.assetSetPendingApproval : t.assets.sets.approvedAssetSet;
@@ -109,17 +121,18 @@ function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, d
     <div className="plate-actions"><PlateCommands name={set.title} menu={menu} tabIndex={tab} /></div>
     {hover.preview && <HoverPreview {...hover.preview} surface={hover.surface} onPointerLeave={hover.leave} label={set.title}>
       <ExpandedSet set={set} cover={cover} origin={hover.preview.anchor} memberHref={memberHref} rememberOrigin={rememberOrigin}
-        open={hover.preview.open} hold={hover.hold} />
+        open={hover.preview.open} paused={!hoverEnabled} hold={hover.hold} openMenu={openHover} />
     </HoverPreview>}
   </StackPlate>;
 }
 
-function ExpandedSet({ set, cover, origin, memberHref, rememberOrigin, open, hold }: {
+function ExpandedSet({ set, cover, origin, memberHref, rememberOrigin, open, paused, hold, openMenu }: {
   set: SetRef; cover: AssetItem; origin: HTMLAnchorElement; memberHref: (path: string) => string;
-  rememberOrigin: PlateProps['rememberOrigin']; open: boolean; hold: () => (() => void) | undefined;
+  rememberOrigin: PlateProps['rememberOrigin']; open: boolean; paused: boolean; hold: () => (() => void) | undefined;
+  openMenu: PlateProps['openHover'];
 }) {
   const { resource, retry } = useRead('set', [set.id]);
-  const member = useHoverPreview<HTMLSpanElement>(open, 160, true);
+  const member = useHoverPreview<HTMLSpanElement>(open && !paused, 160, true);
   const handoff = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => handoff.current?.abort(), []);
   const matching = set.matching_members ? new Set(set.matching_members) : null;
@@ -137,12 +150,21 @@ function ExpandedSet({ set, cover, origin, memberHref, rememberOrigin, open, hol
     markSharedMediaOrigin(source, path, 'card', event.currentTarget.hash);
     rememberOrigin({ currentTarget: origin });
   }
-  return <div className="set-hover-content">
+  return <div className="set-hover-content" onContextMenu={event => {
+    if (shouldUseNativeContextMenu(event.target)) { event.stopPropagation(); return; }
+    const target = event.target instanceof Element ? event.target : null;
+    const resolved = expandedSetTarget(target, items);
+    if (resolved.kind === 'native') { event.stopPropagation(); return; }
+    event.preventDefault();
+    event.stopPropagation();
+    openMenu(resolved.kind === 'member' ? resolved.item : null, { x: event.clientX, y: event.clientY, trigger: origin }, hold());
+  }}>
     <header>
       <a href={origin.hash} tabIndex={-1} onClick={event => follow(event, cover.path, origin)}><strong>{set.title}</strong></a>
       <span>{t.assets.sets.count(set.matching_size ?? set.size)}</span>
-      <div className="set-hover-actions"><PlateCommands name={set.title} tabIndex={-1} menu={() => {
-        origin.parentElement?.querySelector<HTMLButtonElement>('.plate-actions > button')?.click();
+      <div className="set-hover-actions"><PlateCommands name={set.title} tabIndex={-1} menu={trigger => {
+        const rect = trigger.getBoundingClientRect();
+        openMenu(null, { x: rect.left, y: rect.bottom, trigger: origin }, hold());
       }} /></div>
     </header>
     <div className="set-hover-scroll" data-hover-preview-scroll>

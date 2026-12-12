@@ -15,6 +15,7 @@ import { SlidingSelection } from '../../shared/SlidingSelection';
 import { basketable, BasketAction, useBasketNotices } from '../../shared/BasketAction';
 import type { BasketChange } from '../../shared/BasketAction';
 import type { ManageNotice } from '../../shared/manageNotice';
+import { Failure } from '../../shared/ui';
 import { BinaryDiff } from './BinaryDiff';
 import { changeLabel, filename, revisionFiles, selectedRevisionPath, sideUrl, version, worktreeGroups } from './changes';
 import type { ChangedFile } from './changes';
@@ -102,11 +103,15 @@ function CommitText({ text }: { text: string }) {
 function NoteBody({ sha }: { sha: string }) {
   const { assistants, plugin } = useAssistant();
   const assistant = assistants.find(item => item.plugin === plugin) ?? assistants[0];
-  const { resource } = useRead('gitNote', assistant ? [sha] : null);
+  const { resource, retry } = useRead('gitNote', [sha]);
   const run = useNoteRun(sha);
   const saved = resource.state === 'ready' ? resource.data : null;
-  if (!assistant || (!run && resource.state === 'loading')) return <section className="git-summary-body" aria-label={t.git.versionDescription} />;
-  const start = () => { void explain(sha, assistant); };
+  if (!run && resource.state === 'loading') return <section className="git-summary-body" aria-label={t.git.versionDescription} />;
+  if (!run && resource.state === 'error') return <section className="git-summary-body" aria-label={t.git.versionDescription}>
+    <Failure error={resource.error} retry={retry} />
+  </section>;
+  const start = () => { if (assistant) void explain(sha, assistant); };
+  if (!run && !saved && !assistant) return <section className="git-summary-body" aria-label={t.git.versionDescription} />;
   if (!run && !saved) return <section className="git-summary-body" aria-label={t.git.versionDescription}>
     <AssistantAction className="git-ai-start" onClick={start}>{t.git.addAiSummary}</AssistantAction>
   </section>;
@@ -116,9 +121,9 @@ function NoteBody({ sha }: { sha: string }) {
   return <section className="git-summary-body" aria-label={t.git.aiSummary} aria-busy={running}>
     <header className="git-ai-head"><span><Sparkles size={14} aria-hidden="true" />{t.git.aiSummary}</span>
       {running ? <Button className="quiet" onClick={() => stopExplaining(sha)}><Square size={14} aria-hidden="true" />{t.git.stop}</Button>
-        : !failed && <button type="button" className="icon-button" aria-label={t.git.regenerateAiSummary} title={t.git.regenerate} onClick={start}><RefreshCw size={14} aria-hidden="true" /></button>}
+        : !failed && assistant && <button type="button" className="icon-button" aria-label={t.git.regenerateAiSummary} title={t.git.regenerate} onClick={start}><RefreshCw size={14} aria-hidden="true" /></button>}
     </header>
-    {failed && <div className="git-ai-error" role="alert"><p>{failed}</p><Button onClick={start}>{t.git.tryAgain}</Button></div>}
+    {failed && <div className="git-ai-error" role="alert"><p>{failed}</p>{assistant && <Button onClick={start}>{t.git.tryAgain}</Button>}</div>}
     {running && !run?.text && <p className="git-ai-status" role="status">{run?.status || t.git.readingChanges}</p>}
     {text && <CommitText text={text} />}
   </section>;
@@ -138,15 +143,15 @@ function CommitSummary({ commit, skip, motionRef }: { commit: CommitDetail; skip
     <div id={details} hidden={!expanded} className="git-commit-details">
       <h2>{commit.subject || t.git.noVersionSubject}</h2>
       <div className="git-commit-meta">
-        <code className="git-commit-id" title={commit.sha}>{commit.short}</code>
+        <code className="git-commit-id" title={commit.sha} data-commit-id={commit.sha} tabIndex={0}>{commit.short}</code>
         <span>{commit.author} · <time dateTime={commit.date}>{fullDate.format(new Date(commit.date))}</time></span>
       </div>
       <div className="git-totals"><span>{t.git.commitFiles(commit.files_changed, commit.files.length)}</span><Delta added={commit.insertions} deleted={commit.deletions} /></div>
       {body ? <section className="git-summary-body" aria-label={t.git.versionDescription}><CommitText text={body} /></section> : <NoteBody sha={commit.sha} />}
       <footer>
         <div><span>{t.git.comparisonBase}</span>{commit.parents.length ? commit.parents.map(parent =>
-          <a key={parent} href={gitHref({ rev: parent, skip })} title={parent}><code>{version(parent)}</code></a>) : t.git.firstCommit}</div>
-        <code className="git-full-sha">{commit.sha}</code>
+          <a key={parent} href={gitHref({ rev: parent, skip })} title={parent} data-commit-id={parent}><code>{version(parent)}</code></a>) : t.git.firstCommit}</div>
+        <code className="git-full-sha" data-commit-id={commit.sha}>{commit.sha}</code>
       </footer>
     </div>
   </aside>;
@@ -155,12 +160,13 @@ function CommitSummary({ commit, skip, motionRef }: { commit: CommitDetail; skip
 function Comparison({ route, path, file, resource, retry, onBasketNotice }: { route: GitLocation; path: string; file?: ChangedFile;
   resource: Resource<FileDiff>; retry: () => void; onBasketNotice: (notice: ManageNotice, change?: BasketChange) => void }) {
   const diff = resource.state === 'ready' ? resource.data : null;
+  const current = route.rev === WORKTREE && file?.status !== 'deleted' && diff?.after?.rev === WORKTREE && diff.after.path === path;
   return <><PageHeading name={!diff ? t.git.fileCompare : diff.binary ? diff.kind === 'image' ? t.git.imageCompare : t.git.fileVersion : t.git.textDiff} title={filename(path)} />
-    <div className="git-comparison-file"><code data-git="path">{path}</code>{file && <span className={`git-status status-${file.status}`}>{changeLabel[file.status]}</span>}
+    <div className="git-comparison-file"><code data-git="path" data-file-path={current ? path : undefined} data-copy-path={current ? undefined : path} tabIndex={0}>{path}</code>{file && <span className={`git-status status-${file.status}`}>{changeLabel[file.status]}</span>}
       {route.rev === WORKTREE && file?.status === 'untracked' && basketable(file.kind) && <BasketAction path={path} onNotice={onBasketNotice} />}</div>
-    {file?.old_path && <p className="git-old-path">{t.git.oldPath}{' '}<code>{file.old_path}</code></p>}
+    {file?.old_path && <p className="git-old-path">{t.git.oldPath}{' '}<code data-copy-path={file.old_path} tabIndex={0}>{file.old_path}</code></p>}
     {!file && <p className="git-notes">{t.git.pathNotChanged}</p>}
-    {resource.state === 'ready' ? resource.data.binary ? <BinaryDiff diff={resource.data} /> : <TextDiff diff={resource.data} route={route} />
+    {resource.state === 'ready' ? resource.data.binary ? <BinaryDiff diff={resource.data} allowCurrent={file?.status !== 'deleted'} /> : <TextDiff diff={resource.data} route={route} />
       : <Pending resource={resource} retry={retry} label={t.git.loadingFileDiff} missing={t.git.missingFileDiff} />}
   </>;
 }
@@ -238,7 +244,7 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
         <a className="select-row" href={gitHref({ ...route, path: selected, imagesOnly: false, filePage: 0 })} aria-current={!route.imagesOnly || undefined}>{t.git.allFiles}{' '}<b>{number.format(allFiles.length)}</b></a>
         <a className="select-row" href={gitHref({ ...route, path: file?.kind === 'image' ? selected : null, imagesOnly: true, part: 1, filePage: 0 })} aria-current={route.imagesOnly || undefined}>{t.git.imagesOnly}{' '}<b data-empty={imageCount === 0 ? '' : undefined}>{number.format(imageCount)}</b></a>
       </SlidingSelection>}
-      {data ? <FileList groups={groups} route={route} selected={selected} /> : <p className="git-list-note">{resource.state === 'loading' ? t.git.loadingFileList :
+      {data ? <FileList groups={groups} route={route} selected={selected} currentPath={working && file?.status !== 'deleted' && diff?.after?.rev === WORKTREE ? diff.after.path : null} /> : <p className="git-list-note">{resource.state === 'loading' ? t.git.loadingFileList :
         t.git.fileListUnavailable}</p>}
     </Panel>{basket.bar}</>;
 }

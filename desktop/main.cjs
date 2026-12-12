@@ -1,10 +1,11 @@
-const { app, BaseWindow, WebContentsView, Menu, dialog, ipcMain, nativeTheme, shell } = require('electron');
+const { app, BaseWindow, WebContentsView, Menu, clipboard, dialog, ipcMain, nativeTheme, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { ProjectStore, normalizeTarget, parseCommand, availability, routeHash, defaultCatalog } = require('./projects.cjs');
 const { stopAllServers } = require('./server.cjs');
 const { switchProject } = require('./switch.cjs');
+const { projectFiles, writeFiles, writeText } = require('./clipboard.cjs');
 const { platformDirs, windowOptions, menuTemplate, isShortcutInput, serverBinary } = require('./platform.cjs');
 const { resolveLocale, setLocale, getLocale, messagesFor, t } = require('./i18n.cjs');
 
@@ -30,7 +31,45 @@ async function choosePath(event, current, win, kind) {
   const { canceled, filePaths } = await dialog.showOpenDialog(win, { ...options, title: t(options.title) });
   return !canceled && allowed() ? filePaths[0] ?? null : null;
 }
-module.exports = { choosePath };
+function canCopy(server, url) {
+  return ['linux', 'darwin', 'win32'].includes(process.platform) &&
+    isProject(server, url) && new URL(url).pathname === '/';
+}
+function allowClipboardWrite(page, sender, permission, details) {
+  return Boolean(permission === 'clipboard-sanitized-write' && page && details?.isMainFrame &&
+    page.page.view.webContents === sender && canCopy(page.server, details.requestingUrl) &&
+    canCopy(page.server, sender.mainFrame.url));
+}
+function projectClipboard(current, enqueue) {
+  let latest = 0;
+  return async (event, kind, value) => {
+    const page = current();
+    const allowed = () => page && current() === page && from(event, page.page.view) && canCopy(page.server, event.senderFrame?.url);
+    try {
+      if (!allowed() || (kind !== 'text' && kind !== 'files')) return false;
+      const id = ++latest;
+      const valid = () => id === latest && allowed();
+      const files = kind === 'files' ? await projectFiles(page, value, valid) : null;
+      if (!valid() || (kind === 'files' && !files)) return false;
+      return Boolean(await enqueue(() => valid() && (files ? writeFiles(clipboard, files) : writeText(clipboard, value))));
+    } catch {
+      return false;
+    }
+  };
+}
+function editMenu({ isEditable, selectionText, editFlags: flags }) {
+  const item = (role, enabled) => ({ role, label: t(role), enabled });
+  if (!isEditable) return selectionText && flags.canCopy ? [item('copy', true)] : [];
+  return [
+    item('undo', flags.canUndo), item('redo', flags.canRedo), { type: 'separator' },
+    item('cut', flags.canCut), item('copy', flags.canCopy), item('paste', flags.canPaste), item('delete', flags.canDelete),
+    { type: 'separator' }, item('selectAll', flags.canSelectAll),
+  ];
+}
+function openInBrowser({ server, profile }) {
+  return shell.openExternal(`${server.origin}/${profile.last_hash}`);
+}
+module.exports = { choosePath, projectClipboard, allowClipboardWrite, editMenu, openInBrowser };
 
 if (process.env.WAYLAND_DISPLAY) app.commandLine.appendSwitch('ozone-platform', 'wayland');
 if (process.env.REPOGRAPH_DESKTOP_DEVTOOLS === '1') {
@@ -144,12 +183,21 @@ function run() {
     }
     wc.on('will-frame-navigate', guard);
     wc.on('will-redirect', guard);
+    wc.on('context-menu', (_event, params) => {
+      if (view !== (picker ?? active?.page.view) || params.frame !== wc.mainFrame) return;
+      const items = editMenu(params);
+      if (items.length) Menu.buildFromTemplate(items).popup({
+        window: win, frame: params.frame, x: params.x, y: params.y, sourceType: params.menuSourceType,
+      });
+    });
     wc.setWindowOpenHandler(({ url }) => {
       if (allowed(url)) wc.loadURL(url).catch(report);
       else external(url);
       return { action: 'deny' };
     });
-    wc.session.setPermissionRequestHandler((_wc, _permission, respond) => respond(false));
+    wc.session.setPermissionRequestHandler((sender, permission, respond, details) => {
+      respond(allowClipboardWrite(picker || quitting ? null : active, sender, permission, details));
+    });
     return view;
   }
   function fit(view) {
@@ -196,6 +244,7 @@ function run() {
         page && isProject(page.server, event.senderFrame.url) ? {
           prefs: { ...store.state.prefs, ...store.getProjectPrefs(page.profile.root) }, views: store.getViews(page.profile.root),
           version: app.getVersion(), window: windowState(),
+          clipboard: canCopy(page.server, event.senderFrame.url),
         } : null;
     });
     ipcMain.on('window:control', (event, action) => {
@@ -219,6 +268,7 @@ function run() {
       }
     });
     ipcMain.handle('project:pick-path', (event, kind) => choosePath(event, () => picker ? null : active, win, kind));
+    ipcMain.handle('project:copy', projectClipboard(() => picker || quitting ? null : active, enqueue));
     ipcMain.handle('project:views:read', event => {
       const page = from(event, active?.page.view) ? active : from(event, openingPage?.view) ? openingPage : null;
       if (!page || !isProject(page.server, event.senderFrame.url)) throw new Error(t('viewsReadDenied'));
@@ -264,7 +314,7 @@ function run() {
       await openTarget(normalizeTarget({ ...profile, read_only: value === true }), profile, profile.last_hash);
     }));
     bridge('launcher', () => enqueue(showLauncher));
-    bridge('open-browser', () => { if (active?.server.alive) external(activeURL()); });
+    bridge('open-browser', openInBrowser);
     function handle(channel, fn) {
       ipcMain.handle(`launcher:${channel}`, (event, ...args) => {
         if (!fromLauncher(event)) throw new Error(t('launcherOnly'));
@@ -299,7 +349,6 @@ function run() {
     if (!p) throw new Error(t('missingRecent'));
     return p;
   }
-  function activeURL() { return `${active.server.origin}/${active.profile.last_hash}`; }
   function projectTitle(profile) { return `${profile.name}${profile.read_only ? t('readOnlyTitle') : ' '}— Repograph`; }
   function dismissLauncher() {
     disposeView(picker);

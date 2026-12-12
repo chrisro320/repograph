@@ -30,7 +30,7 @@ function BatchFiles({ batch, enabled, restore, requestPurge }: { batch: TrashBat
     <div className="cleanup-files-heading"><h3>{t.cleanup.trashView.restoreSingle}</h3><span>{t.cleanup.trashView.batchCounts(remaining, batch.items.length - remaining)}</span></div>
     {batch.items.length === 0 ? <Empty title={t.cleanup.trashView.emptyBatch} /> : <Pages items={batch.items} label={t.cleanup.trashView.batchFiles}>{page =>
       <ul className="cleanup-trash-files">{page.map(item => <li key={item.path} data-cleanup-path={item.path}>
-        <div className="cleanup-trash-file"><div className="cleanup-trash-file-name"><strong>{item.path.slice(item.path.lastIndexOf('/') + 1)}</strong>
+        <div className="cleanup-trash-file" data-copy-path={item.path} tabIndex={0}><div className="cleanup-trash-file-name"><strong>{item.path.slice(item.path.lastIndexOf('/') + 1)}</strong>
           <code className="cleanup-path">{item.path}</code></div>
           <Size value={item.size} />
           {restored.has(item.path) ? <span className="cleanup-restored"><Check size={14} aria-hidden="true" />{t.cleanup.trashView.restored}</span>

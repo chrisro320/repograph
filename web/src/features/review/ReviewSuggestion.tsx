@@ -136,8 +136,8 @@ export function ReviewClassification({ asset, nodes, disagreement, compact, acce
     >{categoryPath(categories, category)}</span>
       {source && !compact && <small> · {categorySources[source]}</small>}
       {asset.category_unknown && <small>{t.review.outsideCategoryTreeSuffix()}</small>}</p>}
-    {set && <p className="review-membership">{t.review.setMembership(<button key="set-link" className="review-set-link" type="button" onClick={() => openSet(set.id)}>
-      {compact ? t.review.openAssetSetFilePage : t.review.setWithRole(set.title, meta?.set_roles.find(r => r.id === set.role)?.label ?? set.role)}</button>, compact)}</p>}
+    {set && !compact && <p className="review-membership">{t.review.setMembership(<button key="set-link" className="review-set-link" type="button" onClick={() => openSet(set.id)}>
+      {t.review.setWithRole(set.title, meta?.set_roles.find(r => r.id === set.role)?.label ?? set.role)}</button>)}</p>}
     {suggestion && !disagreement && <div className="review-suggestion">
       {suggestion.needs_vision && <header><span className="review-vision">{t.review.imageReviewNeeded}</span></header>}
       {suggestion.reason && <p>{suggestion.reason}</p>}

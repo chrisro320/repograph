@@ -197,7 +197,13 @@ export function Plugins({ list, readOnly, project, reload }: { list: PluginList;
       <details className="plugin-packs"><summary><Layers size={16} /><b>{t.settings.rulePacks}</b><span>{t.settings.enabledPackCount(list.packs.filter(packOn).length, list.packs.length)}</span><ChevronDown size={16} /></summary>
         <div className="pack-library">
           <Button className="quiet" disabled={locked} onClick={() => packFile.current?.click()}><Upload size={16} />{t.settings.importRulePack}</Button>
-          <input ref={packFile} type="file" accept=".toml" hidden disabled={locked} onChange={async event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) importPack(await file.text()); }} /></div>
+          <input ref={packFile} type="file" accept=".toml" hidden disabled={locked} onChange={async event => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (!file) return;
+            try { importPack(await file.text()); }
+            catch { setNotice({ message: t.settings.packReadFailed(file.name), tone: 'error', undoable: false }); }
+          }} /></div>
         <ul>{list.packs.map(p => {
         const checked = packOn(p), working = applying?.name === p.name && !applying.before;
         const parents = t.settings.quotedList(p.required_by.map(name => list.packs.find(item => item.name === name)?.label ?? name));

@@ -22,6 +22,7 @@ function SourceDetail({ source, preset, models, order, assistant, readOnly, busy
   const [base, setBase] = useState(source.base), [term, setTerm] = useState('');
   const [menu, setMenu] = useState(false), [manual, setManual] = useState(false), [modelId, setModelId] = useState('');
   const key = useRef<HTMLInputElement>(null);
+  const invalidId = !!modelId.trim() && !/^[\w./:+-]+$/.test(modelId.trim());
   const matches = models.filter(model => `${model.label} ${model.id} ${model.is_free ? t.settings.freeModel() : t.settings.paidModel()}`.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()));
   async function update(event: FormEvent) {
     event.preventDefault();
@@ -30,8 +31,8 @@ function SourceDetail({ source, preset, models, order, assistant, readOnly, busy
   }
   function add(event: FormEvent) {
     event.preventDefault();
-    if (!/^[\w./:+-]+$/.test(modelId.trim())) return;
-    addModel(modelId.trim()); setModelId(''); setManual(false);
+    if (!modelId.trim() || invalidId) return;
+    addModel(modelId.trim()); setModelId(''); setManual(false); setTerm('');
   }
   return <div className="settings-source-detail">
     <div className="settings-source-detail-head"><h3><Box size={20} aria-hidden="true" />{source.label}</h3>
@@ -49,8 +50,11 @@ function SourceDetail({ source, preset, models, order, assistant, readOnly, busy
     <div className="settings-source-model-head"><h4>{t.settings.modelList} <small>{number.format(models.length)}</small></h4>
       {!readOnly && (order || assistant) && <Button disabled={busy || !!order?.busy} onClick={() => setManual(!manual)}><Plus size={16} aria-hidden="true" />{t.settings.addModel}</Button>}
     </div>
-    {manual && <form className="settings-manual-model" onSubmit={add}><label><span>{t.settings.modelId}</span><input value={modelId} required autoFocus spellCheck={false} onChange={event => setModelId(event.target.value)} /></label>
-      <Button type="submit" disabled={busy || !modelId.trim()}>{t.settings.add}</Button><Button type="button" className="quiet" onClick={() => setManual(false)}>{t.common.cancel}</Button></form>}
+    {manual && <form className="settings-manual-model" onSubmit={add}><label><span>{t.settings.modelId}</span>
+      <input value={modelId} required autoFocus spellCheck={false} aria-invalid={invalidId} aria-describedby={invalidId ? `invalid-model-${source.id}` : undefined}
+        onChange={event => setModelId(event.target.value)} /></label>
+      <Button type="submit" disabled={busy || !modelId.trim() || invalidId}>{t.settings.add}</Button><Button type="button" className="quiet" onClick={() => setManual(false)}>{t.common.cancel}</Button>
+      {invalidId && <span className="pending-ink" role="alert" id={`invalid-model-${source.id}`}>{t.settings.invalidModelId}</span>}</form>}
     <label className="settings-source-search"><Search size={16} aria-hidden="true" /><input type="search" aria-label={t.settings.searchSourceModels(source.label)} placeholder={t.settings.searchModels} value={term} onChange={event => setTerm(event.target.value)} /></label>
     <ul className="settings-source-models">{matches.map(model => {
       const raw = model.id.slice(source.id.length + 1);
