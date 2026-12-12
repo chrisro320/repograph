@@ -140,11 +140,12 @@ fn mount_node(cmd: &mut Command, node: NodeRuntime, root: &Path) -> Result<PathB
     use repograph_core::thumbs::cache::ensure_outside;
     let path = node.path.canonicalize().map_err(|_| launch_error())?;
     ensure_outside(root, &path).map_err(|_| launch_error())?;
-    let runtime = Path::new("/run/repograph-node");
-    let target = runtime.join(path.file_name().ok_or_else(launch_error)?);
+    if !path.is_file() { return Err(launch_error()); }
+    let target = PathBuf::from(if node.electron { super::network::MOUNTED_ELECTRON } else { super::network::MOUNTED_NODE });
     bind(cmd, "--ro-bind", &path, &target);
     if node.electron {
         let parent = path.parent().ok_or_else(launch_error)?;
+        let runtime = target.parent().ok_or_else(launch_error)?;
         for name in ["libffmpeg.so", "icudtl.dat", "v8_context_snapshot.bin", "snapshot_blob.bin"] {
             let source = parent.join(name);
             ensure_outside(root, &source).map_err(|_| launch_error())?;
@@ -193,26 +194,26 @@ impl Drop for Reaper {
         if let Some(pid) = group { let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL); }
     }
 }
-pub struct Process { reaper: Reaper, stdin: Option<ChildStdin>, stdout: BufReader<ChildStdout>, limit: Duration, cancel: CancellationToken, locale: repograph_core::i18n::Locale }
+pub struct Process { reaper: Reaper, stdin: Option<ChildStdin>, stdout: BufReader<ChildStdout>, limit: Duration, cancel: CancellationToken, locale: Option<repograph_core::i18n::Locale> }
 impl Process {
     pub fn start(program: &Program, action: &Action<'_>, root: &Path, cancel: CancellationToken, locale: repograph_core::i18n::Locale) -> Result<Self> {
         if cancel.is_cancelled() { return Err(stopped()); }
         let limit = if matches!(action, Action::Rerank) { Action::RERANK_TIMEOUT } else { Duration::from_millis(program.timeout_ms) };
         #[cfg(target_os = "linux")]
-        {
+        let mut process = {
             let broker = if matches!(action, Action::Describe | Action::Get) { None } else { Broker::for_program(program, limit).map_err(|_| launch_error())? };
-            Ok(Self::spawn(sandbox(program, action, root, broker.as_ref(), Some(locale.tag()))?, limit, cancel, broker, false)?.with_locale(locale))
-        }
+            Self::spawn(sandbox(program, action, root, broker.as_ref(), Some(locale.tag()))?, limit, cancel, broker, false)?
+        };
         #[cfg(not(target_os = "linux"))]
-        {
-            Self::direct(program, action_args(action, false), root, None, limit, cancel, false, locale)
-        }
+        let mut process = Self::direct(program, action_args(action, false), root, None, limit, cancel, false, locale)?;
+        process.locale = program.accepts_locale.then_some(locale);
+        Ok(process)
     }
     #[cfg(target_os = "linux")]
     pub(super) fn spawn(mut command: Command, limit: Duration, cancel: CancellationToken, broker: Option<Broker>, group: bool) -> Result<Self> {
         if group { command.process_group(0); }
         let mut child = command.current_dir("/").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn().map_err(|_| launch_error())?;
-        Ok(Self { stdin: child.stdin.take(), stdout: BufReader::new(child.stdout.take().expect("plugin stdin")), reaper: Reaper { child, _broker: broker, enforce_line_limit: group }, limit, cancel, locale: repograph_core::i18n::current() })
+        Ok(Self { stdin: child.stdin.take(), stdout: BufReader::new(child.stdout.take().expect("plugin stdin")), reaper: Reaper { child, _broker: broker, enforce_line_limit: group }, limit, cancel, locale: Some(repograph_core::i18n::current()) })
     }
     #[cfg(not(target_os = "linux"))]
     pub(super) fn direct(program: &Program, args: Vec<std::ffi::OsString>, root: &Path, temp: Option<&Path>, limit: Duration, cancel: CancellationToken, enforce_line_limit: bool, locale: repograph_core::i18n::Locale) -> Result<Self> {
@@ -243,10 +244,10 @@ impl Process {
             #[cfg(all(unix, not(target_os = "linux")))]
             group,
         };
-        Ok(Self { stdin: Some(stdin), stdout: BufReader::new(stdout), reaper, limit, cancel, locale })
+        Ok(Self { stdin: Some(stdin), stdout: BufReader::new(stdout), reaper, limit, cancel, locale: Some(locale) })
     }
     pub(super) fn with_locale(mut self, locale: repograph_core::i18n::Locale) -> Self {
-        self.locale = locale;
+        self.locale = Some(locale);
         self
     }
     pub(crate) fn into_parts(self) -> (ChildStdin, BufReader<ChildStdout>, Reaper) {
@@ -298,8 +299,10 @@ impl Process {
     }
 }
 
-fn request_bytes(mut value: serde_json::Value, locale: repograph_core::i18n::Locale) -> Result<Vec<u8>> {
-    value.as_object_mut().ok_or_else(malformed)?.insert("locale".into(), locale.tag().into());
+fn request_bytes(mut value: serde_json::Value, locale: Option<repograph_core::i18n::Locale>) -> Result<Vec<u8>> {
+    let object = value.as_object_mut().ok_or_else(malformed)?;
+    if let Some(locale) = locale { object.insert("locale".into(), locale.tag().into()); }
+    else { object.remove("locale"); }
     serde_json::to_vec(&value).map_err(|_| malformed())
 }
 
@@ -310,9 +313,19 @@ mod locale_tests {
     use serde_json::json;
 
     #[test]
+    fn legacy_decisions_receives_only_its_original_request_fields() {
+        for original in [json!({}), json!({"source": "local"}), json!({"model_order": ["local:test"], "expected_order": []})] {
+            let bytes = request_bytes(original.clone(), None).unwrap();
+            assert_eq!(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(), original);
+        }
+        assert_eq!(request_bytes(json!({"locale": "en"}), None).unwrap(), b"{}");
+        assert!(request_bytes(json!([]), None).is_err());
+    }
+
+    #[test]
     fn requests_include_the_captured_locale() {
         for locale in [Locale::En, Locale::ZhCn, Locale::ZhTw] {
-            let bytes = request_bytes(json!({"id": 4, "method": "run", "params": {}}), locale).unwrap();
+            let bytes = request_bytes(json!({"id": 4, "method": "run", "params": {}}), Some(locale)).unwrap();
             let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(request["locale"], locale.tag());
             assert_eq!(request["method"], "run");

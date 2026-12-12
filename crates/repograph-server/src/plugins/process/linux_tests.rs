@@ -2,10 +2,31 @@ use super::*;
 
 fn program(package: Option<PathBuf>, path: PathBuf, settings: PathBuf) -> Program {
     Program { id: "boundary-test".into(), revision: "test".into(), path, timeout_ms: 1000, package, bundled_path: None, settings,
+        accepts_locale: true,
         domains: [String::from("models.example.org")].into(), endpoints: Default::default(), reads_items: false, writable_dirs: Default::default() }
 }
 
 fn extend(args: &mut Vec<std::ffi::OsString>, items: &[&str]) { args.extend(items.iter().map(OsStr::new).map(OsStr::to_owned)); }
+
+#[test]
+fn mounted_runtime_uses_a_fixed_read_only_path_outside_the_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("repo");
+    std::fs::create_dir(&root).unwrap();
+    let path = tmp.path().join("renamed runtime");
+    std::fs::write(&path, []).unwrap();
+    for (electron, expected) in [(true, "/run/repograph-node/repograph-desktop"), (false, "/run/repograph-node/node")] {
+        let mut cmd = Command::new("/usr/bin/bwrap");
+        let node = NodeRuntime { path: path.clone(), electron };
+        assert_eq!(mount_node(&mut cmd, node, &root).unwrap(), Path::new(expected));
+        let args = cmd.as_std().get_args().collect::<Vec<_>>();
+        assert_eq!(args[..3], [OsStr::new("--ro-bind"), path.canonicalize().unwrap().as_os_str(), OsStr::new(expected)]);
+        assert_eq!(args.contains(&OsStr::new("ELECTRON_RUN_AS_NODE")), electron);
+    }
+    let internal = root.join("node");
+    std::fs::write(&internal, []).unwrap();
+    assert!(mount_node(&mut isolated(), NodeRuntime { path: internal, electron: false }, &root).is_err());
+}
 
 #[tokio::test]
 async fn installed_linux_package_uses_exact_bwrap_and_broker_arguments() {

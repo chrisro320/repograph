@@ -53,7 +53,8 @@ pub(super) fn tool_failure(bytes: &[u8]) -> Fault {
         Some("invalid_result") => repograph_core::tr!("server.message_116"),
         Some("invalid_image") => repograph_core::tr!("server.message_117"),
         Some("invalid_config") => repograph_core::tr!("server.message_118"),
-        Some("invalid_order" | "invalid_request") => return invalid_order(),
+        Some("invalid_order") => return invalid_order(),
+        Some("invalid_request") => return fault(StatusCode::BAD_REQUEST, "bad_request", repograph_core::tr!("server.tool_invalid_request")),
         Some("storage") => return storage(),
         Some("timeout") => return timed_out(),
         Some("conflict") => {
@@ -68,6 +69,22 @@ pub(super) fn tool_failure(bytes: &[u8]) -> Fault {
     fault(StatusCode::BAD_GATEWAY, "internal", message)
 }
 
+
+#[cfg(test)]
+#[test]
+fn tool_errors_distinguish_rejected_requests_and_redact_unknown_failures() {
+    let order = tool_failure(br#"{"error":"invalid_order"}"#);
+    let request = tool_failure(br#"{"error":"invalid_request"}"#);
+    assert_eq!(order.2, repograph_core::tr!("server.message_105"));
+    assert_eq!((request.0, request.1), (StatusCode::BAD_REQUEST, "bad_request"));
+    assert_eq!(request.2, repograph_core::tr!("server.tool_invalid_request"));
+    assert_ne!(order.2, request.2);
+    for output in [b"".as_slice(), b"private output", br#"{"error":"private details"}"#] {
+        let failure = tool_failure(output);
+        assert_eq!((failure.0, failure.1), (StatusCode::BAD_GATEWAY, "plugin_protocol"));
+        assert_eq!(failure.2, repograph_core::tr!("server.message_120"));
+    }
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]

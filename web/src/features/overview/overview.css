@@ -108,7 +108,8 @@
 .tm-face.has-img img { object-fit: cover; opacity: .88; transition: transform var(--motion-smooth), opacity var(--motion-smooth); }
 .tm-face.has-img .contact-missing { min-block-size: 0; color: #b7babe; background: #252a33; }
 .tm-face.has-img::after { content: ''; background: linear-gradient(175deg, #0a101be6 0%, #0a101b70 34%, #0a101b40 51%, #0a101bde 99%); }
-.tm-cell:is(:hover, :focus-visible) .has-img img { transform: scale(1.035); opacity: .96; }
+.tm-cell:is(:hover, :focus-visible) .has-img img { opacity: .96; }
+:root[data-motion='on'] .tm-cell:is(:hover, :focus-visible) .has-img img { transform: scale(1.035); }
 .tm-cell:is(:hover, :focus-visible) .tm-face { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tm-copy, .tm-amount, .tm-corner { z-index: var(--z-local); }
 .has-img :is(.tm-copy, .tm-amount) { text-shadow: 0 1px 5px #000c; }
@@ -555,9 +556,7 @@
   .ov-health-issues { flex-direction: column; }
   .ov-health-issues a { flex-direction: row; justify-content: space-between; padding-inline: 8px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .ov-health .ov-ecg-sweep { animation: none; stroke-dasharray: none; filter: none; }
-}
+:root[data-motion='off'] .ov-health .ov-ecg-sweep { stroke-dasharray: none; filter: none; }
 .overview-bd2 .ov-art { grid-row: 2; margin-block: 4px; }
 .ov-art > * { min-height: 0; }
 .ov-album { display: flex; gap: 3px; height: 100%; overflow: hidden; border-radius: var(--radius); }

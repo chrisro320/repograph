@@ -16,6 +16,8 @@ Opening the launcher or switching projects keeps your current work: **Back** or 
 
 `--judge` picks which classifier extension enabled in the project to use; without it Repograph chooses one. It accepts only an extension id, never a command.
 
+**Settings → Appearance → Motion** follows the system by default. Choose **On** to keep effects such as the file stack opening even when desktop animations are disabled, or **Off** to keep previews without motion.
+
 ## Files
 
 | | Linux | macOS | Windows |
@@ -43,6 +45,8 @@ cd desktop && npm ci && npx electron-builder --publish never
 This builds the packages for the system you are on into `desktop/dist/`. On Linux, `./desktop/build-deb.sh` builds only the `.deb`.
 
 Before shipping a Linux package, run `node desktop/check-delivery.mjs desktop/dist/<package>.deb` and wait until every check passes. It unpacks the package without installing it, opens a temporary project with the packaged binary, and checks the version, the extension list and the Documents page. `node desktop/check-delivery.mjs --binary target/release/repograph` runs the same checks against a local build, but does not replace checking the real package.
+
+For Linux AppImage iterations, quit any running Repograph window and launch the new `.AppImage` directly. It has a separate desktop identity from the `.deb` and shares the same preferences and recent projects. With `playwright-core` installed in `desktop/`, run `node desktop/scripts/smoke.mjs desktop/dist/Repograph-$(node scripts/version.mjs)-linux-x86_64.AppImage target/appimage-smoke` from the repository root. This also checks the mounted icons and runs a sandboxed classification estimate in a temporary profile without starting a batch.
 
 ## Development
 

@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { finished } = require('node:stream/promises');
+const { createRequire } = require('node:module');
+const { runInNewContext } = require('node:vm');
 const asar = require('@electron/asar');
 const packageConfig = require('../package.json');
 
@@ -41,7 +43,7 @@ async function fixture(t, { desktopName = 'Repograph.desktop', appIcon = sourceI
   return { root, entry, icon, executable };
 }
 
-test('Linux packages share a fresh icon key without changing application identity', () => {
+test('Linux packages share G3 artwork without changing the installed desktop entry', () => {
   const { build } = packageConfig;
   assert.equal(packageConfig.name, 'repograph-desktop');
   assert.equal(packageConfig.desktopName, 'Repograph.desktop');
@@ -53,6 +55,33 @@ test('Linux packages share a fresh icon key without changing application identit
   assert.ok(build.files.includes(build.linux.icon));
   assert.ok(build.linux.extraFiles.some(file => file.from === '../target/desktop-icon.png' && file.to === `${iconName}.png`));
   assert.ok(build.deb.fpm.includes(`icons/icon.png=/usr/share/icons/hicolor/512x512/apps/${iconName}.png`));
+});
+
+test('only a mounted AppImage adopts its own launcher identity before startup', () => {
+  const main = require.resolve('../main.cjs');
+  const load = createRequire(main);
+  const appDir = path.resolve('mount');
+  const image = { APPIMAGE: path.resolve('Repograph.AppImage'), APPDIR: appDir };
+  const wmClass = packageConfig.build.appImage.desktop.entry.StartupWMClass;
+  assert.equal(wmClass, 'io.repograph.AppImage');
+  for (const [platform, env, dir, isPackaged, expected] of [
+    ['linux', image, appDir, true, [`${wmClass}.desktop`]],
+    ['linux', {}, appDir, true, []],
+    ['linux', image, path.resolve('installed'), true, []],
+    ['linux', image, appDir, false, []],
+    ['darwin', image, appDir, true, []],
+  ]) {
+    const calls = [];
+    const app = {
+      isPackaged, setDesktopName: name => calls.push(name),
+      requestSingleInstanceLock() { calls.push('lock'); return false; }, quit() {},
+    };
+    runInNewContext(fs.readFileSync(main, 'utf8'), {
+      module: {}, require: id => id === 'electron' ? { app } : load(id),
+      process: { platform, env, execPath: path.join(dir, 'repograph-desktop'), argv: [], cwd: () => dir },
+    });
+    assert.deepEqual(calls, [...expected, 'lock']);
+  }
 });
 
 test('delivery identity check accepts the packaged artwork and association', posixOnly, async t => {

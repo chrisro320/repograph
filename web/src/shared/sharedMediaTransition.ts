@@ -1,4 +1,4 @@
-import { spring } from '../design/motion';
+import { motionEnabled, spring } from '../design/motion';
 import type { SpringName } from '../design/motion';
 import { coverFlightKeyframes, flightCanvasSize, flightKeyframes, intersectRect, renderedImageRect, visibleCoverage } from './sharedMediaGeometry';
 import type { Rect } from './sharedMediaGeometry';
@@ -537,7 +537,7 @@ export function launchSharedOpen(
   origin: SharedMediaOrigin | null,
   onlyRole?: SharedMediaRole,
 ): SharedReviewSource | null {
-  if (!stageContainer) return null;
+  if (!stageContainer || !motionEnabled()) return null;
   const liveOrigin = origin && origin.path === path && origin.host.isConnected && origin.host.dataset.sharedMedia === path
     ? measureHost(origin.host)
     : null;
@@ -571,6 +571,10 @@ export function launchSharedClose(
   held: SharedReviewSource | null,
   overlay: HTMLElement | null,
 ): boolean {
+  if (!motionEnabled()) {
+    held?.reveal();
+    return false;
+  }
   const source = held?.origin ?? origin;
   const sameOrigin = snapshot && source && (!onlyRole || source.role === onlyRole) && source.path === snapshot.path &&
     source.host.isConnected && source.host.dataset.sharedMedia === snapshot.path ? measureVisibleHost(source.host) : null;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,7 @@ const labels = {
   'zh-TW': ['核心文件', '資產畫廊', '文件書架'],
 };
 const projectName = 'Ternline Field Atlas';
+const appImage = process.platform === 'linux' && executable.endsWith('.AppImage');
 const fixture = fileURLToPath(new URL('../../examples/demo-project', import.meta.url));
 const scratch = await mkdtemp(join(tmpdir(), 'repograph-desktop-smoke-'));
 const project = join(scratch, 'demo-project');
@@ -23,6 +24,37 @@ const failures = new Set();
 let app, page, closing = false;
 let stage = 'launch';
 let stderr = '';
+
+async function inspectAppImage() {
+  const { image, mount } = await app.evaluate(() => ({ image: process.env.APPIMAGE, mount: process.env.APPDIR }));
+  assert.equal(await realpath(image), await realpath(executable));
+  const entry = await readFile(join(mount, 'Repograph.desktop'), 'utf8');
+  assert.match(entry, /^StartupWMClass=io\.repograph\.AppImage$/m);
+  assert.match(entry, /^Icon=io\.repograph\.desktop-g3$/m);
+  const icon = await readFile(new URL('../icons/icon.png', import.meta.url));
+  assert.deepEqual(await readFile(join(mount, '.DirIcon')), icon);
+  assert.deepEqual(await readFile(join(mount, 'io.repograph.desktop-g3.png')), icon);
+
+  const { origin } = new URL(page.url());
+  assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  async function request(method, path, body) {
+    const response = await fetch(`${origin}/api/${path}`, {
+      method, headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
+      redirect: 'error', signal: AbortSignal.timeout(20_000),
+    });
+    const result = await response.json();
+    assert(response.ok, `${path}: ${response.status} ${result.error?.message ?? ''}`);
+    return result;
+  }
+  const plugin = await request('POST', 'plugins', { path: fileURLToPath(new URL('../../runners/decisions', import.meta.url)) });
+  assert.equal(plugin.id, 'decisions');
+  await request('PUT', 'plugins/decisions/enabled', { revision: plugin.revision, enabled: true });
+  await request('GET', 'tools/decisions');
+  const plan = await request('POST', 'judge/plan', { work: 'classify', kinds: ['docs'] });
+  assert(plan.items.docs > 0);
+  assert.equal(plan.paid, null);
+  console.log('Passed: mounted AppImage identity, G3 and sandboxed classification estimate');
+}
 
 function record(message) {
   if (message.type() !== 'error') return;
@@ -98,6 +130,7 @@ try {
     args: [`--user-data-dir=${userData}`, project],
     env: {
       ...process.env,
+      ...(appImage && { HOME: scratch }),
       APPDATA: join(scratch, 'roaming'),
       LOCALAPPDATA: join(scratch, 'local'),
       XDG_CONFIG_HOME: join(scratch, 'config'),
@@ -170,6 +203,11 @@ try {
     } else {
       console.log(`Scrollbar appearance comparison skipped for ${locale}: no two resting overflowing tracks`);
     }
+  }
+  if (appImage) {
+    stage = 'AppImage launch and offline classification';
+    await inspectAppImage();
+    assertHealthy();
   }
 } catch (error) {
   if (page && !page.isClosed()) {

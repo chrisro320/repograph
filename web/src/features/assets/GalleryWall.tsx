@@ -8,7 +8,7 @@ import { assetPageSize, useAssetWindow, useMeta } from '../../api/hooks';
 import type { AssetPageRead, CatalogPage } from '../../api/hooks';
 import { api, loadAssetPage, loadRead, UserFacingError } from '../../api';
 import type { AssetQuery } from '../../api';
-import { spring, switchIn } from '../../design/motion';
+import { motionEnabled, spring, switchIn } from '../../design/motion';
 import type { Timing } from '../../design/motion';
 import { ArrowLink, Empty, Skeleton } from '../../design/ui';
 import { Failure } from '../../shared/ui';
@@ -383,7 +383,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   }, [showOffset]);
   useLayoutEffect(() => {
     const root = wall.current;
-    if (!root) { placed.current = null; return; }
+    if (!root || !motionEnabled()) { placed.current = null; return; }
     const before = placed.current;
     const now = performance.now();
     const shape = layout ?? arrange;
@@ -553,7 +553,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     const offset = root.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop;
     const top = offset + cell.y - galleryGap, bottom = offset + cell.y + cell.height + galleryGap;
     const next = top < host.scrollTop ? top : bottom > host.scrollTop + host.clientHeight ? Math.min(top, bottom - host.clientHeight) : host.scrollTop;
-    if (Math.abs(next - host.scrollTop) >= 1) host.scrollTo({ top: next, behavior: 'smooth' });
+    if (Math.abs(next - host.scrollTop) >= 1) host.scrollTo({ top: next, behavior: motionEnabled() ? 'smooth' : 'instant' });
   }
   function focusCell(index: number) {
     const target = wall.current?.querySelector<HTMLElement>(`:scope > .plate-cell[data-index="${index}"] .plate-link`);

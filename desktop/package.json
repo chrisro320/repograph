@@ -2,7 +2,7 @@
   "name": "repograph-desktop",
   "productName": "Repograph",
   "desktopName": "Repograph.desktop",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "description": "Local project overview and organizer",
   "author": "Repograph contributors",
@@ -62,6 +62,7 @@
       "artifactName": "Repograph-${version}-macos-arm64.${ext}"
     },
     "appImage": {
+      "desktop": { "entry": { "StartupWMClass": "io.repograph.AppImage" } },
       "artifactName": "Repograph-${version}-linux-x86_64.${ext}"
     },
     "deb": {

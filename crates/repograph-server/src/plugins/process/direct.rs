@@ -92,6 +92,7 @@ mod tests {
         let absolute = std::env::current_dir().unwrap();
         let package = absolute.join("installed-copy");
         Program { id: id.into(), revision: "revision".into(), path: package.join(entry), timeout_ms: 1000,
+            accepts_locale: true,
             package: Some(package), bundled_path: Some(absolute.join("app resources").join(entry)), settings: absolute.join("private settings"),
             domains: Default::default(), endpoints: Default::default(), reads_items: false, writable_dirs: Default::default() }
     }

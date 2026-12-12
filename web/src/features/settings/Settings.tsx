@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { JudgeModels, JudgeToolConfig, JudgeToolDescription, Meta, ToolAssistantSettings } from '@contract';
-import { Boxes, Check, Info, Monitor, Palette, RotateCcw, ScanLine, SlidersHorizontal } from 'lucide-react';
+import { Boxes, Check, Info, Monitor, Palette, Pause, Play, RotateCcw, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { judgeTools } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Empty, PageHeading, Skeleton, Tag } from '../../design/ui';
 import { useSwitchMotion } from '../../design/motion';
-import { accents, chooseAccent, chooseSkin, chooseTheme, defaultAccent, skinNames, themeNames, useAppearance } from '../../design/theme';
+import { accents, chooseAccent, chooseMotion, chooseSkin, chooseTheme, defaultAccent, motionChoices, skinNames, themeNames, useAppearance } from '../../design/theme';
 import type { Skin, Theme } from '../../design/theme';
 import { Failure } from '../../shared/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -107,8 +107,10 @@ function PluginSettings({ meta, params, view }: SettingsProps & { view: 'plugins
         {meta.assistants.map(assistant => <AssistantModelSettings key={`${assistant.plugin}:${assistant.revision}`} id={assistant.plugin} label={assistant.label} readOnly={readOnly} />)}</>;
 }
 
+const motionIcons = { system: Monitor, on: Play, off: Pause };
+
 function Appearance() {
-  const { theme, skin, accent } = useAppearance();
+  const { theme, skin, accent, motion } = useAppearance();
   return <div className="settings-card settings-appearance">
     <fieldset role="radiogroup" aria-labelledby="appearance-theme-label">
       <legend id="appearance-theme-label">{t.settings.theme}</legend>
@@ -147,6 +149,19 @@ function Appearance() {
           </span>
           <span>{skinNames[key]}</span>
         </label>)}
+      </div>
+    </fieldset>
+    <fieldset role="radiogroup" aria-labelledby="appearance-motion-label">
+      <legend id="appearance-motion-label">{t.settings.motion}</legend>
+      <div className="appearance-options">
+        {motionChoices.map(key => {
+          const Icon = motionIcons[key];
+          return <label key={key} className="appearance-option">
+            <input className="visually-hidden" type="radio" name="appearance-motion" value={key} checked={motion === key} onChange={() => chooseMotion(key)} />
+            <span className="appearance-sample appearance-motion" aria-hidden="true"><Icon size={24} /></span>
+            <span>{t.settings.motionOptions[key]}</span>
+          </label>;
+        })}
       </div>
     </fieldset>
     <fieldset role="radiogroup" aria-labelledby="appearance-language-label">

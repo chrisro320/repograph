@@ -108,7 +108,7 @@ div.project-search-hit { cursor: pointer; }
 .project-search-detail small { grid-area: line; min-inline-size: 0; }
 .project-search-detail[data-reason] small { animation: search-detail-reveal var(--motion-smooth) both; }
 .project-search-detail[data-reason="enter"] small:first-child,
-.project-search-detail[data-reason="exit"] .project-search-reason { animation-direction: reverse; pointer-events: none; }
+.project-search-detail[data-reason="exit"] .project-search-reason { opacity: 0; animation-direction: reverse; pointer-events: none; }
 @keyframes search-detail-reveal {
   from { clip-path: inset(0 0 100%); opacity: 0; }
   to { clip-path: inset(0); opacity: 1; }

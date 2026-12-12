@@ -13,18 +13,37 @@ export function cssTime(value: string) {
   return parseFloat(text) * (text.endsWith('ms') ? 1 : 1000);
 }
 
+export function motionEnabled() {
+  return document.documentElement.dataset.motion !== 'off';
+}
+
+export function setMotionEnabled(enabled: boolean) {
+  const root = document.documentElement;
+  const next = enabled ? 'on' : 'off';
+  const previous = root.dataset.motion;
+  if (previous === next) return;
+  root.dataset.motion = next;
+  if (previous === 'on' && !enabled) {
+    for (const animation of document.getAnimations()) {
+      if (animation.playState === 'running' && animation.playbackRate && finite(animation)) animation.finish();
+    }
+  }
+}
+
 export function spring(name: SpringName): Timing {
+  if (!motionEnabled()) return { duration: 0, easing: 'linear' };
   const style = getComputedStyle(document.documentElement);
   return { easing: style.getPropertyValue(`--spring-${name}`).trim(), duration: cssTime(style.getPropertyValue(`--spring-${name}-time`)) };
 }
 
 export function slideMotion() {
+  if (!motionEnabled()) return { duration: 0, easing: 'linear' };
   const style = getComputedStyle(document.documentElement);
   return { easing: style.getPropertyValue('--slide-easing').trim(), duration: cssTime(style.getPropertyValue('--slide-time')) };
 }
 
 export function switchIn(element: HTMLElement) {
-  switchBoxes(element, spring('smooth'));
+  if (motionEnabled()) switchBoxes(element, spring('smooth'));
 }
 
 function switchBoxes(element: HTMLElement, timing: Timing) {
@@ -98,7 +117,7 @@ function finite(animation: Animation) {
 
 function leave(node: HTMLElement, parent: Node | null, next: Node | null, saved: Snapshot) {
   queueMicrotask(() => {
-    if (node.isConnected || !parent?.isConnected) return;
+    if (!motionEnabled() || node.isConnected || !parent?.isConnected) return;
     for (const element of [node, ...node.querySelectorAll('[id]')]) element.removeAttribute('id');
     node.inert = true;
     node.style.transition = 'none';
@@ -140,10 +159,10 @@ export function usePresenceMotion<T extends HTMLElement>(ref?: RefObject<T | nul
   return useCallback((node: T | null) => {
     if (!node) return;
     if (ref) ref.current = node;
-    enter(node);
+    if (motionEnabled()) enter(node);
     return () => {
       if (ref?.current === node) ref.current = null;
-      if (node.isConnected && (!shouldLeave || shouldLeave())) leave(node, node.parentNode, node.nextSibling, snapshot(node));
+      if (motionEnabled() && node.isConnected && (!shouldLeave || shouldLeave())) leave(node, node.parentNode, node.nextSibling, snapshot(node));
     };
   }, [ref, shouldLeave]);
 }

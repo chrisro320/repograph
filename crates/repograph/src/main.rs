@@ -32,6 +32,5 @@ fn main() -> ExitCode {
 #[cfg(target_os = "linux")]
 fn run_plugin_host(mut args: impl Iterator<Item = std::ffi::OsString>) -> anyhow::Result<ExitCode> {
     let program = std::path::PathBuf::from(args.next().ok_or_else(|| anyhow::anyhow!(repograph_core::tr!("cli.message_210")))?);
-    anyhow::ensure!(program.starts_with("/plugin") && program.components().all(|c| !matches!(c, std::path::Component::ParentDir)), repograph_core::tr!("cli.message_211"));
     Ok(tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(repograph_server::run_bridge(&program, args))?)
 }

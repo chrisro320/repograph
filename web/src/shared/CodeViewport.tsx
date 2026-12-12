@@ -47,6 +47,7 @@ export function CodeViewport({ content, highlighted, line, late, pending }: {
     if (pending) { setKeepOverlay(true); return; }
     if (!keepOverlay) return;
     const timing = spring('smooth');
+    if (!timing.duration) { setKeepOverlay(false); return; }
     const out = overlay.current!.animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, fill: 'forwards' });
     const enter = [surface.current!, gutter.current!].map(node => node.animate([{ opacity: 0 }, { opacity: 1 }], timing));
     out.onfinish = () => setKeepOverlay(false);

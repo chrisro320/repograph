@@ -37,6 +37,3 @@
 .hover-preview[data-placement='dock'] .hover-preview-media > img[hidden] { display: none; }
 .hover-preview[data-placement='dock'] .hover-preview-thumbnail ~ .contact-missing[aria-busy] { display: none; }
 .hover-preview[data-placement='dock'] .hover-preview-media:has(> img:not(.hover-preview-thumbnail):not([hidden])) > .hover-preview-thumbnail { display: none; }
-@media (prefers-reduced-motion: reduce) {
-  .hover-preview:not([data-expanded]) { transition: none; }
-}

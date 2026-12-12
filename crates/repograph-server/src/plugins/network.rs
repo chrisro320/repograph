@@ -80,7 +80,24 @@ impl Broker {
 }
 impl Drop for Broker { fn drop(&mut self) { self.task.abort(); } }
 
+pub(super) const MOUNTED_NODE: &str = "/run/repograph-node/node";
+pub(super) const MOUNTED_ELECTRON: &str = "/run/repograph-node/repograph-desktop";
+
+fn valid_entry(executable: &Path, first_arg: Option<&std::ffi::OsStr>) -> bool {
+    let entry = if matches!(executable.to_str(), Some(MOUNTED_NODE | MOUNTED_ELECTRON)) {
+        let Some(script) = first_arg.map(Path::new) else { return false; };
+        if script.extension().is_none_or(|ext| ext != "mjs") { return false; }
+        script
+    } else { executable };
+    entry.strip_prefix("/plugin").is_ok_and(|relative| relative.file_name().is_some()
+        && relative.components().all(|c| matches!(c, std::path::Component::Normal(_))))
+}
+
 pub async fn run_bridge(executable: &Path, args: impl Iterator<Item = std::ffi::OsString>) -> io::Result<std::process::ExitCode> {
+    let mut args = args.peekable();
+    if !valid_entry(executable, args.peek().map(|s| s.as_os_str())) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, repograph_core::tr!("cli.message_211")));
+    }
     let endpoint = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await?;
     let proxy = format!("http://{}", endpoint.local_addr()?);
     let mut child = tokio::process::Command::new(executable).args(args).env("HTTPS_PROXY", &proxy).env("https_proxy", &proxy).env("HTTP_PROXY", &proxy).env("http_proxy", &proxy).env("NODE_USE_ENV_PROXY", "1").kill_on_drop(true).spawn()?;
@@ -103,6 +120,23 @@ pub async fn run_bridge(executable: &Path, args: impl Iterator<Item = std::ffi::
 mod tests {
     use super::*;
     use std::net::Ipv6Addr;
+    #[test]
+    fn bridge_requires_a_package_entry_even_with_a_mounted_interpreter() {
+        let valid = |exe: &str, arg: Option<&str>| valid_entry(Path::new(exe), arg.map(std::ffi::OsStr::new));
+        assert!(valid("/plugin/bin/tool", None));
+        assert!(valid("/plugin/judge.mjs", Some("estimate")));
+        for exe in ["/run/repograph-node/repograph-desktop", "/run/repograph-node/node"] {
+            assert!(valid(exe, Some("/plugin/judge.mjs")));
+            assert!(valid(exe, Some("/plugin/assistant.mjs")));
+            assert!(!valid(exe, None));
+            for arg in ["--eval", "/plugin", "../judge.mjs", "/plugin/../judge.mjs", "/plugins/judge.mjs", "/plugin/tool", "/input.mjs"] {
+                assert!(!valid(exe, Some(arg)), "{arg}");
+            }
+        }
+        for exe in ["/plugin", "/plugin/../bin/sh", "/plugins/tool", "/usr/bin/node", "/run/repograph-node/other", "/run/repograph-node/../node"] {
+            assert!(!valid(exe, Some("/plugin/judge.mjs")), "{exe}");
+        }
+    }
     #[test]
     fn only_declared_public_tls_destinations_are_reachable() {
         let domains = [String::from("models.example.org")];

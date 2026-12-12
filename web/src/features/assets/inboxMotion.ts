@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { spring } from '../../design/motion';
+import { motionEnabled, spring } from '../../design/motion';
 
 export interface Shown<T> { item: T; key: string; leaving: boolean }
 interface Presence<T> { scope: string; signature: string; shown: Shown<T>[] }
@@ -15,7 +15,8 @@ export function usePresence<T>(items: T[] | null, keyOf: (item: T) => string, sc
     const next = (items ?? []).map(item => ({ item, key: keyOf(item), leaving: false }));
     const present = new Set(next.map(entry => entry.key));
     const merged: Shown<T>[] = [];
-    if (state.scope === scope) {
+    const animate = state.scope === scope && motionEnabled();
+    if (animate) {
       let cursor = 0;
       for (const entry of state.shown) {
         if (!present.has(entry.key)) { merged.push({ ...entry, leaving: true }); continue; }
@@ -27,7 +28,7 @@ export function usePresence<T>(items: T[] | null, keyOf: (item: T) => string, sc
       }
       merged.push(...next.slice(cursor));
     }
-    current = { scope, signature: signature ?? '', shown: state.scope === scope ? merged : next };
+    current = { scope, signature: signature ?? '', shown: animate ? merged : next };
     setState(current);
   }
   const leaving = current.shown.some(entry => entry.leaving);
@@ -53,7 +54,7 @@ export function useListMotion(list: RefObject<HTMLElement | null>, scope: string
     const root = list.current;
     const memory = tops.current;
     if (!root) { memory.positions = new Map(); return; }
-    const settled = memory.scope === scope && memory.positions.size > 0;
+    const settled = motionEnabled() && memory.scope === scope && memory.positions.size > 0;
     const move = spring('snappy'), enter = spring('smooth');
     const positions = new Map<string, number>();
     for (const row of root.querySelectorAll<HTMLElement>(':scope > li[data-key]')) {

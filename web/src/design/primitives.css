@@ -10,6 +10,14 @@ button:disabled { cursor: not-allowed; opacity: .58; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 :where(a, button, summary, input, select, textarea, [role='option'], [role='treeitem'], .select-row) { transition: color var(--motion-snappy), background-color var(--motion-snappy), border-color var(--motion-snappy), box-shadow var(--motion-snappy); }
 :root[data-theme-switching] *, :root[data-theme-switching] *::before, :root[data-theme-switching] *::after { transition: none !important; }
+:root[data-motion='off'] *,
+:root[data-motion='off'] *::before,
+:root[data-motion='off'] *::after,
+:root[data-motion='off'] *::backdrop {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-motion='off'] details::details-content { transition: none !important; }
 [data-leaving] { pointer-events: none; }
 details::details-content { block-size: 0; overflow: clip; overflow-clip-margin: 4px; transition: block-size var(--motion-smooth), content-visibility var(--motion-smooth) allow-discrete; }
 details[open]::details-content { block-size: auto; }
@@ -133,7 +141,8 @@ code, kbd, pre { font-family: var(--font-code); }
 [data-resizing], [data-resizing] * { cursor: col-resize !important; user-select: none !important; }
 .atlas-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr)); gap: var(--space-4); list-style: none; padding: 0; margin: 0; }
 .atlas-card { min-inline-size: 0; border: 1px solid var(--line); border-radius: var(--card-radius); background: var(--surface); box-shadow: var(--card-shadow); transition: transform var(--motion-snappy), border-color var(--motion-snappy), background-color var(--motion-snappy); }
-.atlas-card:is(:hover, :focus-within) { transform: translateY(-2px); border-color: var(--line-strong); background: var(--raised); }
+.atlas-card:is(:hover, :focus-within) { border-color: var(--line-strong); background: var(--raised); }
+:root[data-motion='on'] .atlas-card:is(:hover, :focus-within) { transform: translateY(-2px); }
 .atlas-card-body { display: flex; flex-direction: column; align-items: start; gap: var(--space-2); min-inline-size: 0; min-block-size: 100%; aspect-ratio: var(--card-aspect); padding: var(--space-4); }
 .atlas-card-body h3 { margin: 0; color: var(--ink); font: 500 1.17rem/1.45 var(--font-display); overflow-wrap: anywhere; }
 .atlas-card-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); width: 100%; margin-block-start: auto; color: var(--muted); font-size: var(--xs); }

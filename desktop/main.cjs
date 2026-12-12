@@ -71,6 +71,9 @@ function openInBrowser({ server, profile }) {
 }
 module.exports = { choosePath, projectClipboard, allowClipboardWrite, editMenu, openInBrowser };
 
+if (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE && process.env.APPDIR === path.dirname(process.execPath)) {
+  app.setDesktopName('io.repograph.AppImage.desktop');
+}
 if (process.env.WAYLAND_DISPLAY) app.commandLine.appendSwitch('ozone-platform', 'wayland');
 if (process.env.REPOGRAPH_DESKTOP_DEVTOOLS === '1') {
   app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');

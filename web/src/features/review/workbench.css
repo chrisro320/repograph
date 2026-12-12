@@ -3,8 +3,8 @@
 
 .dialog:has(.review-workbench) { --bench-backdrop-veil: rgb(10 11 14 / 94%); inline-size: min(1512px, 94vw); block-size: min(940px, 90dvh); max-block-size: none; border: 0; border-radius: var(--card-radius); background: transparent; box-shadow: none; overflow: visible; opacity: 1; translate: 0 0; scale: 1; transition: none; }
 .dialog:has(.review-workbench)::backdrop { opacity: 0; transition: none; background: var(--bench-backdrop-veil); backdrop-filter: blur(12px); will-change: opacity; }
-.dialog[data-review-ready]:has(.review-workbench)[open]:not([data-leaving])::backdrop { animation: workbench-backdrop-enter var(--motion-smooth) both; }
-.dialog[data-review-ready]:has(.review-workbench)[open]:not([data-leaving]) > .dialog-inner { animation: workbench-shell-enter var(--motion-smooth) both; }
+.dialog[data-review-ready]:has(.review-workbench)[open]:not([data-leaving])::backdrop { opacity: 1; animation: workbench-backdrop-enter var(--motion-smooth) both; }
+.dialog[data-review-ready]:has(.review-workbench)[open]:not([data-leaving]) > .dialog-inner { opacity: 1; animation: workbench-shell-enter var(--motion-smooth) both; }
 .dialog:has(.review-workbench)[data-leaving] { animation: none; opacity: 1; }
 .dialog:has(.review-workbench)[data-leaving]::backdrop { animation: workbench-backdrop-exit var(--motion-snappy) forwards; }
 .dialog:has(.review-workbench)[data-leaving] > .dialog-inner { animation: workbench-shell-exit var(--motion-snappy) forwards; }

@@ -127,6 +127,7 @@ pub struct Program {
     pub timeout_ms: u64,
     pub package: Option<PathBuf>,
     pub bundled_path: Option<PathBuf>,
+    pub accepts_locale: bool,
     pub settings: PathBuf,
     pub domains: Arc<[String]>,
     pub endpoints: Arc<[String]>,
@@ -592,6 +593,7 @@ impl Registry {
             let program = Program {
                 id: id.to_owned(), revision: p.current.key.to_string(), path: dir.join(file), timeout_ms: m.timeout_ms,
                 package: Some(dir), bundled_path, settings: self.data.join("settings").join(id),
+                accepts_locale: !(id == "decisions" && m.version == "1.4" && m.name.plain().is_some()),
                 domains: m.declared_domains().map(str::to_owned).collect(),
                 endpoints: if m.accepts_sources() { s.sources.get(id).into_iter().flat_map(|o| o.values()).filter_map(|o| authority(o)).map(str::to_owned).collect::<BTreeSet<_>>().into_iter().collect() } else { Arc::default() },
                 reads_items: m.permissions.iter().any(|p| p.kind == PermissionKind::Read), writable_dirs: Arc::default(),
@@ -607,6 +609,7 @@ impl Registry {
         point.ensure_runnable()?;
         let writable_dirs = self.state_dirs(p)?.into();
         let program = Program { id: id.to_owned(), revision: registered_key(p), path: p.path.clone(), timeout_ms: p.timeout_ms,
+            accepts_locale: true,
             package: None, bundled_path: None, settings: self.legacy_file.parent().expect("registration directory").to_owned(), domains: Arc::default(), endpoints: Arc::default(), reads_items: true, writable_dirs };
         Ok(PointProgram { program, point, manifest: None, capabilities: NegotiatedCapabilities::default(), exec_paths, missing_exec: Vec::new() })
     }

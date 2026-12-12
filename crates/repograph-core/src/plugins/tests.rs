@@ -92,6 +92,24 @@ fn specification_manifests_and_lifecycles_match() {
 }
 
 #[test]
+fn only_legacy_decisions_14_omits_the_request_locale() {
+    let manifest = PLUGIN.replace("inspection", "decisions").replace("1.0", "1.4").replace("\"check\"", "\"judge\"");
+    for (source_text, accepts_locale) in [
+        (manifest.clone(), false),
+        (manifest.replace("decisions", "other"), true),
+        (manifest.replace("1.4", "1.5"), true),
+        (manifest.replace("\"檢查工具\"", "{ en = 'Classification' }"), true),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (registry, source) = fixture(tmp.path());
+        let plugin = install(&registry, &source, &source_text);
+        registry.enable(&plugin.id, true, &plugin.revision).unwrap();
+        assert_eq!(registry.resolve(&plugin.id).unwrap().accepts_locale, accepts_locale);
+        assert_eq!(registry.resolve_tool(&plugin.id).unwrap().0.accepts_locale, accepts_locale);
+    }
+}
+
+#[test]
 fn decisions_manifest_retains_its_legacy_shape() {
     let decisions = Manifest::parse(include_str!("../../../../runners/decisions/plugin.toml")).unwrap();
     assert!(decisions.has_point(Point::Judge));

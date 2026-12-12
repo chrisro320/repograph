@@ -1,12 +1,17 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { t } from '../i18n';
+import { motionEnabled, setMotionEnabled } from './motion';
 
 export type Theme = 'paper' | 'stone';
 export type Skin = 'solid' | 'satin' | 'glass' | 'smoked' | 'crystal';
 export type Accent = keyof typeof t.settings.accents;
 export const defaultAccent: Accent = 'coral';
 export const accents = Object.keys(t.settings.accents) as Accent[];
+export const motionChoices = ['system', 'on', 'off'] as const;
+type Motion = typeof motionChoices[number];
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const motionKey = 'repograph.motion';
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const themeKey = 'repograph.theme';
 const skinKey = 'repograph.skin';
@@ -28,6 +33,7 @@ let appearance = {
   dark: media.matches,
   skin: stored<Skin>(skinKey, skins) ?? 'solid',
   accent: stored(accentKey, accents) ?? defaultAccent,
+  motion: stored(motionKey, motionChoices) ?? 'system',
 };
 const listeners = new Set<() => void>();
 function update(next: Partial<typeof appearance>) {
@@ -35,6 +41,11 @@ function update(next: Partial<typeof appearance>) {
   listeners.forEach(listener => listener());
 }
 media.addEventListener('change', event => update({ dark: event.matches }));
+function applyMotion(choice: Motion) {
+  setMotionEnabled(choice === 'system' ? !reducedMotion.matches : choice === 'on');
+}
+applyMotion(appearance.motion);
+reducedMotion.addEventListener('change', () => applyMotion(appearance.motion));
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const snapshot = () => appearance;
 
@@ -42,7 +53,7 @@ function persist(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch {}
 }
 function transition(apply: () => void) {
-  if (typeof document.startViewTransition !== 'function') { apply(); return; }
+  if (!motionEnabled() || typeof document.startViewTransition !== 'function') { apply(); return; }
   document.startViewTransition(() => flushSync(apply));
 }
 export function chooseTheme(next: Theme) {
@@ -57,11 +68,16 @@ export function chooseAccent(accent: Accent) {
   persist(accentKey, accent);
   update({ accent });
 }
+export function chooseMotion(motion: Motion) {
+  persist(motionKey, motion);
+  applyMotion(motion);
+  update({ motion });
+}
 
 export function useAppearance() {
-  const { choice, dark, skin, accent } = useSyncExternalStore(subscribe, snapshot);
+  const { choice, dark, skin, accent, motion } = useSyncExternalStore(subscribe, snapshot);
   const theme: Theme = choice ?? (dark ? 'stone' : 'paper');
-  return { theme, skin, accent };
+  return { theme, skin, accent, motion };
 }
 
 export function useTheme() {
