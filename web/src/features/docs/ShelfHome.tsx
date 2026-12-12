@@ -58,12 +58,12 @@ export function ShelfHome({ index, sections, repoRoot, location, meta, taxonomy 
       <section className="doc-current" aria-label={t.docs.currentFinal}>
         <div className="doc-current-heading"><h2 className="doc-section-label"><BookOpen size={16} aria-hidden="true" />{t.docs.current}</h2>
           <a href={href('docs', { all: 1, maturity: 'settled' })}>{t.docs.settledOnly} <small>{t.docs.count(index.counts.settled)}</small><ArrowRight size={14} /></a></div>
-        {index.current?.length ? <ul>{index.current.map(doc => <li key={doc.path}><a className="select-row" data-doc-path={doc.path} title={doc.path} href={href('docs', { path: doc.path, all: 1, maturity: 'settled' })}>
+        {index.current?.length ? <ul>{index.current.map(doc => <li key={doc.path}><a className="select-row" data-doc-path={doc.path} href={href('docs', { path: doc.path, all: 1, maturity: 'settled' })}>
           <span>{doc.title}</span><ChevronRight size={16} aria-hidden="true" /></a></li>)}</ul> : <p className="doc-empty-note">{index.counts.settled ? t.docs.noCurrentFinal : t.docs.noFinal}</p>}
       </section>
       <section aria-label={t.docs.recent}><h2 className="doc-section-label"><Clock3 size={16} aria-hidden="true" />{t.docs.recent}</h2>
         {index.recent.length ? <ul className="doc-recent">{index.recent.map(doc => <li key={doc.path}>
-          <a data-doc-path={doc.path} href={href('docs', { path: doc.path })} title={doc.path}><span>{doc.title}</span>
+          <a data-doc-path={doc.path} href={href('docs', { path: doc.path })}><span title={doc.title}>{doc.title}</span>
             <time dateTime={doc.mtime} title={fullDate.format(new Date(doc.mtime))}>{shortDate.format(new Date(doc.mtime))}</time></a>
         </li>)}</ul> : <p className="doc-empty-note">{t.docs.noMarkdown}</p>}
       </section>
@@ -76,7 +76,7 @@ export function ShelfHome({ index, sections, repoRoot, location, meta, taxonomy 
         <a className="atlas-card doc-bookcase" href={href('docs', { shelf: shelfKey('', group.id) })}>
           <div><BookOpen className="doc-bookcase-mark" size={20} strokeWidth={1.5} aria-hidden="true" />
             <span className="doc-bookcase-count">{t.docs.count(shelfCount(group.counts))}</span></div>
-          <h3>{group.label}</h3>{group.latest && <p title={group.latest}>{t.docs.recentValue(group.latest)}</p>}
+          <h3>{group.label}</h3>{group.latest && <p title={t.docs.recentValue(group.latest)}>{t.docs.recentValue(group.latest)}</p>}
         </a></li>)}</ul></section>}
     {uncategorized > 0 && <a className="doc-uncategorized-link" href={href('docs', { shelf: 'uncategorized' })}><FolderOpen size={16} aria-hidden="true" />
       {t.docs.uncategorizedAndSuggestions} <small>{t.docs.count(uncategorized)}</small><ChevronRight size={16} aria-hidden="true" /></a>}

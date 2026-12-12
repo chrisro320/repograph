@@ -43,7 +43,7 @@ export function AssetPlate({ asset, stamp, navigation, choice, reviewFields, dra
       {stamp?.path === asset.path && stamp.status === asset.status && <Stamp key={stamp.revision} label={statusOptions[asset.status]} positive={asset.status === 'approved'} />}
     </span>
     {reason && <span id={id} className={choice ? 'plate-lock-note' : 'visually-hidden'}>{reason}</span>}
-    <span className="plate-caption"><span className="plate-name" title={asset.path}>{asset.name}</span><StatusDot quiet label={status} tone={tones[asset.status]} /></span>
+    <span className="plate-caption"><span className="plate-name" title={asset.name}>{asset.name}</span><StatusDot quiet label={status} tone={tones[asset.status]} /></span>
   </>;
   return <StackPlate card={{ path: asset.path, title: asset.name, category: asset.category, memberOf: asset.set }} className={`atlas-card plate${drag?.dragging ? ' is-dragging' : ''}`}>
     {choice ? <button type="button" className="plate-link" tabIndex={tab} data-plate-path={asset.path} data-select-path={asset.path} aria-pressed={choice.picked} aria-label={t.assets.plates.selectWithStatus(asset.path, status)}

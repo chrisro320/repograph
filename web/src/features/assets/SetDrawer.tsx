@@ -251,7 +251,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
           </div>}
           <h3>{t.assets.sets.manageMembers}</h3>
           <MemberList className="set-edit-list">{set.items.map(item => <li key={item.path} data-flip={item.path}>
-            <span title={item.path}>{item.name}</span>
+            <span title={item.name}>{item.name}</span>
             <div className="suggestion-actions">
               <select aria-label={t.assets.sets.roleOf(item.name)} value={set.roles[item.path] ?? ''} disabled={locked}
                 onChange={event => patch({ roles: { [item.path]: event.target.value || null } })}>
@@ -323,7 +323,7 @@ function SimilarMembers({ id, locked, writeReason, onAdd }: { id: string; locked
       </div>
       <ul>{items.map(item => <li key={item.path}>
         <SetThumb item={item} kind={item.kind} />
-        <span className="set-similar-name" title={item.path}>{item.name}
+        <span className="set-similar-name" title={item.name}>{item.name}
           {item.source === 'same_folder'
             ? <small className="set-similar-folder" title={t.assets.sets.sameSubjectFolder(item.match)}>{t.assets.sets.sameFolder}</small>
             : <small title={item.match}>{t.assets.sets.similarTo(item.match.split('/').at(-1) ?? '')}</small>}

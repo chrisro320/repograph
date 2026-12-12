@@ -313,7 +313,7 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
     <span className="atlas-directory-link tree-row-content">
       <Icon size={16} aria-hidden="true" className="tree-icon" />
       {folder && path ? <a className="atlas-directory-label tree-name tree-folder-link" href={props.link(path)} tabIndex={-1} title={t.tree.viewPathImpact(path)}
-        onClick={event => event.stopPropagation()}>{name}</a> : <span className="atlas-directory-label tree-name" title={path || name}>{name}</span>}
+        onClick={event => event.stopPropagation()}>{name}</a> : <span className="atlas-directory-label tree-name" title={name}>{name}</span>}
       {annotation && <span className="tree-purpose" data-kind={annotation.kind} title={annotation.title}>{annotation.text}</span>}
     </span>
     {folder && path && props.importTo && <>

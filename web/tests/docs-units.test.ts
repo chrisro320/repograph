@@ -23,6 +23,19 @@ test('only duplicate reading-card titles carry their shortest distinguishing par
   assert.match(html, /<h3>TASK\.md<\/h3><small>south\/maps<\/small>/);
   assert.doesNotMatch(html, /<small>journal<\/small>/);
 });
+
+test('reading lists preview new prose only, never a path or content already on the card', () => {
+  const entry = doc('archive/layer.md', { title: 'Layer specification', excerpt: 'Older exports baked a single image.' });
+  const render = (list: boolean, excerpt: string, snippet?: string) => renderToStaticMarkup(createElement(DocShelf, {
+    docs: [{ ...entry, excerpt, snippet }], maturity: null, shelf: '', list,
+  }));
+  assert.ok(render(true, entry.excerpt).includes(`title="${entry.excerpt}"`));
+  for (const html of [render(false, entry.excerpt), render(true, entry.excerpt, 'Older exports'), render(true, ''),
+    render(true, entry.path), render(true, entry.title)]) {
+    assert.doesNotMatch(html, /<a [^>]*title=/);
+  }
+});
+
 const first: UnitSummary = { type: 'visits', id: 'visits/六月 & 七月', title: '海岸紀錄', status: 'open', status_label: '整理中', group: 'open', docs: 2, media: 1, files: 4, bytes: 100, mtime };
 const second: UnitSummary = { ...first, id: 'visits/earlier', status: null, status_label: null, group: 'other', docs: 1 };
 const types: UnitType[] = [

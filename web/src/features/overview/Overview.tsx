@@ -559,7 +559,6 @@ function CategoryCatalog({ taxonomy, active, params }: { taxonomy: Taxonomy; act
         key={n.id}
         className="cat-tile"
         href={n.to}
-        title={taxNode ? undefined : n.label}
         onPointerEnter={taxNode ? event => preview.enter({ node: taxNode, anchor: event.currentTarget }, event) : undefined}
         onPointerLeave={taxNode ? event => preview.leave(event.currentTarget) : undefined}
         onClick={() => preview.dismiss()}
@@ -567,7 +566,7 @@ function CategoryCatalog({ taxonomy, active, params }: { taxonomy: Taxonomy; act
         <span className="cat-cover" aria-hidden="true">
           {n.cover ? <ContactImage path={n.cover.path} kind="image" mtime={n.cover.mtime} w={128} eager /> : <Folder size={24} />}
         </span>
-        <strong>{n.label}</strong>
+        <strong title={taxNode ? undefined : n.label}>{n.label}</strong>
         <span className="cat-count">{scope === 'assets' ? t.overview.assetCount(n.count) : t.overview.fileCount(n.count)}
           {n.suggested > 0 && <b className="pending-ink" aria-label={t.overview.pendingItems(n.suggested)}>+{number.format(n.suggested)}</b>}
         </span>
@@ -607,8 +606,8 @@ function KeyDocuments({ docs, meta }: { docs: KeyDoc[]; meta: Meta }) {
     <Plus size={14} aria-hidden="true" />{docs.length ? t.overview.addKeyDoc : t.overview.pickKeyDoc}</button>;
   return <>
     {docs.length ? <div className="doc-chips" aria-label={t.overview.keyDocs}>{docs.map(d => d.exists ?
-      <a className="doc-chip" key={d.path} title={`${d.title} · ${d.path}`} href={href('docs', { path: d.path })}>
-        <FileText size={14} aria-hidden="true" /><span>{d.title}</span></a> :
+      <a className="doc-chip" key={d.path} href={href('docs', { path: d.path })}>
+        <FileText size={14} aria-hidden="true" /><span title={d.title}>{d.title}</span></a> :
       <span key={d.path} className="doc-chip missing" title={d.path}><span>{t.overview.missingDoc(d.title)}</span>
         {editable && <button type="button" className="icon-button doc-chip-remove" disabled={busy} aria-label={t.overview.removeNamedKeyDoc(d.title)} title={t.overview.removeKeyDoc}
           onClick={() => void save(paths.filter(path => path !== d.path), t.overview.removeKeyDocAction)}><X size={14} aria-hidden="true" /></button>}</span>)}

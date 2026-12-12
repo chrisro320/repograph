@@ -27,13 +27,13 @@ function Branch({ group, parent, depth, maturity, shelf }: Scope & { group: DocS
   useEffect(() => { if (inBranch) setExpanded(true); }, [inBranch, shelf]);
   return <li><div className="atlas-directory-row select-row" style={{ '--atlas-depth': depth } as CSSProperties}>
     {group.children.length > 0 && <AtlasDirectoryDisclosure label={group.label} expanded={expanded} onToggle={() => setExpanded(open => !open)} />}
-    <a className="atlas-directory-link" data-row-primary href={href('docs', { maturity, shelf: key })} aria-current={selected ? 'location' : undefined} title={group.label}
+    <a className="atlas-directory-link" data-row-primary href={href('docs', { maturity, shelf: key })} aria-current={selected ? 'location' : undefined}
       onClick={event => {
         if (!group.children.length || event.currentTarget.hash !== window.location.hash || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         setExpanded(open => !open);
       }}>
-      <span className="atlas-directory-label">{group.label}</span><AtlasDirectoryCount count={shelfCount(group.counts, maturity)} /></a>
+      <span className="atlas-directory-label" title={group.label}>{group.label}</span><AtlasDirectoryCount count={shelfCount(group.counts, maturity)} /></a>
   </div>{expanded && group.children.length > 0 && <ul className="atlas-directory-list">{group.children.map(child => <Branch key={child.id} group={child} parent={key} depth={depth + 1} maturity={maturity} shelf={shelf} />)}</ul>}</li>;
 }
 

@@ -357,9 +357,9 @@ export function GalleryCategoryRail({
                 toggleRow(row.id);
               }}
               onKeyDown={editable && !editingHere ? event => handleNodeContextKey(event, node, row.depth) : undefined}
-              aria-current={value === row.id ? 'location' : undefined} title={visuals ? undefined : node.note ? `${row.label} — ${node.note}` : row.label}>
+              aria-current={value === row.id ? 'location' : undefined} title={!visuals && node.note ? `${row.label} — ${node.note}` : undefined}>
               <span className="category-rail-label">
-                <span className="atlas-directory-label">{row.label}</span>
+                <span className="atlas-directory-label" title={visuals || node.note ? undefined : row.label}>{row.label}</span>
                 {activeJob && (
                   <span className="category-rail-job" title={t.assets.taxonomy.theModelIsRehomingAssetsInTheBackground}>
                     <LoaderCircle size={14} className="spinning" aria-hidden="true" />

@@ -81,7 +81,7 @@ test('member dock frames stay inside the viewport and clear the entire group', (
   }
 });
 
-test('pointer tooltips track both axes, prefer above and flip below near the top', () => {
+test('resting pointer tooltips prefer above and flip below near the top', () => {
   const viewport = { width: 1000, height: 700 }, size = { width: 200, height: 40 };
   assert.deepEqual(pointerTooltip({ x: 500, y: 400 }, size, viewport), { x: 400, y: 352, maxHeight: 40 });
   assert.deepEqual(pointerTooltip({ x: 540, y: 430 }, size, viewport), { x: 440, y: 382, maxHeight: 40 });
