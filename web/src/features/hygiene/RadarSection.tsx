@@ -6,6 +6,7 @@ import type { Hygiene } from '@contract';
 import { useSwitchMotion } from '../../design/motion';
 import { Empty, Panel, PanelHeading } from '../../design/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
+import { number } from '../../shared/format';
 import { selectPage } from './model';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
@@ -30,14 +31,29 @@ export function Pager({ page, pages, label, link }: PagerProps) {
   </nav>;
 }
 
-interface ListProps<T> extends SectionProps {
+const scopeReasons = { extension: t.hygiene.text.extensionUnset, too_large: t.hygiene.text.tooLarge } as const;
+const scopeCount = ({ ext, files }: { ext: string; files: number }) => `${ext || t.hygiene.text.noExtension} ${number.format(files)}`;
+
+function Coverage({ analysed, skipped }: Hygiene['ref_scope']) {
+  const [read, missed] = [analysed, skipped].map(rows => t.hygiene.dynamic.shortFiles(rows.reduce((sum, row) => sum + row.files, 0)));
+  return <details className="radar-coverage">
+    <summary>{t.hygiene.dynamic.analyzed(read)} · {t.hygiene.dynamic.skipped(missed)}</summary>
+    <div>{t.hygiene.dynamic.analyzed(t.hygiene.dynamic.list(analysed.map(scopeCount)) || t.hygiene.text.none)}</div>
+    <div>{t.hygiene.dynamic.skipped(t.hygiene.dynamic.list(skipped.map(row => t.hygiene.dynamic.scopeReason(scopeCount(row), scopeReasons[row.reason]))) || t.hygiene.text.none)}</div>
+  </details>;
+}
+
+interface ListProps<T> extends Pick<SectionProps, 'header' | 'route'> {
+  report: Pick<Hygiene, 'state'>;
   items: readonly T[];
   identify: (item: T) => string;
   title: string;
   count: string;
   note?: ReactNode;
   filters?: ReactNode;
-  visuals?: (route: RadarRoute) => ReactNode;
+  scope?: Hygiene['ref_scope'];
+  isFolder?: (item: T) => boolean;
+  placeholder?: ReactNode;
   columns: [string, string, string];
   empty: string;
   row: (item: T) => ReactNode;
@@ -45,16 +61,16 @@ interface ListProps<T> extends SectionProps {
   detailMotion?: boolean;
 }
 
-export function RadarSection<T>({ header, report, route, items, identify, title, count, note, filters, visuals, columns, empty, row, detail, detailMotion = true }: ListProps<T>) {
+export function RadarSection<T>({ header, report, route, items, identify, title, count, note, filters, scope, isFolder, placeholder, columns, empty, row, detail, detailMotion = true }: ListProps<T>) {
   const list = selectPage(items, identify, route);
   const current = { ...route, page: list.page };
   const selected = list.selection === undefined ? null : identify(list.selection);
-  const folder = route.section === 'hotspots';
-  const file = !folder && route.section !== 'duplicates';
+  const folder = list.selection !== undefined && isFolder?.(list.selection);
+  const file = route.section !== 'duplicates';
   const listContent = useRef<HTMLDivElement>(null);
   const panelTop = useRef<HTMLDivElement>(null);
   const position = list.selection === undefined ? undefined : list.start + list.items.indexOf(list.selection);
-  useSwitchMotion(listContent, `${route.orphan}:${route.noise}:${list.page}`);
+  useSwitchMotion(listContent, `${route.orphan}:${route.noise}:${route.drift}:${route.dir}:${list.page}`);
   useSwitchMotion(panelTop, detailMotion ? selected !== null ? `item:${selected}` : route.selected ? `missing:${route.selected}` : null : undefined);
   useEffect(() => {
     if (route.selected && window.matchMedia('(max-width: 780px)').matches) panelTop.current?.focus();
@@ -63,35 +79,38 @@ export function RadarSection<T>({ header, report, route, items, identify, title,
     <section className="work-main radar-page" aria-label={t.hygiene.text.healthRadar}>
       {header}
       <div className="radar-section-body">
-      <div className="radar-section-head"><div><h2>{title}</h2><span className="radar-count">{report.state !== 'ready' ? t.hygiene.dynamic.current(count) : count}</span></div>
+      <div className="radar-section-head"><div><h2>{title}</h2>{count && <span className="radar-count">{report.state !== 'ready' ? t.hygiene.dynamic.current(count) : count}</span>}</div>
         <div className="radar-toolbar">{filters}<Pager {...list} label={t.hygiene.text.cluePages} link={page => radarHref(current, { page })} /></div></div>
-      {note && <p className="radar-note">{note}</p>}
-      {report.state === 'ready' && visuals?.({ ...current, selected })}
+      {note && <div className="radar-note">{note}</div>}
+      {scope && <Coverage {...scope} />}
       <div ref={listContent}>
-      {!list.items.length ? <Empty title={report.state === 'ready' ? empty : t.hygiene.text.noSectionResults}>
+      {placeholder ?? (!list.items.length ? <Empty title={report.state === 'ready' ? empty : t.hygiene.text.noSectionResults}>
         {report.state === 'error' ? t.hygiene.text.healthStopped : report.state !== 'ready' ? t.hygiene.text.healthRunning : undefined}
       </Empty> : <SlidingSelection className="radar-table" data-radar-list={route.section} options=".select-row">
         <div className="radar-grid radar-columns" aria-hidden="true"><span>{t.hygiene.text.order}</span>{columns.map(col => <span key={col}>{col}</span>)}<span /></div>
         <ol start={list.start + 1} aria-label={title}>
           {list.items.map((item, i) => {
             const key = identify(item);
+            const directory = isFolder?.(item);
             return <li key={key}><a className="radar-grid radar-row select-row" href={radarHref(current, { selected: key })} aria-current={key === selected ? 'true' : undefined}
-              data-file-path={file ? key : undefined} data-folder-path={folder ? key : undefined}
+              data-file-path={file && !directory ? key : undefined} data-folder-path={directory ? key : undefined}
               aria-controls="radar-inspector" data-radar-row={key}>
-              <span className="radar-number" aria-hidden="true">{String(list.start + i + 1).padStart(2, '0')}</span>{row(item)}<ChevronRight className="radar-chevron" size={16} aria-hidden="true" />
-            </a></li>;
+              <span className="radar-number" aria-hidden="true">{String(list.start + i + 1).padStart(2, '0')}</span>{row(item)}
+              {!isFolder && <ChevronRight className="radar-chevron" size={16} aria-hidden="true" />}
+            </a>{directory && <a className="radar-drill" href={radarHref(current, { dir: key })} aria-label={t.hygiene.dynamic.open(key)} title={t.hygiene.text.openFolder}>
+              <ChevronRight size={16} aria-hidden="true" /></a>}</li>;
           })}
         </ol>
-      </SlidingSelection>}
+      </SlidingSelection>)}
       </div>
       </div>
     </section>
     <Panel label={t.hygiene.text.checkDetails} className="radar-panel">
       <div id="radar-inspector" data-radar-inspect={selected ?? ''} ref={panelTop} tabIndex={-1}
-        data-file-path={file ? selected ?? undefined : undefined} data-folder-path={folder ? selected ?? undefined : undefined}>
+        data-file-path={file && !folder ? selected ?? undefined : undefined} data-folder-path={folder ? selected ?? undefined : undefined}>
         {list.selection !== undefined ? detail(list.selection, { ...current, selected }, position) : <>
           <PanelHeading kicker={t.hygiene.text.projectHealth}>{t.hygiene.text.checkDetails}</PanelHeading>
-          {route.selected && <Empty title={t.hygiene.text.missingClue}><code>{route.selected}</code><br />
+          {!placeholder && route.selected && <Empty title={t.hygiene.text.missingClue}><code>{route.selected}</code><br />
             <a className="arrow-link" href={radarHref(current, { selected: null })}>{t.hygiene.text.backToList}</a></Empty>}
         </>}
       </div>

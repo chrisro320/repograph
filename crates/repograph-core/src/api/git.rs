@@ -36,8 +36,20 @@ pub struct LogEntry {
 }
 #[derive(Debug, Serialize)]
 pub struct GitLog {
-    pub commits: Vec<LogEntry>,
+    pub commits: Vec<GitLogEntry>,
     pub has_more: bool,
+    pub branches: Vec<String>,
+    pub lanes: Option<Vec<Option<String>>>,
+}
+#[derive(Debug, Serialize)]
+pub struct GitLogEntry {
+    #[serde(flatten)]
+    pub entry: LogEntry,
+    pub parents: Vec<String>,
+    pub body_preview: String,
+    pub decorations: String,
+    pub sample_paths: Vec<String>,
+    pub cached_summary: Option<String>,
 }
 #[derive(Debug, Serialize)]
 pub struct CommitFile {

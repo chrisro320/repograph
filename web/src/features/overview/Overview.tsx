@@ -585,7 +585,14 @@ function CategoryCatalog({ taxonomy, active, params }: { taxonomy: Taxonomy; act
         <ChevronRight className="cat-arrow" size={16} aria-hidden="true" />
       </a>;
     })}</div> : <p className="muted">{t.overview.noCategoriesOrZones}</p>}
-    {visuals && <CategoryPreviewPopover controller={preview} onSelect={entry => { window.location.hash = href('assets', { category: entry.id }); }} />}
+    {visuals && <CategoryPreviewPopover controller={preview} onSelect={entry => { window.location.hash = categoryHref('assets', [entry]); }} />}
+  </>;
+}
+
+function KeyDocStatus({ doc }: { doc: KeyDoc }) {
+  return <>
+    {doc.maturity === 'archived' && <small className="doc-chip-status">{t.overview.keyDocArchived}</small>}
+    {doc.has_newer_version && <small className="doc-chip-status">{doc.newer_version_missing ? t.overview.keyDocNewerMissing : t.overview.keyDocNewer}</small>}
   </>;
 }
 
@@ -619,8 +626,8 @@ function KeyDocuments({ docs, meta }: { docs: KeyDoc[]; meta: Meta }) {
   return <>
     {docs.length ? <div className="doc-chips" aria-label={t.overview.keyDocs}>{docs.map(d => d.exists ?
       <a className="doc-chip" key={d.path} href={href('docs', { path: d.path })}>
-        <FileText size={14} aria-hidden="true" /><span title={d.title}>{d.title}</span></a> :
-      <span key={d.path} className="doc-chip missing" data-copy-path={d.path} title={d.path}><span>{t.overview.missingDoc(d.title)}</span>
+        <FileText size={14} aria-hidden="true" /><span title={d.title}>{d.title}</span><KeyDocStatus doc={d} /></a> :
+      <span key={d.path} className="doc-chip missing" data-copy-path={d.path} title={d.path}><span>{t.overview.missingDoc(d.title)}</span><KeyDocStatus doc={d} />
         {editable && <button type="button" className="icon-button doc-chip-remove" disabled={busy} aria-label={t.overview.removeNamedKeyDoc(d.title)} title={t.overview.removeKeyDoc}
           onClick={() => void save(paths.filter(path => path !== d.path), t.overview.removeKeyDocAction)}><X size={14} aria-hidden="true" /></button>}</span>)}
       {add}</div>

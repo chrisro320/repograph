@@ -275,6 +275,11 @@ export const assets = {
   gallery: {
     label3dModel: '3D 模型',
     includeArchived: '一併顯示已封存',
+    folders: '資料夾',
+    thisCategoryOnly: '僅此分類',
+    includeChildren: '包含子分類',
+    searchIncludesChildren: '搜尋範圍包含子分類',
+    noDirectAssets: '目前沒有直接歸入此分類的素材。',
     anyUsage: '不限使用情況',
     anyReviewStatus: '不限審閱狀態',
     anyProjectZone: '不限專案區域',

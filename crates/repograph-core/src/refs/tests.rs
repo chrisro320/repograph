@@ -327,7 +327,8 @@ fn inbound_exact_via_dir_inside_and_outbound_subtree() {
             .count(),
         2
     );
-    assert_eq!(index.usage("assets/nested/tile.png").inbound, 4);
+    let usage = index.usage("assets/nested/tile.png");
+    assert_eq!((usage.inbound, usage.via_dir, usage.used), (2, 2, true));
     let d = index.query(&repo, "assets/nested");
     assert_eq!(d.outbound.len(), 1);
     for (how, n) in [
@@ -422,6 +423,29 @@ fn package_public_then_package_then_root_and_template_directory_prefix() {
     assert_eq!(index.records()[3].target.as_deref(), Some("pkg/public/ui"));
     assert_eq!(index.records()[3].target_type, TargetType::Dir);
     assert_eq!(index.records()[4].target.as_deref(), Some("pkg/src"));
+}
+
+#[test]
+fn patterns_need_a_static_directory_below_the_mapped_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    put(root, "repograph.toml", include_str!("../../tests/fixtures/references.toml"));
+    for path in ["app/package.json", "app/public/ui/one.png", "app/src/a/b", "app/library.marker", "app/icons/icon.png"] {
+        put(root, path, "");
+    }
+    put(root, "app/src/math.ts", concat!(
+        "/** heading */\n/* note */\n",
+        "a/b*c; total/2+s*.41; radius /radius*0.36; n /sides+seed*.41;\n",
+        "const bad = ['/*', '/**', '/<T>', '/%s.png', '/${file}.png', '/ui/../*.png'];\n",
+        "const mapped = ['lib://*.png', 'lib://%s.png', 'lib://{id}.png'];\n",
+    ));
+    put(root, "app/src/paths.ts", "const good = ['/ui/*', `/ui/${name}.png`, 'lib://icons/*.png', '/ui/one.png'];");
+    let (repo, refs) = scan(root);
+    assert!(refs.outbound_file("app/src/math.ts").is_empty(), "{:?}", refs.outbound_file("app/src/math.ts"));
+    let usage = refs.usage("app/public/ui/one.png");
+    assert_eq!((usage.inbound, usage.via_dir), (1, 2));
+    assert_eq!(refs.usage("app/icons/icon.png").via_dir, 1);
+    assert!(refs.query(&repo, "app/public").inbound.iter().all(|hit| hit.how == RefMatch::Inside));
 }
 
 #[test]

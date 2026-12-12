@@ -224,7 +224,8 @@ for path in text_paths:
                      headings=len(headings[path]), outbound=len(links), broken=sum(r['broken'] for r in links)))
 
 
-key_docs = [dict(path=d['path'], title=d['title'], exists=True) for p in project['key_docs'] for d in docs if d['path'] == p]
+key_docs = [dict(path=d['path'], title=d['title'], exists=True, maturity=None, has_newer_version=False, newer_version_missing=False)
+            for p in project['key_docs'] for d in docs if d['path'] == p]
 zones = [dict(id=key, **{k: v for k, v in zone.items() if k != 'naming_rule'}, inferred=False,
               files=counts['zone', key].total(), bytes=sizes['zone', key], kinds=kind_counts(counts['zone', key]), review_todo=0, recent_files=0)
          for key, zone in config['zones'].items()]

@@ -1,51 +1,61 @@
-.markdown { color: var(--ink); font: 400 var(--body)/1.68 var(--font-ui); overflow-wrap: anywhere; }
-.markdown :where(p, ul, ol, blockquote, pre, .markdown-table, .markdown-mermaid, h1, h2, h3, h4, h5, h6) { margin-block: 0 var(--space-3); }
-.markdown :where(h1, h2, h3) { font: 400 var(--section)/1.38 var(--font-display); margin-block-start: var(--space-4); }
+.markdown { min-inline-size: 0; color: var(--ink); font: 400 var(--body)/1.75 var(--font-ui); overflow-wrap: anywhere; }
+.markdown :where(p, ul, ol, h1, h2, h3, h4, h5, h6):where(:not(.dialog-title > h2)) { margin-block: 0 var(--space-3); }
+.markdown :where(h1, h2, h3):where(:not(.dialog-title > h2)) { font: 500 1.25em/1.38 var(--font-display); margin-block-start: var(--space-5); text-wrap: pretty; }
+.markdown h1 { font-size: 1.875em; line-height: 1.25; letter-spacing: -.025em; margin-block-end: var(--space-5); }
+.markdown h2:where(:not(.dialog-title > h2)) { font-size: 1.5em; padding-block-end: var(--space-2); margin-block-start: var(--space-6); border-block-end: 1px solid var(--line); }
+.markdown :where(h4, h5, h6) { font: 600 1em/1.55 var(--font-ui); margin-block-start: var(--space-4); }
+.markdown h4 { font-size: 1.125em; }
+.markdown h6 { font-size: .94em; color: var(--muted); }
+.markdown :where(blockquote, pre, .markdown-table, .markdown-mermaid) { margin: var(--space-4) 0; }
+.markdown hr { border: 0; border-block-start: 1px solid var(--line); margin-block: var(--space-5); }
 .markdown :first-child { margin-block-start: 0; }
+.markdown > :last-child { margin-block-end: 0; }
 .markdown a { color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
-.markdown li > p { margin-block-end: var(--space-1); }
-.markdown img { max-inline-size: 100%; }
-.markdown blockquote { margin-inline: 0; border-inline-start: 2px solid var(--line-strong); color: var(--muted); padding-inline-start: var(--space-3); }
-.markdown ul, .markdown ol { padding-inline-start: var(--space-5); }
-.markdown pre { overflow: auto; scrollbar-gutter: stable; background: var(--wash); padding: var(--space-3); }
-.markdown-table table { border-collapse: collapse; line-height: 1.5; }
+.markdown img { max-inline-size: 100%; height: auto; vertical-align: middle; }
+.markdown blockquote { border-inline-start: 2px solid var(--line-strong); color: var(--muted); padding-inline-start: var(--space-3); }
+.markdown :is(ul, ol) { padding-inline-start: var(--space-5); }
+.markdown li > :is(p, ul, ol) { margin-block-end: var(--space-1); }
+.markdown .task-list-item { list-style: none; }
+.markdown .task-list-item input { accent-color: var(--ok); margin-inline-start: calc(-1 * var(--space-5)); }
+.markdown :not(pre) > code { font-size: .88em; background: var(--wash); border-radius: var(--radius); padding-inline: .22em; }
+.markdown pre { overflow: auto; scrollbar-gutter: stable; background: var(--wash); padding: var(--space-3); font: var(--sm)/1.6 var(--font-code); }
+.markdown-table table { inline-size: 100%; border-collapse: collapse; line-height: 1.55; }
 .markdown-table th { background: var(--wash); text-align: start; }
-.markdown-table-tools { display: flex; justify-content: flex-end; margin-block-end: var(--space-1); }
-.markdown-table-expand { color: var(--accent); font-size: var(--sm); }
+.markdown-wide-tools { display: flex; justify-content: flex-end; margin-block-end: var(--space-1); }
+.markdown-expand { color: var(--accent); font-size: var(--sm); }
 @property --table-fade-start { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --table-fade-end { syntax: '<length>'; inherits: false; initial-value: 0px; }
-.markdown-table-scroll { overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-gutter: stable; }
-.markdown-table-scroll table { inline-size: max-content; }
-.markdown-table-scroll :is(td, th) { min-inline-size: 6em; max-inline-size: 27em; }
+.markdown-table-scroll, .markdown-mermaid-scroll { overflow: auto; overscroll-behavior-inline: contain; }
+.markdown-table-scroll :is(td, th) { min-inline-size: 7em; }
+.markdown-table-scroll tr:has(> :nth-child(2):last-child) > :first-child { min-inline-size: 9em; }
 .markdown-table-scroll[tabindex] {
   mask-image: linear-gradient(to right, transparent, #000 var(--table-fade-start), #000 calc(100% - var(--table-fade-end)), transparent);
   animation: markdown-table-edges linear both; animation-timeline: scroll(self inline);
 }
-.markdown-table-scroll:focus-visible { outline-offset: -2px; }
+:is(.markdown-table-scroll, .markdown-mermaid-scroll, .markdown-wide):focus-visible { outline-offset: -2px; }
 @keyframes markdown-table-edges {
   from { --table-fade-start: 0px; --table-fade-end: var(--space-7); }
   8% { --table-fade-start: var(--space-7); }
   92% { --table-fade-end: var(--space-7); }
   to { --table-fade-start: var(--space-7); --table-fade-end: 0px; }
 }
-.markdown-table :is(td, th) { padding: var(--space-1) var(--space-2); border-block-end: 1px solid var(--line); vertical-align: top; }
-.dialog:has(> .dialog-inner > .markdown-table-wide) {
-  --wide-table-height: min(88dvh, 60rem);
-  inline-size: min(96rem, calc(100% - 2 * var(--gutter))); max-block-size: var(--wide-table-height); overflow: clip;
+.markdown-table :is(td, th) { padding: var(--space-2); border-block-end: 1px solid var(--line); vertical-align: top; }
+.dialog:has(> .dialog-inner > .markdown-wide) {
+  --wide-height: min(88dvh, 60rem);
+  inline-size: min(96rem, calc(100% - 2 * var(--gutter))); max-block-size: var(--wide-height); overflow: clip;
 }
-.dialog-inner:has(> .markdown-table-wide) { grid-template-rows: auto minmax(0, 1fr); max-block-size: calc(var(--wide-table-height) - 2px); }
-.markdown-table-wide { min-block-size: 0; min-inline-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.markdown-table-wide:focus-visible { outline-offset: -2px; }
-.markdown-table-wide table { inline-size: 100%; border-collapse: separate; border-spacing: 0; overflow-wrap: anywhere; }
+.dialog-inner:has(> .markdown-wide) { grid-template-rows: auto minmax(0, 1fr); max-block-size: calc(var(--wide-height) - 2px); }
+.markdown-wide { min-block-size: 0; min-inline-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.markdown-table-wide table { border-collapse: separate; border-spacing: 0; overflow-wrap: anywhere; }
 .markdown-table-wide :is(th, td) { min-inline-size: 12rem; }
 .markdown-table-wide tr > :first-child { min-inline-size: 15rem; }
 .markdown-table-wide thead th { position: sticky; inset-block-start: 0; z-index: var(--z-sticky); }
-.markdown-mermaid { margin-inline: 0; }
-.markdown-mermaid-scroll { overflow: auto; scrollbar-gutter: stable; padding: var(--space-3); background: var(--surface); border: 1px solid var(--line); }
-.markdown-mermaid-scroll img { display: block; margin-inline: auto; }
-.markdown-mermaid-scroll img[data-diagram-theme='stone'],
-:root[data-theme='stone'] .markdown-mermaid-scroll img[data-diagram-theme='paper'] { display: none; }
-:root[data-theme='stone'] .markdown-mermaid-scroll img[data-diagram-theme='stone'] { display: block; }
+.markdown-mermaid-scroll { max-block-size: 64dvh; border: 1px solid var(--line); }
+.markdown-mermaid-scroll, .markdown-mermaid-wide { padding: var(--space-3); background: var(--surface); }
+.markdown-mermaid img { display: block; max-inline-size: none; margin-inline: auto; }
+.markdown-mermaid img[data-diagram-theme='stone'],
+:root[data-theme='stone'] .markdown-mermaid img[data-diagram-theme='paper'] { display: none; }
+:root[data-theme='stone'] .markdown-mermaid img[data-diagram-theme='stone'] { display: block; }
 .markdown-mermaid-status { color: var(--muted); font-size: var(--sm); }
 .code-preview { min-inline-size: 0; margin: 0; max-block-size: 440px; overflow: auto; scrollbar-gutter: stable; background: var(--wash); padding-block: var(--space-2); font: var(--xs)/1.6 var(--font-code); }
 .source-code { display: block; white-space: pre; font-variant-ligatures: none; }
@@ -73,7 +83,6 @@
 .code-loading-rows { position: absolute; inset: 0 var(--space-3) 0 calc(var(--code-gutter-width) + var(--space-1)); --skeleton-base: var(--line); --skeleton-sheen: var(--wash);
   mask-image: repeating-linear-gradient(to bottom, transparent 0 .24lh, black .24lh .72lh, transparent .72lh 1lh); }
 .code-size-note { color: var(--muted); font: var(--xs)/1.5 var(--font-ui); }
-.markdown pre:has(> .source-code, > .code-fence-skeleton) { font: var(--sm)/1.6 var(--font-code); }
 .markdown pre > .code-size-note { display: block; white-space: normal; user-select: none; }
 .code-fence-skeleton { display: block; position: relative; }
 .code-fence-skeleton > :first-child { visibility: hidden; }

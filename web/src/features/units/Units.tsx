@@ -1,10 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, AudioLines, Box, Ellipsis, FileImage, FileText, FolderTree, Folders, GripVertical } from 'lucide-react';
+import { ArrowDownToLine, ArrowRight, ArrowUpRight, AudioLines, Box, Ellipsis, FileImage, FileText, FolderTree, Folders, GripVertical } from 'lucide-react';
 import type { DocSummary, UnitDetail, UnitType } from '@contract';
 import { api, RequestError } from '../../api';
 import { errorMessage, useHeld, useMeta, useRead } from '../../api/hooks';
 import { ArrowLink, Empty, PageHeading, Skeleton, StatusDot, Tag } from '../../design/ui';
+import { SourceLink } from '../../shared/SourceLink';
 import { fullDate, number, shortDate, t } from '../../i18n';
 import { href } from '../../routes';
 import { DocumentRows, MaturityBadge } from '../../shared/DocumentRows';
@@ -256,7 +257,7 @@ export default function Units({ params }: { params: URLSearchParams }) {
     <PageHeading name={unit ? `${t.units.files(unit.files)} · ${bytes(unit.bytes)}`
       : type ? id ? type.label : t.units.items(type.groups.reduce((count, group) => count + group.units.length, 0))
       : types ? t.units.types(types.length) : t.units.directory} title={unit ? <UnitTitle title={unit.title} /> : id && type ? id : type?.label ?? t.units.title}
-      tools={id && type ? <a className="button quiet" href={href('units', { type: type.id })}><ArrowLeft size={16} aria-hidden="true" />{t.units.typeDirectory(type.label)}</a> : undefined} />
+      tools={id && type ? <SourceLink parent={{ href: href('units', { type: type.id }), label: t.units.typeDirectory(type.label) }} /> : <SourceLink />} />
     {list.resource.state === 'error' ? <Failure error={list.resource.error} retry={list.retry} /> : !types ? <Skeleton variant="cards" count={6} label={t.units.loadingDirectory} />
       : !type ? <Empty title={typeId ? t.units.missingType : types.length ? t.units.chooseType : t.units.noTypes}>
         {types.length > 0 ? <nav className="unit-types" aria-label={t.units.unitTypes}>{types.map(item => <a key={item.id} href={href('units', { type: item.id })}>{item.label}<ArrowRight size={14} aria-hidden="true" /></a>)}</nav>

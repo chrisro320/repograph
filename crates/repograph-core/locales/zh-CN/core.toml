@@ -108,6 +108,7 @@ source_changed = "读取时 {path} 发生更改，请重试"
 undecodable = "无法解码媒体：{reason}"
 
 [git]
+invalid_scope = "找不到这个分支，请选择其他分支。"
 command_not_allowed = "Git 子命令 {command} 不在只读允许列表中"
 commit_missing = "找不到提交 {rev}。"
 filename_failed = "无法检查文件名，已停止提供差异预览。"

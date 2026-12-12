@@ -1,6 +1,7 @@
 import { t } from '../i18n';
 import { useEffect, useState } from 'react';
 import type { MermaidConfig } from 'mermaid';
+import { MarkdownWide } from './MarkdownWide';
 
 const maxTextSize = 16_000;
 const maxLines = 200;
@@ -73,7 +74,7 @@ async function drawDiagrams(source: string, signal: AbortSignal) {
       if (signal.aborted) break;
       const image = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
       const width = Math.ceil(Number(image.getAttribute('viewBox')?.trim().split(/\s+/)[2]));
-      if (image.localName !== 'svg' || !Number.isFinite(width) || width <= 0) throw new Error('Invalid SVG');
+      if (image.localName !== 'svg' || image.querySelector('foreignObject') || !Number.isFinite(width) || width <= 0) throw new Error('Invalid SVG');
       const title = image.querySelector('title')?.textContent?.trim();
       const desc = image.querySelector('desc')?.textContent?.trim();
       const alt = t.shared.mermaidPreview.diagramAlt(title || t.shared.mermaidPreview.mermaidDiagram, desc);
@@ -111,11 +112,10 @@ export function MermaidPreview({ source }: { source: string }) {
   }, [source, oversized]);
 
   const diagrams = result?.source === source ? result.diagrams : undefined;
-  if (diagrams) return <figure className="markdown-mermaid markdown-mermaid-scroll" tabIndex={0} role="img"
-    aria-label={t.shared.mermaidPreview.scrollableDiagram(diagrams[0].alt)}>
+  if (diagrams) return <MarkdownWide diagramAlt={diagrams[0].alt}>
     {diagrams.map(({ url, width }, index) => <img key={url} data-diagram-theme={diagramThemes[index]}
-      src={url} width={width} alt="" aria-hidden="true" style={{ maxInlineSize: `max(100%, ${Math.round(width * .8)}px)` }} />)}
-  </figure>;
+      src={url} width={width} alt="" aria-hidden="true" />)}
+  </MarkdownWide>;
   if (oversized || diagrams === null) return <div className="markdown-mermaid">
     <p className="markdown-mermaid-status" role="status">{oversized ? t.shared.mermaidPreview.mermaidTooLarge : t.shared.mermaidPreview.mermaidRenderFailed}</p>
     <pre tabIndex={0} aria-label={t.shared.mermaidPreview.mermaidSource}><code className="language-mermaid">{source}</code></pre>

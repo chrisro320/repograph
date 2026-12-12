@@ -134,11 +134,11 @@ pub fn pending<'a>(
 const CLUE_CHARS: usize = 300;
 fn clues<'a>(i: &'a Index, f: &'a FileEntry) -> Result<Item<'a>> {
     let mut inbound = Vec::new();
-    let direct_doc = |r: &&crate::api::Ref| {
-        r.target.as_deref() == Some(f.path.as_ref()) && i.docs.get(&r.from).is_some()
-    };
-    let refs = || i.refs.inbound_file(&f.path);
-    for r in refs().filter(direct_doc).chain(refs().filter(|r| !direct_doc(r))) {
+    let refs = || i.refs.exact(&f.path)
+        .filter(|(_, grade)| grade.source != RefSource::Ephemeral)
+        .map(|(r, _)| r);
+    let from_doc = |r: &&crate::api::Ref| i.docs.get(&r.from).is_some();
+    for r in refs().filter(from_doc).chain(refs().filter(|r| !from_doc(r))) {
         if inbound
             .iter()
             .any(|h: &Clue| h.from == r.from.as_ref() && h.line == r.line)
@@ -162,11 +162,7 @@ fn clues<'a>(i: &'a Index, f: &'a FileEntry) -> Result<Item<'a>> {
             inbound.push(Clue {
                 from: &r.from,
                 line: r.line,
-                how: if r.target.as_deref() == Some(f.path.as_ref()) {
-                    RefMatch::Exact
-                } else {
-                    RefMatch::ViaDir
-                },
+                how: RefMatch::Exact,
                 text: line.trim().chars().take(CLUE_CHARS).collect(),
             });
         }

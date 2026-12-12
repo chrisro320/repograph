@@ -42,6 +42,23 @@ struct Pending { sha: String, context: Value, dir: PathBuf, work: TempDir }
 
 fn notes(root: &Path) -> Result<PathBuf> { project_dir(root, "commit-notes") }
 
+fn cached_summary(dir: &Path, sha: &str) -> Option<String> {
+    use std::io::Read;
+    let file = std::fs::File::open(dir.join(format!("{sha}.json"))).ok()?;
+    let mut bytes = Vec::new();
+    file.take(256 * 1024).read_to_end(&mut bytes).ok()?;
+    let note: Note = serde_json::from_slice(&bytes).ok()?;
+    (note.sha == sha && !note.text.trim().is_empty()).then(|| git::preview_text(&note.text))
+}
+
+pub(super) fn attach_cached_summaries(root: &Path, log: &mut repograph_core::api::GitLog) {
+    let Ok(dir) = notes(root) else { return };
+    if !dir.is_dir() { return; }
+    for row in &mut log.commits {
+        row.cached_summary = cached_summary(&dir, &row.entry.brief.sha);
+    }
+}
+
 pub(crate) async fn note(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
         let sha = git::commit_id(&i.repo.root, q.required("sha")?)?;
@@ -128,4 +145,26 @@ async fn stream(app: App, session: Arc<Session>, generation: Arc<Generation>, pe
     };
     app.0.sessions.close(&session.id).await;
     drop(work);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_preview_reads_only_matching_complete_saved_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("abc.json");
+        assert_eq!(cached_summary(dir.path(), "abc"), None);
+        for bad in ["{", r#"{"sha":"def","text":"other","assistant":"test","at":0}"#] {
+            std::fs::write(&file, bad).unwrap();
+            assert_eq!(cached_summary(dir.path(), "abc"), None);
+        }
+        let mut note = Note { sha: "abc".into(), text: "測".repeat(800), assistant: "test".into(), at: 0 };
+        std::fs::write(&file, serde_json::to_vec(&note).unwrap()).unwrap();
+        assert_eq!(cached_summary(dir.path(), "abc"), Some(format!("{}…", "測".repeat(320))));
+        note.text = "x".repeat(300_000);
+        std::fs::write(&file, serde_json::to_vec(&note).unwrap()).unwrap();
+        assert_eq!(cached_summary(dir.path(), "abc"), None);
+    }
 }

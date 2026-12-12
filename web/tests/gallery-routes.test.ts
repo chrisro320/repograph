@@ -152,9 +152,31 @@ test('URL taxonomy filters retain exact tags, category and suggested mode as sep
 
 test('returning to a gallery category clears the previous queue and inspector, not the other filters', () => {
   const params = parseHash('#/assets?tag=equipment&category=props&suggestion=building%2Ftower&set=old&preview=1&quick=cover.png').params;
-  assert.deepEqual(Object.fromEntries(parseHash(categoryUrl(params, 'building')).params), { tag: 'equipment', category: 'building' });
+  assert.deepEqual(Object.fromEntries(parseHash(categoryUrl(params, 'building')).params), { tag: 'equipment', category: 'building', descendants: '0' });
   assert.deepEqual(Object.fromEntries(parseHash(categoryUrl(params, null)).params), { tag: 'equipment' });
   assert.equal(parseHash('#/inbox?queue=assets&category=building').view, 'inbox');
+});
+
+test('new category links are direct, text search is recursive, and toggling preserves sort and review scope', () => {
+  const initial = parseHash(categoryUrl(new URLSearchParams('sort=size&view=old'), 'art')).params;
+  const request = (params: URLSearchParams) => {
+    const filters = galleryFilterParams(params);
+    return galleryPageQuery(readQuery(filters), filters, true).request;
+  };
+  assert.equal(initial.has('view'), false);
+  assert.equal(request(initial).descendants, false);
+  assert.equal(request(new URLSearchParams('category=art')).descendants, undefined);
+  const searching = parseHash(galleryUrl(initial, { q: 'boat' })).params;
+  assert.equal(request(searching).descendants, undefined);
+  assert.equal(request(parseHash(galleryUrl(searching, { q: null })).params).descendants, false);
+  const recursive = parseHash(galleryUrl(initial, { descendants: '1' })).params;
+  assert.equal(request(recursive).descendants, undefined);
+  assert.equal(request(recursive).sort, 'size');
+  assert.equal(request(parseHash(categoryUrl(recursive, 'art/model')).params).descendants, false);
+  assert.equal(request(parseHash(categoryUrl(initial, null)).params).descendants, undefined);
+  assert.equal(request(parseHash(categoryUrl(initial, '_none')).params).descendants, undefined);
+  const quick = galleryCardLinks(galleryUrl(initial, gallerySelectionClear)).assetUrl('boat.png', true, 'boat');
+  assert.deepEqual(request(parseHash(quick).params), request(initial));
 });
 
 test('tag shortcuts omit globally unused tags and disappear if all tags are unused', () => {
@@ -178,7 +200,7 @@ test('the directory shows the effective count, never a second proposal count or 
   assert.match(render(), /尚未建立分類。/);
   taxonomy.assets = [{ id: 'a', label: '素材', note: '', children: [], count: 11, suggested: 57, oversized: false, cover: null, previews: [] }];
   const html = render();
-  assert.match(html, /href="#\/assets\?category=a"/);
+  assert.match(html, /href="#\/assets\?category=a&amp;descendants=0"/);
   assert.match(html, />11<\/span>/);
   assert.doesNotMatch(html, /category-rail-pending|待確認建議|已分類<\/span>|\+57|907|908/);
 });

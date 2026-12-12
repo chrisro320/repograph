@@ -182,7 +182,7 @@ fn collapse_uses_the_matching_member_then_sorts_and_pages_resolved_covers() {
         },
     );
     assert_eq!(paged["total"], 3);
-    assert_eq!(paged["items"][0]["path"], "lab/n.png");
+    assert_eq!(paged["items"][0]["path"], "lab/b.png");
     let filtered = page(
         &c,
         AssetQuery {
@@ -347,6 +347,37 @@ fn asset_sets_filter_cover_previews_and_members_across_all_member_filters() {
     let expanded = page(AssetQuery { collapse: false, kind: Some("model"), ..collapse });
     assert_eq!(expanded["total"], 3);
     assert!(expanded["items"][0]["set"].get("matching_members").is_none());
+}
+
+#[test]
+fn direct_category_filters_apply_before_collapsing_and_do_not_reuse_recursive_pages() {
+    let (_dir, i, _) = fixture(&["a.png", "b.png", "c.png", "d.png"]);
+    let mut catalog = CatalogFile::default();
+    sets::create(&i.repo, &mut catalog, &input(json!({
+        "title":"Pair", "paths":["a.png", "b.png"], "category":"art/a"
+    }))).unwrap();
+    catalog.sets.values_mut().next().unwrap().cover = Some("a.png".into());
+    for (path, category) in [("b.png", "art"), ("c.png", "art/b")] {
+        let meta = catalog.assets.entry(path.into()).or_default();
+        meta.category = Some(category.into());
+        meta.category_source = Some(CatalogSource::Human);
+    }
+    let h = HygieneView::default();
+    let cache = assets::PageCache::default();
+    let page = |q: AssetQuery| payload(cache.page(&i, &h, &catalog, "snapshot", &q).unwrap());
+    let recursive = AssetQuery { collapse: true, category: Some("art"), ..Default::default() };
+    let direct = AssetQuery { descendants: false, ..recursive };
+    let tree = page(recursive);
+    assert_eq!(tree["total"], 2);
+    assert_eq!(tree["items"][0]["path"], "a.png");
+    let current = page(direct);
+    assert_eq!(current["total"], 1);
+    assert_eq!(current["items"][0]["path"], "b.png");
+    assert_eq!(current["items"][0]["set"]["matching_members"], json!(["b.png"]));
+    assert_eq!(page(recursive), tree);
+    assert_eq!(page(AssetQuery { collapse: false, ..direct })["total"], 1);
+    assert_eq!(page(AssetQuery { category: Some("art,_none"), ..direct })["total"], 2);
+    assert_eq!(page(AssetQuery { category: None, ..direct })["total"], 3);
 }
 
 #[test]

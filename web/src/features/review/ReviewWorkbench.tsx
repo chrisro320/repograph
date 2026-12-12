@@ -24,6 +24,7 @@ import { shortcutLabel, usesFieldKey } from '../../shared/shortcuts';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { indexCategories } from '../../shared/taxonomy';
 import { useVisit } from '../../shared/recentVisits';
+import { SourceLink } from '../../shared/SourceLink';
 import { SelectionOutcome } from '../../shared/SelectionOutcome';
 import { ObjectActions } from '../../shared/ObjectActions';
 import { cancelSharedMediaFlight, launchSharedClose, launchSharedOpen, snapshotStageImage, takeSharedMediaOrigin } from '../../shared/sharedMediaTransition';
@@ -421,7 +422,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   return <Dialog title={t.review.reviewWorkbench} open onClose={requestClose}>
     <div className="review-workbench" data-review="workbench" ref={root} tabIndex={-1} onContextMenu={openMenu}>
       <div className="bench-main">
-        <header className="bench-tools"><div className="bench-file" data-file-path={asset?.path}><strong title={asset?.path}>{asset?.name ?? t.review.assetPreview}</strong>
+        <header className="bench-tools"><SourceLink /><div className="bench-file" data-file-path={asset?.path}><strong title={asset?.path}>{asset?.name ?? t.review.assetPreview}</strong>
           <small>{asset && <>{kinds[asset.kind]} · {asset.ext.toUpperCase()} · {bytes(asset.size)}{asset.width && asset.height ? ` · ${asset.width} × ${asset.height}` : ''}</>}</small></div>
           <div className="bench-views"><SlidingSelection className="atlas-switch bench-grounds" role="group" aria-label={t.review.previewBackground}>
             {(Object.keys(grounds) as Ground[]).map(key => <button key={key} type="button" aria-pressed={ground === key} onClick={() => setGround(key)}>

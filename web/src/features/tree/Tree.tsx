@@ -1,7 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { ArrowDownToLine, ArrowUpRight, ChevronRight, Ellipsis, File, FileAudio, FileCode, FileImage, FileText, FileVideo, Folder, FolderInput, FolderOpen, Package, Wand2 } from 'lucide-react';
-import type { ChangeBatch, FileActionPlugin, Meta, Overview, Ref, TextFile, TreeNode, TreeResponse } from '@contract';
+import type { ChangeBatch, FileActionPlugin, Meta, Overview, TextFile, TreeNode, TreeResponse } from '@contract';
 import { api, fileUrl, loadRead } from '../../api';
 import { errorMessage, useHeld, useMeta, useRead } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
@@ -17,6 +17,8 @@ import { ArrowLink, Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } 
 import { switchIn, usePresenceMotion, useSwitchMotion } from '../../design/motion';
 import { Failure, RoleLabel } from '../../shared/ui';
 import { RefSection } from '../../shared/RefSection';
+import { SourceContext, SourceLink } from '../../shared/SourceLink';
+import { referenceGroup } from '../../shared/referenceGroups';
 import { extension, PluginPanels } from '../../shared/PluginPanels';
 import { PagedPreview, previewApplies, usePluginPreview } from '../../shared/PluginPreview';
 import { ChangeDialog } from '../../shared/ChangeDialog';
@@ -50,10 +52,6 @@ type FileTab = (typeof fileTabs)[number];
 const hasStructure = (node?: TreeNode) => node?.type === 'file' && /^(?:toml|json|ya?ml)$/.test(extension(node.path));
 type ChangeNotice = ManageNotice & { batch?: string; label?: string; basketChange?: BasketChange };
 
-function sourceHref(ref: Ref) {
-  return href('tree', { path: ref.from, line: ref.line });
-}
-
 function treeHref(path: string, heading: string) {
   return href('tree', { path, heading });
 }
@@ -86,12 +84,17 @@ function ProjectTree({ params, meta, root, overview }: {
   const revealTo = node?.type === 'dir' ? target : parentPath(target);
   const hasReference = line !== null || heading !== null || !!excerpt;
   const navigation = target ? JSON.stringify([target, revealTo, zone, line, heading, excerpt, params.get('tab')]) : '';
+  const place = useContext(SourceContext)?.place;
+  const restored = fileTabs.find(tab => tab === place?.tab);
   const [fileView, setFileView] = useState<{ navigation: string; tab: FileTab | null }>({ navigation, tab: null });
   if (fileView.navigation !== navigation) {
     const previous = fileView.tab;
     setFileView({ navigation, tab: hasReference ? 'preview' : params.get('tab') === 'impact' || node?.type === 'dir' ? 'impact'
       : previous === 'inbound' || previous === 'outbound' ? previous : null });
   }
+  useLayoutEffect(() => {
+    if (restored) setFileView({ navigation, tab: restored });
+  }, [navigation, place, restored]);
   const [layout, setLayout] = useState(() => ({
     navigation,
     open: target ? folderTrail(revealTo) : readOpenFolders(meta.repo_root) ?? firstOpenFolders(root, overview, includeNoise),
@@ -166,7 +169,7 @@ function ProjectTree({ params, meta, root, overview }: {
   }, sectionLevel.page);
   return <div className="tree-workspace">
     <section className="work-main tree-page">
-      <PageHeading name={overview ? t.tree.fileCount(zoneMeta?.files ?? overview.totals.files) : t.tree.fileTree} title={t.tree.title} />
+      <PageHeading name={overview ? t.tree.fileCount(zoneMeta?.files ?? overview.totals.files) : t.tree.fileTree} title={t.tree.title} tools={<SourceLink />} />
       <div className="module-toolbar">
         <nav className="breadcrumbs" aria-label={t.tree.pathNavigation}>
           <a href={link('')}>{t.tree.projectRoot}</a>{location.map((part, i) => <span key={i}><ChevronRight size={14} aria-hidden="true" />
@@ -409,14 +412,14 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
     const panel = panelContent.current?.closest('.panel');
     if (panel) panel.scrollTop = 0;
   }, [path, line, heading]);
-  const inbound = useMemo(() => available?.inbound.filter(ref => ref.from !== path)
-    .sort((a, b) => Number(b.match === 'exact') - Number(a.match === 'exact')), [available, path]);
+  const inbound = useMemo(() => available?.inbound.filter(ref => ref.from !== path), [available, path]);
+  const direct = useMemo(() => inbound?.filter(ref => referenceGroup(ref) === 'exact').length, [inbound]);
   const markdown = node?.kind === 'doc' && /\.(md|markdown)$/i.test(path);
   const media = node?.kind === 'image' || node?.kind === 'video' || node?.kind === 'audio' || node?.kind === 'model';
   const lastChange = shown.change?.state === 'ready' ? shown.change.data : null;
   const actions = meta && !meta.read_only && node?.type === 'file' ? meta.file_actions.filter(action => action.extensions.some(ext => ext.toLowerCase() === extension(path))) : [];
   if (held.state === 'loading' && !showPending && selectedTab !== 'impact') return <EmptyFilePanel />;
-  return <div ref={panelContent}>
+  return <div ref={panelContent} data-source-tab={tab} data-return-pending={active.state === 'loading' || undefined}>
     <PanelHeading onClose={onClose}>{path.split('/').at(-1)}</PanelHeading>
     <code className="panel-path" data-file-path={node?.type === 'file' ? path : undefined} data-folder-path={node?.type === 'dir' ? path : undefined}>{path}</code>
     {node && <>
@@ -437,7 +440,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
       {node?.type !== 'dir' && <>{shown.structured && <button type="button" role="tab" aria-selected={selectedTab === 'summary'} tabIndex={selectedTab === 'summary' ? 0 : -1}
         disabled={!!shown.summaryError} onClick={() => chooseTab('summary')}>{t.tree.summary}</button>}
       <button type="button" role="tab" aria-selected={selectedTab === 'preview'} tabIndex={selectedTab === 'preview' ? 0 : -1} onClick={() => chooseTab('preview')}>{shown.structured ? t.tree.originalText : t.tree.preview}</button>
-      <button type="button" role="tab" ref={inboundTab} aria-selected={selectedTab === 'inbound'} tabIndex={selectedTab === 'inbound' ? 0 : -1} onClick={() => chooseTab('inbound')}>{t.tree.usedBy}{inbound && <span>{number.format(inbound.length)}</span>}</button>
+      <button type="button" role="tab" ref={inboundTab} aria-selected={selectedTab === 'inbound'} tabIndex={selectedTab === 'inbound' ? 0 : -1} onClick={() => chooseTab('inbound')}>{t.tree.usedBy}{direct !== undefined && <span>{number.format(direct)}</span>}</button>
       <button type="button" role="tab" aria-selected={selectedTab === 'outbound'} tabIndex={selectedTab === 'outbound' ? 0 : -1} onClick={() => chooseTab('outbound')}>{t.tree.linksTo}{available && <span>{number.format(available.outbound.length)}</span>}</button>
       </>}
       <button type="button" role="tab" aria-selected={selectedTab === 'impact'} tabIndex={selectedTab === 'impact' ? 0 : -1} onClick={() => chooseTab('impact')}>{t.tree.impact}</button>
@@ -460,8 +463,8 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
         : tab === 'impact' ? <ImpactView path={path} resource={shown.impact} retry={impact.retry} showPending={showPending} askable={!!meta?.assistants.length} />
         : shown.refs.state === 'error' ? <Failure error={shown.refs.error} retry={refs.retry} />
         : !available ? <Skeleton variant="rows" count={4} label={t.tree.loadingReferenceList} />
-        : tab === 'inbound' ? <RefSection key={`${path}:${tab}`} refs={inbound ?? []} direction="inbound" sourceHref={sourceHref} />
-        : <RefSection key={`${path}:${tab}`} refs={available.outbound} direction="outbound" sourceHref={sourceHref}
+        : tab === 'inbound' ? <RefSection key={`${path}:${tab}`} refs={inbound ?? []} direction="inbound" />
+        : <RefSection key={`${path}:${tab}`} refs={available.outbound} direction="outbound"
           targetHref={ref => ref.target !== null && !ref.broken ? href('tree', { path: ref.target, heading: ref.anchor }) : null}
           footer={available.outbound.some(ref => ref.broken) && <ArrowLink to={href('hygiene', { section: 'broken', selected: path, noise: node?.noise ? 1 : null })}>{t.tree.viewBrokenLinks}</ArrowLink>} />}
     </div>

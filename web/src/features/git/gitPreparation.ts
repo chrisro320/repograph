@@ -1,15 +1,16 @@
 import { blobUrl, currentMeta, fileUrl, loadRead, RequestError } from '../../api';
 import { prepareImage } from '../../shared/imagePreparation';
 import { revisionFiles, selectedRevisionPath, sideUrl } from './changes';
-import { HISTORY_LIMIT, readGitLocation, WORKTREE } from './gitRoutes';
+import { logQuery, readGitLocation, WORKTREE } from './gitRoutes';
 
 const raw = { fileUrl, blobUrl };
 
 export async function prepareGit(params: URLSearchParams, _repoRoot: string, signal: AbortSignal): Promise<void> {
   if (signal.aborted || currentMeta()?.git_available === false) return;
-  const { rev, path, skip, imagesOnly } = readGitLocation(params);
+  const route = readGitLocation(params);
+  const { rev, path, imagesOnly } = route;
   if (!rev) {
-    await Promise.allSettled([loadRead('gitSummary', []), loadRead('gitLog', [{ skip, limit: HISTORY_LIMIT }])]);
+    await Promise.allSettled([loadRead('gitSummary', []), loadRead('gitLog', [logQuery(route)])]);
     return;
   }
   const [revision] = await Promise.allSettled([rev === WORKTREE ? loadRead('gitStatus', []) : loadRead('gitCommit', [rev])]);

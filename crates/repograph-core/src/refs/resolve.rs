@@ -184,10 +184,14 @@ pub(super) fn resolve(
     let path = if let Some(m) = marker {
         let prefix = &unprefixed[..m];
         let end = prefix.rfind('/').map_or(0, |x| x + 1);
-        if end == 0 && !mapped && !decoded.starts_with('/') {
+        let directory = &prefix[..end];
+        if directory.is_empty()
+            || (mapping.is_some() || decoded.starts_with('/'))
+                && clean("", directory.trim_start_matches('/')).is_none_or(|p| p.is_empty())
+        {
             return None;
         }
-        &prefix[..end]
+        directory
     } else {
         unprefixed
     };

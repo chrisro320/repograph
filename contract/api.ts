@@ -235,6 +235,9 @@ export interface KeyDoc {
   path: string;
   title: string; // first markdown H1, else file name
   exists: boolean;
+  maturity: Maturity | null;
+  has_newer_version: boolean;
+  newer_version_missing: boolean;
 }
 
 export interface ZoneSummary {
@@ -361,6 +364,7 @@ export type RefMatch =
 
 export interface RefHit extends Ref {
   match: RefMatch;
+  source: RefSource;
 }
 
 /** GET /api/refs?path= and `repograph refs --json` */
@@ -1075,7 +1079,7 @@ export interface AssetItem extends FileClassification {
   fields: Record<string, boolean | string>;
   tags: string[];
   cleanup: Cleanup | null;
-  inbound: number; // inbound ref count incl. via_dir
+  inbound: number;
   dup_group: string | null; // sha256 hex of the duplicate group once hygiene is ready
   content_changed: boolean; // stored status is approved but the content differs from status_sha256 → effective status in_review ("Content changed, review required")
   disagreement?: boolean;
@@ -1564,7 +1568,7 @@ export interface ClassifyItem {
   unit: UnitRef | null;
   rule_category: string | null;
   siblings: string[]; // up to 8 other file names in the directory
-  inbound: { from: string; line: number; text: string; match: "exact" | "via_dir" }[];
+  inbound: { from: string; line: number; text: string; match: "exact" }[];
   excerpt: string | null;
 }
 
@@ -1603,9 +1607,20 @@ export interface Hygiene {
   duplicate_wasted_bytes: number;
   orphans: Orphan[]; // media with no exact ref from an analysed, non-ephemeral source (API.md §Usage); "not found in analysed sources", not proof of non-use
   broken: BrokenRef[]; // all broken refs, noise sources included (UI hides them by default)
+  naming_enabled: boolean;
   naming: NamingViolation[];
   format_mismatches: FormatMismatch[]; // content magic bytes contradict the extension (e.g. JPEG saved as .png)
   ref_scope: RefScope; // which files were read as reference sources, so an orphan's evidence can be judged
+}
+
+export interface SpaceEntry extends SizeEntry {
+  directory: boolean;
+  managed_media: boolean;
+}
+export interface SpaceLevel {
+  path: string;
+  children: SpaceEntry[];
+  noise_files: number;
 }
 
 export type FindingSeverity = 'info' | 'warning' | 'error';
@@ -1998,8 +2013,18 @@ export interface ChangeEntry {
 
 /** GET /api/git/log?limit=&skip=&path= */
 export interface GitLog {
-  commits: LogEntry[];
+  commits: GitLogEntry[];
   has_more: boolean;
+  branches: string[];
+  lanes: (string | null)[] | null;
+}
+
+export interface GitLogEntry extends LogEntry {
+  parents: string[];
+  body_preview: string;
+  decorations: string;
+  sample_paths: string[];
+  cached_summary: string | null;
 }
 
 export interface LogEntry extends CommitBrief {

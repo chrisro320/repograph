@@ -31,13 +31,17 @@ pub(crate) async fn status(State(app): State<App>) -> Response {
 pub(crate) async fn log(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |_, i| {
         let p = q.get("path").map(|p| safe(&i.repo, p)).transpose()?;
-        Ok(ok(&git::log(
+        let mut log = git::scoped_log(
             &i.repo.root,
             &i.repo.settings.config.scan,
             q.number("limit", 50)?,
             q.number("skip", 0)?,
             p.as_deref(),
-        )?))
+            q.get("scope").unwrap_or("current"),
+            q.get("q").unwrap_or_default(),
+        )?;
+        super::commit_notes::attach_cached_summaries(&i.repo.root, &mut log);
+        Ok(ok(&log))
     })
     .await
 }

@@ -127,6 +127,7 @@ test('gallery preparation fetches only pages intersecting the prefix and preload
     if (url.pathname === '/api/assets') {
       const offset = Number(url.searchParams.get('offset') ?? '0');
       const layout = url.searchParams.get('layout');
+      if (url.searchParams.get('category') === 'direct') assert.equal(url.searchParams.get('descendants'), '0');
       pages.push([offset, layout]);
       const items = Array.from({ length: Math.min(assetPageSize, total - offset) }, (_, i) => ({
         kind: 'image', path: `${url.searchParams.get('q')}/${offset + i}.png`, size: 1000, mtime: '2026-01-01T00:00:00Z', set: null,
@@ -143,4 +144,8 @@ test('gallery preparation fetches only pages intersecting the prefix and preload
     assert.deepEqual(pages, Array.from({ length: Math.max(1, Math.ceil(expected / assetPageSize)) }, (_, i) => [i * assetPageSize, i === 0 ? '1' : null]));
     assert.deepEqual(thumbnails, Array.from({ length: expected }, (_, i) => `${name}/${i}.png`));
   }
+  total = 260;
+  pages.length = 0;
+  await prepareGallery(new URLSearchParams('category=direct&descendants=0&sets=files'), '/fixture', new AbortController().signal);
+  assert.deepEqual(pages, [[0, '1'], [assetPageSize, null]]);
 });

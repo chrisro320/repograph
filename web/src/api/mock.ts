@@ -1,14 +1,15 @@
-import type { AssetItem, ChangeEntry, CommitBrief, CommitNote, CoverPreview, FileDiff, GitSummary, Hygiene, Overview, SizeEntry, StatusCounts } from '@contract';
-import { texts } from '../../mock/snapshot/documents';
+import type { AssetItem, ChangeEntry, CommitBrief, CoverPreview, FileDiff, GitSummary, Hygiene, Overview, SizeEntry, StatusCounts } from '@contract';
+import { docs as documentSeeds, texts } from '../../mock/snapshot/documents';
 import { commits as history, diffs, worktreeDiff } from '../../mock/snapshot/git';
+import { commitNotes, commitOf, mockLog } from './mock/gitHistory';
 import { base } from '../../mock/snapshot/project';
 import { assetItem, duplicateIndex, inboundIndex } from './mock/assetFacts';
 import { contentChanged, visibleMeta } from './mock/content';
 import { cleanupMethods } from './mock/cleanup';
-import { scan } from './mock/hygieneData';
-import { catalogMethods, entries, planItem, plans } from './mock/catalog';
+import { scan, spaceLevel } from './mock/hygieneData';
+import { catalogMethods, docEntries, entries, planItem, plans } from './mock/catalog';
 import { assets, capturedUrl, fileEdits, fileExtracts, fileUrl, isUnder, localUrl, mediaUrl, missing, nodes, originalNodes, pathRefs, rasterCover, textFile, treeChildren } from './mock/files';
-import { delay, hygieneState, meta, progress, registerScanCatalog, requireWritable, rescan, toggleMockReadOnly, waitForScan } from './mock/jobs';
+import { delay, hygieneState, meta, progress, registerScanCatalog, requireWritable, rescan, scanAfterMove, toggleMockReadOnly, waitForScan } from './mock/jobs';
 import { revision } from './mock/revision';
 import { libraryMethods } from './mock/library';
 import { manageMethods } from './mock/manage';
@@ -37,8 +38,6 @@ function assetItems(): AssetItem[] {
   return result;
 }
 const head = history[0];
-const commitNotes = new Map<string, CommitNote>();
-const commitOf = (sha: string) => history.find(commit => commit.sha.startsWith(sha)) ?? missing(sha);
 function workingChanges(): ChangeEntry[] {
   const changes: ChangeEntry[] = [];
   for (const [path, source] of fileEdits) {
@@ -149,8 +148,15 @@ function overview(): Overview {
     const zone = asset.zone ?? '_unzoned';
     recentByZone.set(zone, (recentByZone.get(zone) ?? 0) + 1);
   }
+  const docTitles = new Map(documentSeeds.map(doc => [doc.path, doc.title]));
   return {
-    project: base.project, totals, ephemeral_hotspots,
+    project: { ...base.project, key_docs: base.project.key_docs.map(doc => {
+      const meta = docEntries.get(doc.path);
+      const target = meta?.replaced_by;
+      return { ...doc, title: (nodes.has(doc.path) && docTitles.get(doc.path)) || doc.path.split('/').at(-1) || doc.path,
+        exists: nodes.has(doc.path), maturity: meta?.maturity ?? null,
+        has_newer_version: !!target, newer_version_missing: !!target && (!nodes.has(target) || !docTitles.has(target)) };
+    }) }, totals, ephemeral_hotspots,
     ignored_dirs: [],
     zones: zones.map(zone => ({ ...zone, cover: covers.get(zone.id) ?? null, review_todo: reviewByZone.get(zone.id === '_unzoned' ? null : zone.id) ?? 0,
       recent_files: recentByZone.get(zone.id) ?? 0 })),
@@ -173,8 +179,17 @@ export const api: Client = {
   setKeyDocs: async ({ paths }) => {
     requireWritable();
     const known = new Map(base.project.key_docs.map(doc => [doc.path, doc]));
-    base.project.key_docs = paths.map(path => known.get(path) ?? { path, title: path.split('/').at(-1) ?? path, exists: nodes.has(path) });
-    return { revision: revision(), item: { paths } };
+    const next: string[] = [];
+    for (const path of paths.map(value => value.trim())) {
+      if (!path || next.includes(path)) continue;
+      if (!nodes.has(path) && !known.has(path)) throw new RequestError(400, 'bad_request', `找不到檔案：${path}`);
+      next.push(path);
+    }
+    if (next.length > 24) throw new RequestError(400, 'bad_request', '最多可釘選 24 份文件。');
+    base.project.key_docs = next.map(path => known.get(path) ?? { path, title: path.split('/').at(-1) ?? path, exists: nodes.has(path),
+      maturity: null, has_newer_version: false, newer_version_missing: false });
+    scanAfterMove();
+    return { revision: revision(), item: { paths: next } };
   },
   includeInScan: async ({ path }) => {
     requireWritable();
@@ -204,7 +219,8 @@ export const api: Client = {
       return (!query.kind?.length || query.kind.includes(asset.kind))
         && (!query.zone?.length || query.zone.includes(asset.zone ?? '_unzoned'))
         && (!query.status?.length || (asset.status !== 'planned' && query.status.includes(asset.status)))
-        && (!query.category?.length || query.category.some(id => id === '_none' ? asset.category === null : asset.category !== null && isUnder(asset.category, id)))
+        && (!query.category?.length || query.category.some(id => id === '_none' ? asset.category === null :
+          query.descendants === false ? asset.category === id : asset.category !== null && isUnder(asset.category, id)))
         && (!query.tag?.length || query.tag.every(tag => asset.tags.includes(tag)))
         && (!query.suggested && !query.suggestion || (() => {
           const matches = (category: string | null) => !query.suggestion || (query.suggestion === '_none'
@@ -213,7 +229,7 @@ export const api: Client = {
           return set ? set.state === 'proposed' && matches(set.category)
             : asset.suggestion !== null && matches(asset.suggestion.category);
         })())
-        && (!query.ref?.length || query.ref.some(ref => ref === 'duplicate' ? asset.dup_group !== null : ref === 'referenced' ? asset.protect.includes('used') : !asset.protect.includes('used')))
+        && (!query.ref?.length || query.ref.some(ref => ref === 'duplicate' ? asset.dup_group !== null : ref === 'referenced' ? asset.inbound > 0 : asset.inbound === 0))
         && (!query.cleanup?.length || asset.cleanup !== null && (query.cleanup.includes('any') || query.cleanup.includes(asset.cleanup)))
         && (query.include_noise !== false && !query.suggestion || !nodes.get(asset.path)?.noise)
         && (!needle || [asset.path, asset.category, query.sets ? asset.set?.title : null, ...asset.tags, entries.get(asset.path)?.review_note]
@@ -255,12 +271,12 @@ export const api: Client = {
     const sort = query.sort ?? 'path';
     const key = sort.replace(/^-/, '') as 'path' | 'size' | 'mtime' | 'inbound';
     const dir = sort.startsWith('-') ? -1 : 1;
-    items.sort((a, b) => dir * (key === 'size' || key === 'inbound' ? a[key] - b[key] : comparePath(a[key], b[key])) || comparePath(a.path, b.path));
+    items.sort((a, b) => (query.sets ? Number(!!b.set) - Number(!!a.set) : 0) ||
+      dir * (key === 'size' || key === 'inbound' ? a[key] - b[key] : comparePath(a[key], b[key])) || comparePath(a.path, b.path));
     const offset = query.offset ?? 0;
     const position = query.set_at !== undefined ? items.findIndex(item => item.set?.id === query.set_at) :
       query.path_at !== undefined ? items.findIndex(item => item.path === query.path_at) : -1;
-    const nextSet = query.set_at !== undefined && position >= 0 && query.sets
-      ? items.findIndex((item, i) => i > position && !!item.set) : -1;
+    const nextSet = query.set_at !== undefined && position >= 0 && query.sets && items[position + 1]?.set ? position + 1 : -1;
     return {
       total: items.length, offset, items: items.slice(offset, offset + Math.min(500, query.limit ?? 120)),
       ...(query.layout ? {
@@ -286,15 +302,15 @@ export const api: Client = {
   ...graphMethods,
   ...judgeMethods,
   hygiene: async signal => { await waitForScan(signal); return hygiene(); },
+  hygieneSpace: async (path, includeNoise, signal) => {
+    await waitForScan(signal);
+    if (nodes.get(path)?.type !== 'dir') return missing(path);
+    return spaceLevel(nodes, path, includeNoise);
+  },
   pluginChecks: async signal => { await waitForScan(signal); return { checks: [] }; },
   gitSummary: async signal => { await waitForScan(signal); return gitSummary(); },
   gitStatus: async signal => { await waitForScan(signal); return { changes: workingChanges() }; },
-  gitLog: async ({ limit = 50, skip = 0, path } = {}, signal) => {
-    await waitForScan(signal);
-    const commits = history.filter(commit => !path || commit.files.some(file => isUnder(file.path, path)));
-    return { commits: commits.slice(skip, skip + limit).map(commit => ({ ...brief(commit), files_changed: commit.files_changed,
-      insertions: commit.insertions, deletions: commit.deletions })), has_more: skip + limit < commits.length };
-  },
+  gitLog: async (query, signal) => { await waitForScan(signal); return mockLog(query); },
   gitCommit: async (sha, signal) => {
     await waitForScan(signal);
     return commitOf(sha);

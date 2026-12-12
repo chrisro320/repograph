@@ -71,6 +71,24 @@ test('asset count filters track gallery defaults, archive visibility, single fil
   assert.equal(countMatchingPlans([{ ...plan, status: 'approved' }], assetQueryFromSavedParams({ status: 'approved' }), [zone]), 1);
 });
 
+test('legacy recursive categories stay distinct from direct views in links, counts and plans', () => {
+  const old = view({ category: 'characters' });
+  const current = view({ category: 'characters', descendants: '0' });
+  const plans = [plan, { ...plan, category: 'characters' }];
+  for (const [saved, count] of [[old, 2], [current, 1]] as const) {
+    const params = parseHash(savedViewHref(saved)).params;
+    assert.equal(findMatchingSavedView([old, current], 'assets', params), saved);
+    const query = assetQueryFromSavedParams(saved.params);
+    assert.deepEqual(query, galleryRequest(readQuery(params), false));
+    assert.equal(countMatchingPlans(plans, query, []), count);
+    assert.equal(filteredPlans(plans, query, []).length, count);
+  }
+  assert.equal(findMatchingSavedView([old], 'assets', { ...current.params, descendants: '1' }), old);
+  assert.equal(summarizeSavedView(current), 'characters · 僅此分類');
+  assert.deepEqual(normalizeSavedParams('assets', { ...current.params, q: 'test' }), { ...old.params, q: 'test' });
+  assert.equal(hasSavableFilters('assets', { descendants: '0' }), false);
+});
+
 test('orphan count groups by evidence and uses matching members rather than the cover', () => {
   const orphan = (path: string, via_dir = 0, ephemeral_refs = 0): Orphan =>
     ({ path, via_dir, ephemeral_refs, size: 100, kind: 'image', zone: null, role: null, noise: false });

@@ -8,6 +8,7 @@ import { Button, Empty, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { maturityLabels } from '../../shared/documentMaturity';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
+import { SourceLink } from '../../shared/SourceLink';
 import type { ReviewQueue } from '../../shared/reviewNavigation';
 import { shortcutLabel, usesFieldKey } from '../../shared/shortcuts';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
@@ -93,6 +94,7 @@ export function InboxDocPanel({ path, position, categories, disabled, onDecide, 
   return <Panel className="inbox-doc" label={t.assets.inbox.documentSuggestions}>
     <div className="inbox-doc-layout" onKeyDown={keys}>
       <div className="inbox-doc-head" ref={head} tabIndex={-1}>
+        {round && <SourceLink />}
         <PanelHeading kicker={t.assets.inbox.inboxDocumentSuggestions} onClose={onClose}>{doc ? docTitle(doc) : path.split('/').at(-1)}</PanelHeading>
         <code className="panel-path" data-file-path={displayedPath || undefined} data-copy-path={displayedPath ? undefined : shownPath}>{shownPath}</code>
       </div>

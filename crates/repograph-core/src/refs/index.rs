@@ -63,12 +63,6 @@ impl RefIndex {
         let n = self.all[from..].partition_point(|r| r.from.as_ref() == path);
         &self.all[from..from + n]
     }
-    pub(crate) fn inbound_file<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a Ref> {
-        std::iter::once(path)
-            .chain(parents(path).filter(|p| !p.is_empty()))
-            .filter_map(|p| self.by_target.get(p))
-            .flat_map(|t| t.rows.iter().map(|&i| &self.all[i]))
-    }
     pub fn scan(repo: &Repo) -> Result<Self> {
         Self::scan_sources(repo, |_| None, Vec::new(), None, false)
     }
@@ -268,11 +262,12 @@ impl RefIndex {
         let via_dir = self.via_dir(path);
         let n = exact.map_or(0, |r| r.rows.len());
         let ephemeral_refs = exact.map_or(0, |r| r.ephemeral);
+        let inbound = n - ephemeral_refs;
         Usage {
-            used: n > ephemeral_refs,
+            used: inbound != 0,
             via_dir,
             ephemeral_refs,
-            inbound: n + via_dir,
+            inbound,
         }
     }
 
@@ -283,6 +278,7 @@ impl RefIndex {
             inbound.extend(refs.rows.iter().map(|&i| RefHit {
                 reference: &self.all[i],
                 how,
+                source: self.grades[i].source,
             }))
         };
         if let Some(ids) = self.by_target.get(path) {

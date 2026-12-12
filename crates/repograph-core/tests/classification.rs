@@ -48,6 +48,32 @@ fn index(d: &Path) -> Index {
     Index::build(d.into(), Settings::load(d, None).unwrap()).unwrap()
 }
 #[test]
+fn gallery_and_classification_use_direct_non_process_sources_only() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    put(root, "repograph.toml", CFG);
+    put(root, "art/a.png", "a");
+    put(root, "art/b.png", "b");
+    put(root, "guide.md", "[art](art/)\n[again](art/)\n[b](art/b.png)");
+    put(root, "scratch/tmp.md", "[a](../art/a.png)\n[b](../art/b.png)");
+    let i = index(root);
+    let h = HygieneView::default();
+    let c = CatalogFile::default();
+    let page = |reference| assets::page(&i, &h, &c, &AssetQuery {
+        reference, sort: Some("-inbound"), limit: 5, ..Default::default()
+    }).unwrap().items.into_iter().map(|item| (item.path.to_string(), item.inbound)).collect::<Vec<_>>();
+    assert_eq!(page(None), [("art/b.png".into(), 1), ("art/a.png".into(), 0)]);
+    assert_eq!(page(Some("referenced")), [("art/b.png".into(), 1)]);
+    assert_eq!(page(Some("orphan")), [("art/a.png".into(), 0)]);
+    let detail = assets::detail(&i, &h, &c, "art/a.png", None).unwrap();
+    assert_eq!(detail.refs.len(), 3);
+    assert!(detail.refs.iter().any(|r| r.how == RefMatch::Exact && r.source == RefSource::Ephemeral));
+    let batch = serde_json::to_value(classify::pending(&i, &c, Scope::Assets, &[], 0, 5).unwrap()).unwrap();
+    assert_eq!(batch["items"][0]["inbound"], json!([]));
+    assert_eq!(batch["items"][1]["inbound"], json!([{"from":"guide.md","line":3,"match":"exact","text":"[b](art/b.png)"}]));
+}
+
+#[test]
 fn scoped_coverage_subtree_and_tag_filters_exclude_noise_and_count_only_effective_leaves() {
     let d = tempfile::tempdir().unwrap();
     let r = d.path();

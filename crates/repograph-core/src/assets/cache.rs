@@ -45,6 +45,7 @@ struct Key<S> {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Flags {
+    descendants: bool,
     suggested: bool,
     collapse: bool,
     include_noise: bool,
@@ -55,6 +56,7 @@ impl<'a> From<&AssetQuery<'a>> for Key<&'a str> {
         Self {
             terms: [q.kind, q.zone, q.status, q.category, q.suggestion, q.tag, q.reference, q.cleanup, q.text, q.sort],
             flags: Flags {
+                descendants: q.descendants,
                 suggested: q.suggested,
                 collapse: q.collapse,
                 include_noise: q.include_noise,

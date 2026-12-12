@@ -1,13 +1,12 @@
 import { useMemo, useRef } from 'react';
 import { t } from '../../i18n';
 import type { ReactNode } from 'react';
-import type { Orphan, RefsResponse } from '@contract';
-import { useHeld, useRead } from '../../api/hooks';
-import type { Resource } from '../../api/hooks';
+import type { Orphan } from '@contract';
+import { useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { Empty, Skeleton } from '../../design/ui';
-import { href } from '../../routes';
-import { bytes, kinds, number, orphanLabels, refMatches } from '../../shared/format';
+import { bytes, kinds, orphanLabels, refMatches } from '../../shared/format';
+import { referenceGroup, referenceHref } from '../../shared/referenceGroups';
 import { Failure, RoleLabel } from '../../shared/ui';
 import { zoneName } from '../../shared/zones';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -18,53 +17,32 @@ import { DetailHeading, exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, 
 import { DETAIL_SIZE, paginate, partitionOrphans } from './model';
 import { Pager, RadarSection } from './RadarSection';
 import type { SectionProps } from './RadarSection';
-import { OrphanVisuals } from './RadarVisuals';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
 
 type Report = (notice: ManageNotice, change?: BasketChange) => void;
 
-const scopeReasons = { extension: t.hygiene.text.extensionUnset, too_large: t.hygiene.text.tooLarge } as const;
-const scopeCount = ({ ext, files }: { ext: string; files: number }) => `${ext || t.hygiene.text.noExtension} ${number.format(files)}`;
-
 export function Orphans(props: SectionProps) {
   const { report, route, zones } = props;
   const groups = useMemo(() => partitionOrphans(report.orphans, route.noise), [report.orphans, route.noise]);
-  const { analysed, skipped } = report.ref_scope;
   const basket = useBasketNotices();
-  return <><RadarSection {...props} items={groups[route.orphan]} identify={item => item.path} title={t.hygiene.text.orphanAssets}
-    visuals={current => <OrphanVisuals {...groups} zones={zones} route={current} />}
-    count={t.hygiene.dynamic.assets(groups.silent.length + groups.indirect.length)} columns={[t.hygiene.text.assetPath, t.hygiene.text.referenceClues, t.hygiene.text.fileSize]} empty={t.hygiene.dynamic.noOrphansOfType(orphanLabels[route.orphan])}
-    note={<>
-      {t.hygiene.dynamic.analyzed(t.hygiene.dynamic.list(analysed.map(scopeCount)) || t.hygiene.text.none)}<br />
-      {t.hygiene.dynamic.skipped(t.hygiene.dynamic.list(skipped.map(row => t.hygiene.dynamic.scopeReason(scopeCount(row), scopeReasons[row.reason]))) || t.hygiene.text.none)}
-    </>}
+  return <><RadarSection {...props} scope={report.ref_scope} items={groups[route.orphan]} identify={item => item.path} title={t.hygiene.text.orphanAssets}
+    count={t.hygiene.dynamic.assets(groups.silent.length + groups.indirect.length)}
+    columns={[t.hygiene.text.assetPath, route.orphan === 'silent' ? t.hygiene.text.zoneLabel : t.hygiene.text.referenceClues, t.hygiene.text.fileSize]} empty={t.hygiene.dynamic.noOrphansOfType(orphanLabels[route.orphan])}
     filters={<div className="radar-orphan-filters">
       <SlidingSelection as="nav" className="radar-partition" aria-label={t.hygiene.text.filterOrphans}>
         {(['silent', 'indirect'] as const).map(key => <a className="select-row" key={key} data-radar-orphan={key} href={radarHref(route, { orphan: key })} aria-current={key === route.orphan ? 'true' : undefined}>
-          {orphanLabels[key]} <b data-empty={groups[key].length === 0 ? '' : undefined}>{t.hygiene.dynamic.items(groups[key].length)}</b></a>)}
+          {key === 'silent' ? t.hygiene.text.noClues : t.hygiene.text.indirectClues} <b data-empty={groups[key].length === 0 ? '' : undefined}>{t.hygiene.dynamic.items(groups[key].length)}</b></a>)}
       </SlidingSelection><NoiseToggle route={route} count={groups.noise} unit={t.hygiene.dynamic.items} /></div>}
     row={item => <><PathLabel path={item.path} noise={item.noise} />
-      <span className="radar-meta radar-mentions">{t.hygiene.dynamic.folderMentions(item.via_dir)}<small>{t.hygiene.dynamic.workingMentions(item.ephemeral_refs)}</small></span>
+      <span className="radar-meta">{route.orphan === 'silent' ? zoneName(zones, item.zone)
+        : <>{t.hygiene.dynamic.folderMentions(item.via_dir)}<small>{t.hygiene.dynamic.workingMentions(item.ephemeral_refs)}</small></>}</span>
       <span className="radar-value"><strong>{bytes(item.size)}</strong><small>{kinds[item.kind]}</small></span></>}
-    detailMotion={route.orphan === 'silent'} detail={(item, current, position) => current.orphan === 'silent'
-      ? <OrphanFacts item={item} zones={zones} report={basket.report} />
-      : <OrphanEvidence item={item} route={current} position={position} zones={zones} report={basket.report} />} />
+    detail={(item, current) => <OrphanFacts item={item} zones={zones} report={basket.report}>
+      {current.orphan === 'indirect' && <><DetailHeading>{t.hygiene.text.traceableRefs}</DetailHeading>
+        <OrphanReferences key={item.path} path={item.path} route={current} /></>}
+    </OrphanFacts>} />
     {basket.bar}</>;
-}
-
-function OrphanEvidence({ item, route, position, zones, report }: { item: Orphan; route: RadarRoute; position: number | undefined; zones: ReadonlyMap<string, string>; report: Report }) {
-  const { resource, retry } = useRead('refs', [item.path]);
-  const requested = { item, route, position, resource };
-  const held = useHeld(resource.state === 'ready' ? { state: 'ready', data: requested } : resource);
-  const shown = held.state === 'ready' ? held.data : requested;
-  const content = useRef<HTMLDivElement>(null);
-  useSwitchMotion(content, held.state === 'ready' ? shown.item.path : undefined);
-  return <div ref={held.state === 'ready' ? content : undefined}>
-    <OrphanFacts item={shown.item} zones={zones} report={report}>
-      <DetailHeading>{t.hygiene.text.traceableRefs}</DetailHeading><OrphanReferences key={shown.item.path} resource={shown.resource} route={shown.route} retry={retry} />
-    </OrphanFacts>
-  </div>;
 }
 
 function OrphanFacts({ item, zones, report, children }: { item: Orphan; zones: ReadonlyMap<string, string>; report: Report; children?: ReactNode }) {
@@ -82,7 +60,8 @@ function OrphanFacts({ item, zones, report, children }: { item: Orphan; zones: R
   </>;
 }
 
-function OrphanReferences({ resource, route, retry }: { resource: Resource<RefsResponse>; route: RadarRoute; retry: () => void }) {
+function OrphanReferences({ path, route }: { path: string; route: RadarRoute }) {
+  const { resource, retry } = useRead('refs', [path]);
   const list = useRef<HTMLOListElement>(null);
   const refs = resource.state === 'ready' ? paginate(resource.data.inbound, route.detailPage, DETAIL_SIZE) : null;
   useSwitchMotion(list, refs?.page);
@@ -90,7 +69,7 @@ function OrphanReferences({ resource, route, retry }: { resource: Resource<RefsR
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
   if (!refs?.total) return <Empty title={t.hygiene.text.noInbound} />;
   return <><ol ref={list} className="radar-reference-list" start={refs.start + 1} data-radar-inbound>{refs.items.map((ref, i) => <li key={refs.start + i}>
-    <a className="radar-file-link" href={href('tree', { path: ref.from, line: ref.line })}><code>{ref.from}:{ref.line}</code></a>
-    <span className="radar-target"><span>{refMatches[ref.match]}</span><code>{ref.raw}</code></span></li>)}</ol>
+    <a className="radar-file-link" href={referenceHref(ref)}><code>{ref.from}:{ref.line}</code></a>
+    <span className="radar-target"><span>{referenceGroup(ref) === 'process' ? t.shared.refSection.processRefs : refMatches[ref.match]}</span><code>{ref.raw}</code></span></li>)}</ol>
     <Pager {...refs} label={t.hygiene.text.assetRefPaging} link={detailPage => radarHref(route, { detailPage })} /></>;
 }

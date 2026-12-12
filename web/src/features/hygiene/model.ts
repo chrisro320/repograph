@@ -1,8 +1,27 @@
-import type { BrokenRef, CheckFinding, FindingSeverity, Orphan, PluginCheck, Progress } from '@contract';
-import type { RadarRoute } from './route';
+import type { BrokenRef, CheckFinding, DriftReport, FindingSeverity, Hygiene, ModuleGraph, Orphan, PluginCheck, Progress } from '@contract';
+import type { RadarRoute, Section } from './route';
 
 export const LIST_SIZE = 8;
 export const DETAIL_SIZE = 6;
+
+export function triageTabs(report: Hygiene | null, graph: ModuleGraph | null, drift: DriftReport | null, plugins: readonly PluginCheck[] | null, pluginTab: boolean) {
+  const tabs: { section: Exclude<Section, 'hotspots'>; count: number | null }[] = [];
+  const count = (n: number | undefined) => n || (report?.state === 'ready' ? 0 : null);
+  tabs.push(
+    { section: 'broken', count: count(report?.broken.reduce((n, ref) => n + Number(!ref.source_noise), 0)) },
+    { section: 'formats', count: count(report?.format_mismatches.reduce((n, item) => n + Number(!item.noise), 0)) },
+    { section: 'duplicates', count: count(report?.duplicates.reduce((n, item) => n + Number(!item.noise), 0)) },
+    { section: 'orphans', count: count(report?.orphans.reduce((n, item) => n + Number(!item.noise), 0)) },
+  );
+  if (report?.naming_enabled) tabs.push({ section: 'naming', count: count(report.naming.length) });
+  if (pluginTab) tabs.push({ section: 'plugins', count: plugins?.reduce((n, check) => n + check.findings.length, 0)
+    || (plugins?.every(check => check.state === 'ready' && !check.missing_tools.length) ? 0 : null) });
+  if (graph?.rules.some(rule => rule.enabled)) tabs.push({ section: 'boundaries', count: graph.violations.total
+    || (graph.coverage.pending || graph.coverage.covered < graph.coverage.code_files ? null : 0) });
+  tabs.push({ section: 'drift', count: drift?.docs.length || (drift?.state === 'ready' && drift.complete ? 0 : null) });
+  const priority = ({ count }: typeof tabs[number]) => count === 0 ? 2 : count === null ? 1 : 0;
+  return tabs.sort((a, b) => priority(a) - priority(b));
+}
 
 export function paginate<T>(items: readonly T[], requested: number, size: number) {
   const pages = Math.max(1, Math.ceil(items.length / size));

@@ -234,6 +234,7 @@ export const shared: Messages['shared'] = {
   },
   mermaidPreview: {
     mermaidDiagram: "Mermaid 图表",
+    wideDiagram: "图表宽屏阅读",
     mermaidTooLarge: "Mermaid 图表太大，改为显示源代码。",
     mermaidRenderFailed: "无法绘制 Mermaid 图表，改为显示源代码。",
     mermaidSource: "Mermaid 源代码",
@@ -365,10 +366,10 @@ export const shared: Messages['shared'] = {
     folderReferences: (n: number) => `文件夹引用 ${number.format(n)} 处`,
   },
   refSection: {
-    inboundRefs: "入站引用",
+    processRefs: "过程文件提及",
     outboundRefs: "出站引用",
     brokenLink: "失效链接",
-    noInboundRefs: "没有文件指向此路径。",
+    noInboundRefs: "未找到直接引用。",
     noOutboundRefs: "没有指向其他路径的引用。",
     showMoreCount: (n: number) => `显示更多（${number.format(n)}）`,
   },

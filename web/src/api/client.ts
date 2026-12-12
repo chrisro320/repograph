@@ -15,7 +15,7 @@ import type {
   SetCandidateDismissalInput, SetCandidateReview,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetStackInput, SetStackResult, SetState,
   KeyDocsInput, ProjectConfigCreated, ProjectConfigInput, ScanIncludeInput,
-  StructureFile, TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, UnitMoveInput, WriteResult,
+  SpaceLevel, StructureFile, TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, UnitMoveInput, WriteResult,
 } from '@contract';
 
 export interface AssetQuery {
@@ -23,6 +23,7 @@ export interface AssetQuery {
   zone?: string[];
   status?: EffectiveStatus[];
   category?: string[];
+  descendants?: boolean;
   suggested?: boolean;
   suggestion?: string;
   sets?: 'collapse';
@@ -46,7 +47,7 @@ export interface AssetSuggestionPreview {
 }
 
 export interface SetQuery { state?: SetState; q?: string }
-export interface LogQuery { limit?: number; skip?: number; path?: string }
+export interface LogQuery { limit?: number; skip?: number; path?: string; scope?: string; q?: string }
 
 interface ReadEndpoints {
   overview(): Promise<Overview>;
@@ -82,6 +83,7 @@ interface ReadEndpoints {
   units(): Promise<UnitList>;
   unit(type: string, id: string): Promise<UnitDetail>;
   hygiene(): Promise<Hygiene>;
+  hygieneSpace(path: string, includeNoise: boolean): Promise<SpaceLevel>;
   pluginChecks(): Promise<PluginChecks>;
   gitSummary(): Promise<GitSummary>;
   gitStatus(): Promise<GitStatus>;

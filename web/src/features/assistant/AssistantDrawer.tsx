@@ -111,7 +111,7 @@ function Turn({ message, meta }: { message: Message; meta: Meta }) {
   const empty = !message.text && !message.links.length && !message.proposals.length && !message.error;
   return <div className="assistant-turn" data-role="assistant" data-turn={message.id}>
     {message.text && <Suspense fallback={<p className="assistant-text">{message.text}</p>}>
-      <AssistantMarkdown text={message.streaming ? streamingMarkdown(message.text) : message.text} /></Suspense>}
+      <AssistantMarkdown text={message.streaming ? streamingMarkdown(message.text) : message.text} streaming={message.streaming} /></Suspense>}
     {message.links.length > 0 && !message.streaming && <Evidence links={message.links} />}
     {message.proposals.map(plan => <StagedProposalCard key={plan.plan_id ?? plan.label} plan={plan} variant="inline" readOnly={meta.read_only} meta={meta} />)}
     {message.error && <p className="assistant-error" role="alert">{message.error}</p>}

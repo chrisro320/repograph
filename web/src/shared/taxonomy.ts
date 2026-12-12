@@ -24,8 +24,12 @@ export function categoryPath(index: CategoryIndex, id: string | null) {
   return id === null || id === UNCATEGORIZED ? t.shared.general.uncategorized : index.get(id)?.map(crumb => crumb.label).join(' › ') ?? id;
 }
 
-export function categoryMatches(category: string | null, filter: string) {
-  return filter === UNCATEGORIZED ? category === null : category === filter || !!category?.startsWith(`${filter}/`);
+export function assetFolderParams(category: string | null) {
+  return { category, descendants: category && category !== UNCATEGORIZED ? '0' : null };
+}
+
+export function categoryMatches(category: string | null, filter: string, descendants = true) {
+  return filter === UNCATEGORIZED ? category === null : category === filter || descendants && !!category?.startsWith(`${filter}/`);
 }
 
 export function matchingText(text: string, needle: string): [string, string, string] {

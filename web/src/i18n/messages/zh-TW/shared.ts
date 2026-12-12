@@ -233,6 +233,7 @@ export const shared = {
   },
   mermaidPreview: {
     mermaidDiagram: "Mermaid 圖表",
+    wideDiagram: "圖表寬讀",
     mermaidTooLarge: "Mermaid 圖表太大，改顯示原始碼。",
     mermaidRenderFailed: "無法繪製 Mermaid 圖表，改顯示原始碼。",
     mermaidSource: "Mermaid 原始碼",
@@ -364,10 +365,10 @@ export const shared = {
     folderReferences: (n: number) => `資料夾引用 ${number.format(n)} 處`,
   },
   refSection: {
-    inboundRefs: "入站引用",
+    processRefs: "過程檔提及",
     outboundRefs: "出站引用",
     brokenLink: "斷鏈",
-    noInboundRefs: "沒有檔案指向此路徑。",
+    noInboundRefs: "未找到直接引用。",
     noOutboundRefs: "沒有指向其他路徑的引用。",
     showMoreCount: (n: number) => `顯示更多 (${n})`,
   },

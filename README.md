@@ -17,13 +17,13 @@ Projects that have grown past what a file tree can explain: a game with thousand
 ## What you can do
 
 - **Overview** — the project's make-up at a glance: file composition, a health pulse, what needs your attention, recent changes.
-- **Gallery** — browse images, models and audio by category in a dense wall. Group variants into asset sets. Send unsorted assets to an AI model in one click: confident results are applied as a single undoable step, uncertain ones wait in the Inbox for you.
-- **Documents** — a shelf of the documents that are current, with drafts and superseded versions kept apart. Repograph flags documents that have drifted from the code: broken links, renamed or deleted files they still mention.
+- **Gallery** — browse subfolders first, then asset sets and individual files at the current level. Optionally include all subcategories. Send unsorted assets to an AI model in one click: confident results are applied as a single undoable step, uncertain ones wait in the Inbox for you.
+- **Documents** — the shelf prioritizes current documents. Older versions can stay pinned with archive and replacement indicators. Expand wide tables and diagrams, follow links and return to your reading position.
 - **Structure** — the real folder tree with each zone's purpose, and a module map that shows dependency layers. Declared boundaries can be checked in CI.
-- **Health Radar** — broken references, duplicate files, orphaned files nothing points to, and format problems, each with the evidence behind it.
+- **Health Radar** — review broken links, duplicates and outdated documents first. When no direct reference is found, inspect scan coverage, folder references and working-file mentions. Drill into disk usage one folder at a time.
 - **Inbox** — suggestions waiting for a decision, one at a time; one decision finishes an item.
 - **Cleanup** — collect candidates in a basket, see what still references each file, and move them to Repograph's trash. Referenced and protected files are held back unless you explicitly allow them; trash can be restored.
-- **Git Changes** — commit history and side-by-side diffs, including images.
+- **Git Changes** — browse branches and merges, search commits and compare text or images side by side. Hover for a local summary without calling an AI model.
 - **Project units** — work units defined by rule packs (for example task folders), each with its documents, assets and status.
 - **Assistant** — ask questions about the project. Answers cite the files and lines they rely on. Proposed edits arrive as diffs you review; the assistant cannot write on its own.
 

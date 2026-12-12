@@ -457,10 +457,17 @@ pub fn build<'a>(
         .project
         .key_docs
         .iter()
-        .map(|p| KeyDoc {
-            path: p,
-            title: i.docs.title(p).unwrap_or_else(|| name(p)),
-            exists: repo.file(p).is_some(),
+        .map(|p| {
+            let meta = c.docs.get(p);
+            let target = meta.and_then(|doc| doc.replaced_by.as_deref());
+            KeyDoc {
+                path: p,
+                title: i.docs.title(p).unwrap_or_else(|| name(p)),
+                exists: repo.file(p).is_some(),
+                maturity: meta.and_then(|doc| doc.maturity),
+                has_newer_version: target.is_some(),
+                newer_version_missing: target.is_some_and(|path| i.docs.title(path).is_none()),
+            }
         })
         .collect();
     let ready = h.state == JobState::Ready;

@@ -70,6 +70,7 @@ pub struct RefHit<'a> {
     pub reference: &'a Ref,
     #[serde(rename = "match")]
     pub how: RefMatch,
+    pub source: RefSource,
 }
 #[derive(Serialize)]
 pub struct RefsResponse<'a> {

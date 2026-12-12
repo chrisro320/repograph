@@ -16,6 +16,7 @@ import { orphanLabels } from '../../shared/format';
 import { planningAvailable } from '../../shared/planning';
 import { inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
+import { findCategoryNode } from '../../shared/categoryPreview';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { useSavedViewControls } from '../../shared/SaveViewDialog';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -27,6 +28,7 @@ import type { CardStamp } from './GalleryPlates';
 import { CreatePlan, PlanPanel } from './Planned';
 import { FilterSelect, FilterText, GalleryTags } from './GalleryFilters';
 import { GalleryCategoryRail } from './GalleryTaxonomy';
+import { GalleryFolders, GalleryPath } from './GalleryFolders';
 import { densityLabels, useGalleryLayout } from './galleryLayout';
 import { galleryCardLinks, gallerySelectionClear, galleryUrl, navigateFilters, quickLookChanges, setChanges } from './galleryRoutes';
 import { activeFilters, cleanupOptions, filteredPlans, galleryFilterParams, galleryPageQuery, galleryStatusOptions, kindOptions, readQuery, refOptions, sortOptions } from './galleryQuery';
@@ -55,15 +57,6 @@ interface StepRequest {
   snapshot: string;
   resolve: (go: (() => void) | null) => void;
   reject: (error: unknown) => void;
-}
-
-function findTaxNode(nodes: readonly TaxNode[], id: string): TaxNode | null {
-  for (const node of nodes) {
-    if (node.id === id) return node;
-    const found = findTaxNode(node.children, id);
-    if (found) return found;
-  }
-  return null;
 }
 
 export function Assets({ meta, params, hash, requestedHash, directoryOpen, review: ReviewDrawer }: {
@@ -104,6 +97,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     opener.current = null;
     cancelDrag();
   }, [cancelDrag, filterKey]);
+  useLayoutEffect(() => { cancelDrag(); }, [cancelDrag, catalog?.revision]);
   const overview = useRead('overview', []);
   const overviewData = overview.resource.state === 'ready' ? overview.resource.data : null;
   const zones = overviewData?.zones ?? emptyZones;
@@ -118,6 +112,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const categories = useMemo(() => indexCategories(nodes), [nodes]);
   const suggestionMode = !!(query.suggestion || query.suggested);
   const category = query.category?.length ? query.category.join(',') : null;
+  const branch = useMemo(() => category ? findCategoryNode(nodes, category)?.children ?? emptyCategories : nodes, [nodes, category]);
   const showOrphans = !!query.ref?.includes('orphan');
   const hygiene = useRead('hygiene', showOrphans ? [] : null);
   const report = hygiene.resource.state === 'ready' ? hygiene.resource.data : null;
@@ -424,7 +419,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
 
   function openRehomeFor(target: { id: string; label: string; sources?: string[] } | TaxNode) {
     setRehomeError('');
-    const live = findTaxNode(nodes, target.id);
+    const live = findCategoryNode(nodes, target.id);
     const node: TaxNode = live ?? {
       id: target.id,
       label: target.label,
@@ -475,6 +470,12 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const filterFields = filters.filter(key => key !== 'category' && (!plannedOnly || key !== 'status'));
   const resetSearch = { q: null, kind: null, zone: null, status: plannedOnly ? 'planned' : null, tag: null, ref: null, cleanup: null, orphan: null, archived: null, suggested: null, suggestion: null, view: null };
   const filterCount = filterFields.length + Number(showArchived);
+  const unsorted = category ? 0 : taxonomy?.counts.assets.none ?? 0;
+  const folders = !plannedOnly && !query.q && !filterCount && (branch.length || unsorted)
+    ? <GalleryFolders key={category} nodes={branch} unsorted={unsorted} sample={firstPage?.items} params={params} drag={drag}
+        onDropAssets={writable && catalog ? handleDropAssets : undefined}
+        assetsLabel={!category ? t.assets.taxonomy.allAssets : query.descendants === false ? t.assets.gallery.thisCategoryOnly : t.assets.shared.assets} />
+    : null;
   useCommandSection({
     title: t.assets.gallery.galleryView,
     commands: [
@@ -494,6 +495,10 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   });
   const tools = <>
     <FilterText initial={query.q ?? ''} hash={hash} snapshot={requestedHash} />
+    {category && branch.length > 0 && (query.q ? <span>{t.assets.gallery.searchIncludesChildren}</span> :
+      <label className="gallery-category-scope"><input type="checkbox" checked={query.descendants !== false}
+        onChange={event => navigateFilters({ ...gallerySelectionClear, descendants: event.target.checked ? '1' : '0', view: null })} />
+        {t.assets.gallery.includeChildren}</label>)}
     {planning && <SlidingSelection className="atlas-switch gallery-content-mode" role="group" aria-label={t.assets.gallery.browseContent}>
       <button type="button" aria-pressed={!plannedOnly} onClick={() => { if (plannedOnly) navigateFilters({ status: null, plan: null, view: null }); }}>{t.assets.shared.assets}</button>
       <button type="button" aria-pressed={plannedOnly} onClick={() => { if (!plannedOnly) navigateFilters({ ...gallerySelectionClear, status: 'planned', view: null }); }}>{planLabel}</button>
@@ -561,7 +566,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     <div className="atlas-workspace gallery-workspace">
     <section className="work-main gallery-page" aria-label={t.assets.gallery.gallery2}>
       <PageHeading name={plannedOnly ? t.assets.gallery.planCount(plans.length, planLabel) : page ? t.assets.gallery.assetAndPlanCounts(page.total, !!query.sets, plans.length, planLabel) : t.assets.gallery.assetCatalog}
-        title={plannedOnly ? category ? `${categoryPath(categories, category)} · ${planLabel}` : planLabel : category ? categoryPath(categories, category) : t.assets.gallery.gallery2}
+        title={category ? <><GalleryPath category={category} categories={categories} params={params} />{plannedOnly && ` · ${planLabel}`}</>
+          : plannedOnly ? planLabel : t.assets.gallery.gallery2}
         tools={<>
           {savedViews.picker}
           {canFindCandidates && <button type="button" className="button quiet" aria-haspopup="dialog"
@@ -581,7 +587,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       {taxonomyResult.resource.state === 'error' && <Failure error={taxonomyResult.resource.error} retry={taxonomyResult.retry} />}
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
         <StackGallery session={writable ? stackDrag : undefined} notice={showNotice}>
-            <GalleryWall hash={hash} filterKey={filterKey} tools={tools} popovers={popovers} density={density} arrange={arrange} query={assetQuery} plans={plans} planLabel={planLabel}
+            <GalleryWall hash={hash} filterKey={filterKey} folders={folders} tools={tools} popovers={popovers} density={density} arrange={arrange} query={assetQuery} plans={plans} planLabel={planLabel}
               stamp={stamp} page={page} pages={pages}
               categories={categories} reviewFields={meta.review_fields}
               tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null} medialess={medialess}

@@ -1,8 +1,12 @@
 import { useMemo } from 'react';
+import { File, Folder } from 'lucide-react';
+import type { SpaceLevel } from '@contract';
+import type { Resource } from '../../api/hooks';
 import { t } from '../../i18n';
-import { VolumeBar } from '../../design/ui';
+import { ArrowLink, Skeleton } from '../../design/ui';
+import { href } from '../../routes';
 import { bytes } from '../../shared/format';
-import { RoleLabel } from '../../shared/ui';
+import { Failure, RoleLabel } from '../../shared/ui';
 import { zoneName } from '../../shared/zones';
 import { DuplicateEvidence } from './DuplicateEvidence';
 import type { DuplicateAccess } from './DuplicateEvidence';
@@ -10,24 +14,36 @@ import { exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, PathLinks } fro
 import { managedEntries } from './model';
 import { RadarSection } from './RadarSection';
 import type { SectionProps } from './RadarSection';
-import { DuplicateVisuals, HotspotVisuals } from './RadarVisuals';
+import { radarHref } from './route';
 
-export function Hotspots(props: SectionProps) {
-  const { report: { hotspots }, route, zones } = props;
-  const { items, noise } = useMemo(() => managedEntries(hotspots, route.noise), [hotspots, route.noise]);
-  const ranked = useMemo(() => [...items].sort((a, b) => b.bytes - a.bytes), [items]);
-  return <RadarSection {...props} items={ranked} identify={item => item.path} title={t.hygiene.text.folderSpace} count={t.hygiene.dynamic.folders(ranked.length)}
-    visuals={current => <HotspotVisuals items={ranked} route={current} />}
-    filters={<NoiseToggle route={route} count={noise} unit={t.hygiene.dynamic.folders} />} columns={[t.hygiene.text.directoryPath, t.hygiene.text.fileCount, t.hygiene.text.relativeSize]} empty={t.hygiene.text.noHotspots}
-    row={item => <><PathLabel path={item.path} noise={item.noise} /><span className="radar-meta">{t.hygiene.dynamic.shortFiles(item.files)}</span>
-      <span className="radar-value radar-volume"><strong>{bytes(item.bytes)}</strong><VolumeBar size={item.bytes} max={ranked[0].bytes} /></span></>}
-    detail={item => <><PathHeading label={t.hygiene.text.hotspot} path={item.path} />
+export function Hotspots({ route, header, zones, resource, retry }: Omit<SectionProps, 'report'> & { resource: Resource<SpaceLevel>; retry: () => void }) {
+  const level = resource.state === 'ready' ? resource.data : null;
+  const items = level?.children ?? [];
+  const total = items.reduce((sum, item) => sum + item.bytes, 0);
+  const files = items.reduce((sum, item) => sum + item.files, 0);
+  const parts = route.dir ? route.dir.split('/') : [];
+  const trail = <nav className="radar-trail" aria-label={t.hygiene.text.directoryPath}>
+    <a href={radarHref(route, { dir: '' })} aria-current={route.dir ? undefined : 'location'}>{t.hygiene.text.projectRoot}</a>
+    {parts.map((name, i) => <span key={i}>/ <a href={radarHref(route, { dir: parts.slice(0, i + 1).join('/') })} aria-current={i === parts.length - 1 ? 'location' : undefined}>{name}</a></span>)}
+  </nav>;
+  return <RadarSection header={header} route={route} report={{ state: 'ready' }} items={items} identify={item => item.path} isFolder={item => item.directory}
+    title={t.hygiene.text.folderSpace} count={level ? `${bytes(total)} · ${t.hygiene.dynamic.files(files)}` : ''} note={trail}
+    placeholder={resource.state === 'loading' ? <Skeleton variant="rows" label={t.hygiene.text.folderSpace} /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : null}
+    filters={level && <NoiseToggle route={route} count={level.noise_files} unit={t.hygiene.dynamic.shortFiles} />}
+    columns={[t.hygiene.text.filePath, t.hygiene.text.fileCount, t.hygiene.text.fileSize]} empty={t.hygiene.text.noHotspots}
+    row={item => <><span className="radar-path-label"><code>{item.directory ? <Folder size={16} aria-hidden="true" /> : <File size={16} aria-hidden="true" />}{item.path.slice(item.path.lastIndexOf('/') + 1)}{item.directory && '/'}</code>
+      <span className="radar-parent">{item.noise && <span className="radar-noise-tag">{t.hygiene.text.noise}</span>}{zoneName(zones, item.zone)}</span></span>
+      <span className="radar-meta">{t.hygiene.dynamic.shortFiles(item.files)}</span><strong className="radar-value" title={exactBytes(item.bytes)}>{bytes(item.bytes)}</strong></>}
+    detail={item => <><PathHeading label={t.hygiene.text.folderSpace} path={item.path} />
       <Facts entries={[
-        [t.hygiene.text.directorySize, <><strong>{bytes(item.bytes)}</strong><small>{exactBytes(item.bytes)}</small></>], [t.hygiene.text.includedFiles, t.hygiene.dynamic.files(item.files)],
-        [t.hygiene.text.zone, zoneName(zones, item.zone)], [t.hygiene.text.role, item.role ? <RoleLabel role={item.role} /> : t.hygiene.text.unspecified],
-        [t.hygiene.text.scope, item.noise ? t.hygiene.text.noiseFolder : t.hygiene.text.managedContent],
+        [item.directory ? t.hygiene.text.directorySize : t.hygiene.text.fileSize, <><strong>{bytes(item.bytes)}</strong><small>{exactBytes(item.bytes)}</small></>],
+        [t.hygiene.text.includedFiles, t.hygiene.dynamic.files(item.files)], [t.hygiene.text.zone, zoneName(zones, item.zone)],
+        [t.hygiene.text.role, item.role ? <RoleLabel role={item.role} /> : t.hygiene.text.unspecified],
+        [t.hygiene.text.scope, item.noise ? t.hygiene.text.noiseScope : route.noise ? t.hygiene.text.includeWorking : t.hygiene.text.managedContent],
       ]} />
-      <PathLinks path={item.path} noise={item.noise} />
+      {item.directory && <div className="radar-links"><ArrowLink to={radarHref(route, { dir: item.path })}>{t.hygiene.text.openFolder}</ArrowLink>
+        {item.managed_media && <ArrowLink to={href('assets', { q: `${item.path}/` })}>{t.hygiene.text.searchGallery}</ArrowLink>}</div>}
+      <PathLinks path={item.path} noise={route.noise} asset={!item.directory && item.managed_media} />
     </>} />;
 }
 
@@ -35,8 +51,8 @@ export function Duplicates(props: SectionProps & { duplicateAccess: DuplicateAcc
   const { report: { duplicates }, route } = props;
   const { items, noise } = useMemo(() => managedEntries(duplicates, route.noise), [duplicates, route.noise]);
   const wasted = useMemo(() => items.reduce((sum, group) => sum + group.wasted, 0), [items]);
-  return <RadarSection {...props} items={items} identify={item => item.hash} title={t.hygiene.text.findDuplicates} count={t.hygiene.dynamic.groups(items.length)}
-    visuals={current => <DuplicateVisuals items={items} wasted={wasted} route={current} />}
+  return <RadarSection {...props} items={items} identify={item => item.hash} title={t.hygiene.text.findDuplicates}
+    count={`${t.hygiene.dynamic.groups(items.length)} · ${t.hygiene.text.reclaimable} ${bytes(wasted)}`}
     filters={<NoiseToggle route={route} count={noise} unit={t.hygiene.dynamic.groups} />} columns={[t.hygiene.text.representativePath, t.hygiene.text.identicalFiles, t.hygiene.text.wastedSpace]} empty={t.hygiene.text.noIdenticalFiles}
     row={group => <>{group.paths.length ? <PathLabel path={group.paths[0]} noise={group.noise} /> : <code className="radar-path-label">{group.hash}</code>}
       <span className="radar-meta">{t.hygiene.dynamic.copies(group.paths.length)}</span>

@@ -142,6 +142,14 @@ test('work lists survive reload and stay local to the normalized project root in
   assert.deepEqual(Object.keys(new ProjectStore(file).state.views), [second]);
 });
 
+test('direct and legacy recursive asset category filters survive reload separately', t => {
+  const { root, file } = fixture(t);
+  const store = new ProjectStore(file);
+  const filters = [{ category: 'art' }, { category: 'art', descendants: '0' }];
+  assert.equal(store.setViews(root, filters.map((params, i) => view(String(i), { params }))), true);
+  assert.deepEqual(new ProjectStore(file).getViews(root).map(entry => entry.params), filters);
+});
+
 test('invalid work list writes leave the prior list unchanged', t => {
   const { root, file } = fixture(t);
   const store = new ProjectStore(file);

@@ -27,10 +27,28 @@ pub(super) fn templates(text: &str, hits: &mut Vec<Hit>, masks: &mut Vec<Range<u
         }
     }
 }
+fn expression(token: &str) -> bool {
+    if token.starts_with("/*") {
+        return true;
+    }
+    let Some((left, right)) = token.split_once('*') else {
+        return false;
+    };
+    let operand = |c: char| c.is_alphanumeric() || c == '_';
+    left.ends_with(operand)
+        && (right.starts_with(operand)
+            || right.strip_prefix('.').is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit())))
+}
+
 pub(super) fn collect(text: &str, hits: &mut Vec<Hit>, masks: Vec<Range<usize>>) {
     let mut masks = merge(masks);
+    let mut ignored = Vec::new();
     for m in PATTERN.find_iter(text) {
         if !covered(&masks, m.start()) {
+            if expression(m.as_str()) {
+                ignored.push(m.range());
+                continue;
+            }
             hits.push(Hit {
                 span: m.range(),
                 kind: RefKind::Mention,
@@ -45,6 +63,7 @@ pub(super) fn collect(text: &str, hits: &mut Vec<Hit>, masks: Vec<Range<usize>>)
             hits.push(h);
         }
     }
+    masks.extend(ignored);
     masks.extend(
         hits.iter()
             .filter(|h| h.kind == RefKind::Mention)

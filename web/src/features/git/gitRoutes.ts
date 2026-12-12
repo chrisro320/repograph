@@ -6,6 +6,8 @@ export interface GitLocation {
   rev: string | null;
   path: string | null;
   skip: number;
+  scope: string;
+  q: string;
   filePage: number;
   part: number;
   imagesOnly: boolean;
@@ -21,13 +23,20 @@ export function readGitLocation(params: URLSearchParams): GitLocation {
   return {
     rev: params.get('worktree') === '1' ? WORKTREE : params.get('sha') || (path ? WORKTREE : null),
     path, skip: natural(params.get('skip')),
+    scope: params.get('scope') || 'current', q: params.get('q')?.trim() || '',
     filePage: natural(params.get('files')), part: natural(params.get('part')) || 1,
     imagesOnly: params.get('images') === '1',
   };
 }
 
-export function gitHref({ rev, path, skip, filePage, part, imagesOnly }: Partial<GitLocation> = {}) {
+export type HistoryLocation = Pick<GitLocation, 'skip' | 'scope' | 'q'>;
+
+export function logQuery({ skip, scope, q }: HistoryLocation) {
+  return { limit: HISTORY_LIMIT, skip, scope: scope === 'current' ? undefined : scope, q: q || undefined };
+}
+
+export function gitHref({ rev, path, skip, scope, q, filePage, part, imagesOnly }: Partial<GitLocation> = {}) {
   return href('git', { sha: rev === WORKTREE ? null : rev, worktree: rev === WORKTREE ? 1 : null, path,
-    skip: skip || null, files: filePage || null, part: part && part > 1 ? part : null,
+    skip: skip || null, scope: scope === 'current' ? null : scope, q, files: filePage || null, part: part && part > 1 ? part : null,
     images: imagesOnly ? 1 : null });
 }

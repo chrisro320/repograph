@@ -52,6 +52,7 @@ before(async () => {
   Object.assign(globalThis, {
     window: win, document: doc, sessionStorage: win.sessionStorage, localStorage: win.localStorage,
     HTMLElement: win.HTMLElement, HTMLInputElement: win.HTMLInputElement, HTMLButtonElement: win.HTMLButtonElement,
+    HTMLAnchorElement: win.HTMLAnchorElement, devicePixelRatio: 1,
     HTMLDialogElement: win.HTMLDialogElement, Element: win.Element, Node: win.Node, NodeFilter: win.NodeFilter,
     Event: win.Event, PointerEvent: win.PointerEvent, ResizeObserver: win.ResizeObserver,
     MutationObserver: win.MutationObserver, AbortController: win.AbortController,
@@ -206,6 +207,71 @@ test('asset drags keep destination feedback without a general drag instruction',
   assert.equal(mount.querySelector('.category-rail-guide')?.textContent, '');
   assert.equal(mount.querySelector('[data-category-id="props"] [data-pointer-feedback]')?.textContent, '移入「道具」（1 件）');
   assert.ok(mount.querySelector('[data-category-id="props"][data-pointer-drop="props"]'));
+});
+
+test('folder navigation is separate from assets; only writable asset, set and selection drags can reclassify', async () => {
+  const { GalleryFolders, GalleryPath } = await import('../src/features/assets/GalleryFolders');
+  const params = new URLSearchParams('sets=files&quick=hero.png');
+  const moves: Array<[string | null, DragPayload]> = [];
+  let source: DragPayload = { kind: 'assets', paths: ['a.png', 'b.png'], sets: [], fromSelection: true, count: 2, sourceCategories: [] };
+  function Folders({ writable }: { writable: boolean }) {
+    const { drag, start } = usePointerDrag<DragPayload>();
+    return createElement('div', null,
+      createElement(GalleryPath, { category: 'building/tower/door', categories, params }),
+      createElement(GalleryFolders, {
+        nodes: tree, unsorted: 2, params, drag: drag?.payload ?? null, assetsLabel: 'Assets',
+        onDropAssets: writable ? async (id, payload) => { moves.push([id, payload]); } : undefined,
+      }),
+      createElement('button', { id: 'source', onPointerDown: event => start(event, () => ({ payload: source, preview: 'Drag' })) }));
+  }
+  await render(createElement(Folders, { writable: true }));
+  const links = [...mount.querySelectorAll('.gallery-folder')];
+  assert.equal(links.length, 3);
+  assert.equal(links[0].getAttribute('href'), '#/assets?sets=files&category=building&descendants=0');
+  assert.equal(links[2].getAttribute('href'), '#/assets?sets=files&category=_none');
+  assert.equal(mount.querySelector('.plate-cell, [data-index], [data-pointer-drop], [data-plate-path]'), null);
+  assert.deepEqual([...mount.querySelectorAll('.gallery-path a')].map(a => a.getAttribute('href')),
+    ['#/assets?sets=files', '#/assets?sets=files&category=building&descendants=0', '#/assets?sets=files&category=building%2Ftower&descendants=0']);
+  const parent = links[0];
+  const matches = parent.matches.bind(parent);
+  Object.defineProperties(parent, {
+    getClientRects: { value: () => [parent.getBoundingClientRect()] },
+    matches: { value: (selector: string) => selector === ':focus-visible' || matches(selector) },
+  });
+  await act(async () => { parent.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse', buttons: 0 })); });
+  await act(async () => { await delay(300); });
+  const popup = mount.querySelector('[data-category-preview]')!;
+  assert.match(popup.textContent!, /塔樓/);
+  await act(async () => { win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' })); });
+  assert.equal(popup.textContent, '');
+  await act(async () => { parent.focus(); });
+  assert.match(popup.textContent!, /民宅/);
+  await act(async () => { parent.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+  assert.equal(doc.activeElement, links[1]);
+  async function drop(index: number, allowed: boolean) {
+    const pointer = { bubbles: true, button: 0, isPrimary: true, pointerId: 1, pointerType: 'mouse' };
+    await act(async () => { mount.querySelector('#source')!.dispatchEvent(new win.PointerEvent('pointerdown', pointer)); });
+    await act(async () => { win.dispatchEvent(new win.PointerEvent('pointermove', { ...pointer, clientX: 10 })); });
+    hit = links[index];
+    await act(async () => { flushFrames(); });
+    assert.equal(hit.hasAttribute('data-pointer-over'), allowed);
+    assert.equal(!!hit.querySelector('[data-pointer-feedback]'), allowed);
+    await act(async () => { win.dispatchEvent(new win.PointerEvent('pointerup', pointer)); });
+  }
+  await drop(0, true);
+  const selection = source;
+  source = { kind: 'assets', paths: [], sets: ['one'], count: 1, setSize: 2, sourceCategories: [] };
+  await drop(2, true);
+  const set = source;
+  source = { kind: 'assets', paths: ['one.png'], sets: [], count: 1, sourceCategories: [] };
+  await drop(1, true);
+  const asset = source;
+  source = { kind: 'category', id: 'props', label: '道具' };
+  await drop(0, false);
+  source = asset;
+  await act(async () => { root!.render(createElement(Folders, { writable: false })); });
+  await drop(1, false);
+  assert.deepEqual(moves, [['building', selection], [null, set], ['props', asset]]);
 });
 
 test('category forms explain empty names, close unchanged edits, and save note changes', async () => {

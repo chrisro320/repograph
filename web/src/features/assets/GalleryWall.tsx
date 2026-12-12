@@ -92,7 +92,7 @@ function trackMarquee(event: PointerEvent, viewport: HTMLElement, wall: HTMLElem
     const snap = (v: number) => Math.round(v * ratio) / ratio;
     const left = snap(base.left + area.left), top = snap(base.top + area.top);
     frame.style.left = `${left - base.left}px`;
-    frame.style.top = `${top - base.top}px`;
+    frame.style.top = `${wall.offsetTop + top - base.top}px`;
     frame.style.width = `${snap(base.left + area.right) - left}px`;
     frame.style.height = `${snap(base.top + area.bottom) - top}px`;
     preview.show(area, add);
@@ -208,9 +208,10 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
 });
 
 export function GalleryWall({ query, plans, planLabel, revision, readonlyReason, stamp, selected, assetUrl, planUrl, rememberOrigin,
-  categories, reviewFields, tools, popovers, density, arrange, tagClearHref, medialess, page: collapsedPage, pages, onOpenSet,
+  categories, reviewFields, folders, tools, popovers, density, arrange, tagClearHref, medialess, page: collapsedPage, pages, onOpenSet,
   drag, clearSelectionSignal, startDrag, onManageAction, onSelectFiles, hash, filterKey }: {
   hash: string; filterKey: string; onSelectFiles: () => string;
+  folders: ReactNode;
   tools: ReactNode; popovers: ReactNode; density: Density; arrange: Arrangement; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
   tagClearHref: string | null; medialess: { ignored: number } | null;
   query: AssetQuery; plans: PlannedItem[]; planLabel: string;
@@ -299,6 +300,8 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     setContextMenu({ target, location, draft: batch || undefined, fromSet, serial: ++serial.current });
   }, [selection]);
   const scroller = useRef<HTMLDivElement>(null);
+  const folderRegion = useRef<HTMLDivElement>(null);
+  const [folderHeight, setFolderHeight] = useState(0);
   const wall = useRef<HTMLDivElement>(null);
   const [cursor, setCursor] = useState<number | null>(null);
   const lastCursor = useRef<number | null>(null);
@@ -349,12 +352,14 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       if (!host.clientWidth) return;
       measured.width = host.clientWidth;
       measured.height = host.clientHeight;
+      setFolderHeight(folderRegion.current?.offsetHeight ?? 0);
       setWidth(measured.width);
       setViewport(measured.height);
     };
     adjust();
     const observer = new ResizeObserver(adjust);
     observer.observe(host);
+    if (folderRegion.current) observer.observe(folderRegion.current);
     return () => observer.disconnect();
   }, []);
 
@@ -453,7 +458,8 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     (selecting ? selectionExit : selectionEntry).current?.focus({ preventScroll: true });
   }, [selecting]);
   const overscan = viewport / 2;
-  const windowTop = scrolled.start - overscan, windowBottom = scrolled.start + band + viewport + overscan;
+  const wallTop = scrolled.start - folderHeight;
+  const windowTop = wallTop - overscan, windowBottom = wallTop + band + viewport + overscan;
   const visible = useMemo(() => {
     const shown: number[] = [];
     wallShape.cells.forEach((cell, i) => { if (cell.y < windowBottom && cell.y + cell.height > windowTop) shown.push(i); });
@@ -586,6 +592,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       if (fits !== bestFits ? fits : cell.y < best.y - .5 || (Math.abs(cell.y - best.y) <= .5 && cell.x < best.x)) chosen = index;
     }
     if (chosen !== null) go(chosen);
+    else if (base.top >= frame.bottom && usable(0)) go(0);
   }
   const focusEvents = useRef<{ enter: (target: EventTarget | null) => void; leave: () => void } | null>(null);
   useLayoutEffect(() => {
@@ -756,9 +763,12 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     {backgroundMenu && <ContextMenu label={t.assets.wall.gallery} x={backgroundMenu.x} y={backgroundMenu.y} testId="gallery"
       items={backgroundActions} onClose={restore => { setBackgroundMenu(null); if (restore) backgroundMenu.trigger.focus({ preventScroll: true }); }} />}
     <GalleryScroller scroller={scroller}>
+      <div className="gallery-folder-region" ref={folderRegion}>{folders}</div>
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label={t.assets.wall.loadingAssets} />)}
       {page && !plates && planned && <Empty page icon={SearchX} title={t.assets.gallery.noMatchingPlan(planLabel)} />}
-      {page && !plates && !planned && (medialess
+      {page && !plates && !planned && (folders && query.descendants === false
+        ? <p className="muted">{t.assets.gallery.noDirectAssets}</p>
+        : medialess
         ? <Empty page icon={Images} title={t.assets.wall.thisProjectHasNoImagesOrMediaFiles} action={<ArrowLink to={href('tree')}>{t.assets.wall.browseProjectStructure}</ArrowLink>}>
           {medialess.ignored > 0 && t.assets.gallery.ignoredFolders(medialess.ignored)}</Empty>
         : tagClearHref
@@ -780,7 +790,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
               current={current} writable={writable} marquee={marquee} cell={cell}
               dragging={!!(set ? assetDragging?.sets.includes(set.id) : assetDragging?.paths.includes(asset.path))}
               index={i} chunk={state.draft ? assetWindow.items(i) : undefined} picked={!!state.draft?.paths.has(asset.path)}
-              disabled={!!state.working} tabbable={shownCursor === i} hoverEnabled={!drag && !state.draft && !contextMenu && !selected} actions={actions} />;
+              disabled={!!state.working || revalidating} tabbable={shownCursor === i} hoverEnabled={!drag && !state.draft && !contextMenu && !selected} actions={actions} />;
           } else if (plan) {
             current = selected === (plan.fulfilled ? plan.target_path : plan.id);
             plate = <PlannedPlate key={plan.id} plan={plan} label={planLabel} selecting={!!state.draft} tabbable={shownCursor === i} navigation={{ rememberOrigin,

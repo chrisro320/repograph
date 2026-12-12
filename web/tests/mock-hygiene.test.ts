@@ -7,6 +7,17 @@ test('failed hashing retains partial lists and headlines; a read-only rescan rec
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(3000);
   const failed = await api.hygiene();
+  assert.equal(failed.naming_enabled, false);
+  for (const includeNoise of [true, false]) {
+    const root = await api.hygieneSpace('', includeNoise);
+    assert.ok(root.children.every(item => !item.path.includes('/')));
+    assert.equal(root.children.some(item => item.path === 'scratch'), includeNoise);
+    const design = root.children.find(item => item.path === 'design')!;
+    const nested = await api.hygieneSpace(design.path, includeNoise);
+    assert.ok(nested.children.every(item => item.path.split('/').length === 2));
+    assert.equal(nested.children.reduce((sum, item) => sum + item.bytes, 0), design.bytes);
+    assert.equal(nested.children.reduce((sum, item) => sum + item.files, 0), design.files);
+  }
   assert.equal(failed.state, 'error');
   assert.equal(failed.progress.state, 'error');
   assert.ok(failed.progress.error);

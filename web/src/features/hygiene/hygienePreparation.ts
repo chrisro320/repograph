@@ -1,6 +1,6 @@
 import { currentMeta, loadRead } from '../../api';
 import { prepareDuplicates } from './duplicateData';
-import { partitionOrphans, selectPage } from './model';
+import { managedEntries, partitionOrphans, selectPage } from './model';
 import { readRoute } from './route';
 
 export async function prepareHygiene(params: URLSearchParams, _repoRoot: string, signal: AbortSignal): Promise<void> {
@@ -9,7 +9,8 @@ export async function prepareHygiene(params: URLSearchParams, _repoRoot: string,
   const report = loadRead('hygiene', []).then(async hygiene => {
     if (signal.aborted) return;
     if (route.section === 'duplicates') {
-      const { selection } = selectPage(hygiene.duplicates, item => item.hash, route);
+      const { items } = managedEntries(hygiene.duplicates, route.noise);
+      const { selection } = selectPage(items, item => item.hash, route);
       if (!selection) return;
       const planned = await loadRead('planned', []).catch(() => undefined);
       if (!signal.aborted) await prepareDuplicates(selection, { scanVersion: currentMeta()?.scan.version ?? 0, revision: planned?.revision ?? null });
@@ -20,5 +21,6 @@ export async function prepareHygiene(params: URLSearchParams, _repoRoot: string,
     const { selection } = selectPage(indirect, item => item.path, route);
     if (selection) return loadRead('refs', [selection.path]);
   });
-  await Promise.allSettled([report, loadRead('overview', [])]);
+  const level = route.section === 'hotspots' ? loadRead('hygieneSpace', [route.dir, route.noise]) : undefined;
+  await Promise.allSettled([report, level, loadRead('overview', [])]);
 }

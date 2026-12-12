@@ -56,7 +56,7 @@ function routeHash(hash) {
 }
 
 const viewParams = {
-  assets: new Set('q kind zone status category tag suggested suggestion ref cleanup sort orphan sets archived'.split(' ')),
+  assets: new Set('q kind zone status category tag suggested suggestion ref cleanup sort orphan sets archived descendants'.split(' ')),
   docs: new Set(['maturity', 'shelf']),
 };
 const maxViewProjects = 24;

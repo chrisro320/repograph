@@ -276,6 +276,11 @@ export const assets: Messages['assets'] = {
   gallery: {
     label3dModel: '3D model',
     includeArchived: 'Include archived',
+    folders: 'Folders',
+    thisCategoryOnly: 'This category only',
+    includeChildren: 'Include subcategories',
+    searchIncludesChildren: 'Search includes subcategories',
+    noDirectAssets: 'No assets are assigned directly to this category.',
     anyUsage: 'Any usage',
     anyReviewStatus: 'Any review status',
     anyProjectZone: 'Any project zone',

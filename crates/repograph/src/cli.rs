@@ -22,7 +22,7 @@ pub(crate) use args::ServeArgs;
 use serde::Serialize;
 
 use repograph_core::{
-    api::{AssetStatus, Change, Hygiene, PlannedInput, RefMatch, TargetType},
+    api::{AssetStatus, Change, Hygiene, PlannedInput, RefMatch, RefSource, TargetType},
     catalog::CatalogStore,
     config::Settings,
     hygiene::HygieneJob,
@@ -130,13 +130,17 @@ pub fn run() -> Result<ExitCode> {
             if as_json {
                 json(&mut out, &refs)?;
             } else {
-                writeln!(out, "{}", repograph_core::tr!("cli.output_027", arg0 = if target.is_empty() { "." } else { &target }, arg1 = refs.inbound.len(), arg2 = refs.outbound.len()))?;
-                for (how, label) in [
-                    (RefMatch::Exact, repograph_core::tr!("cli.exact")),
-                    (RefMatch::ViaDir, repograph_core::tr!("cli.via_dir")),
-                    (RefMatch::Inside, repograph_core::tr!("cli.inside")),
+                let direct = index.usage(&target).inbound;
+                writeln!(out, "{}", repograph_core::tr!("cli.output_027", arg0 = if target.is_empty() { "." } else { &target }, arg1 = direct, arg2 = refs.outbound.len()))?;
+                for (how, process, label) in [
+                    (RefMatch::Exact, false, repograph_core::tr!("cli.exact")),
+                    (RefMatch::Exact, true, repograph_core::tr!("cli.process_refs")),
+                    (RefMatch::ViaDir, false, repograph_core::tr!("cli.via_dir")),
+                    (RefMatch::Inside, false, repograph_core::tr!("cli.inside")),
                 ] {
-                    let mut hits = refs.inbound.iter().filter(|h| h.how == how).peekable();
+                    let mut hits = refs.inbound.iter().filter(|h| {
+                        h.how == how && (how != RefMatch::Exact || (h.source == RefSource::Ephemeral) == process)
+                    }).peekable();
                     if hits.peek().is_none() {
                         continue;
                     }
@@ -173,7 +177,7 @@ pub fn run() -> Result<ExitCode> {
                 json(&mut out, &packet)?;
             } else {
                 for item in &packet.items {
-                    let inbound = item.inbound.as_ref().map_or(0, |e| e.hard_total + e.soft_total);
+                    let inbound = index.usage(&item.path).inbound;
                     let outbound = item.outbound.as_ref().map_or(0, |o| o.total);
                     writeln!(out, "{}", repograph_core::tr!("cli.output_030", arg0 = item.path, arg1 = serde_json::to_value(item.ty)?.as_str().unwrap_or(""), inbound = inbound, outbound = outbound))?;
                 }

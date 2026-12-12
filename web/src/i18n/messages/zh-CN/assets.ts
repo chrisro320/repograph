@@ -276,6 +276,11 @@ export const assets: Messages['assets'] = {
   gallery: {
     label3dModel: '3D 模型',
     includeArchived: '同时显示已归档',
+    folders: '文件夹',
+    thisCategoryOnly: '仅此分类',
+    includeChildren: '包含子分类',
+    searchIncludesChildren: '搜索范围包含子分类',
+    noDirectAssets: '目前没有直接归入此分类的素材。',
     anyUsage: '不限使用情况',
     anyReviewStatus: '不限审阅状态',
     anyProjectZone: '不限项目区域',

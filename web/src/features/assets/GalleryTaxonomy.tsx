@@ -8,7 +8,7 @@ import type { JudgeJob, Taxonomy, TaxNode } from '@contract';
 import { AtlasDirectory, AtlasDirectoryCount, AtlasDirectoryDisclosure, AtlasDirectorySearch } from '../../shared/AtlasDirectory';
 import { ClassificationIcon } from '../../shared/ClassificationIcon';
 import { CategoryCounts, TreePicker } from '../../shared/TreePicker';
-import { categoryRows, UNCATEGORIZED } from '../../shared/taxonomy';
+import { assetFolderParams, categoryRows, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { ContextMenu } from '../../shared/ContextMenu';
 import { isContextMenuKey, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
@@ -497,6 +497,6 @@ export function GalleryCategoryRail({
 }
 
 export function categoryUrl(params: URLSearchParams, category: string | null) {
-  return galleryUrl(params, { ...gallerySelectionClear, category, suggested: null, suggestion: null });
+  return galleryUrl(params, { ...gallerySelectionClear, ...assetFolderParams(category), suggested: null, suggestion: null, view: null });
 }
 

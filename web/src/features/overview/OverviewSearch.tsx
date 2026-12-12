@@ -5,14 +5,14 @@ import type { ClassifyScope, KeyDoc, Taxonomy, ZoneSummary } from '@contract';
 import { useRead } from '../../api/hooks';
 import { href } from '../../routes';
 import { bytes } from '../../shared/format';
-import { indexCategories } from '../../shared/taxonomy';
+import { assetFolderParams, indexCategories } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { zoneLabel } from '../../shared/zones';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { zoneHref } from './treemap';
 
 export function categoryHref(scope: ClassifyScope, ancestry: readonly { id: string }[]) {
-  return scope === 'assets' ? href('assets', { category: ancestry[ancestry.length - 1].id })
+  return scope === 'assets' ? href('assets', assetFolderParams(ancestry[ancestry.length - 1].id))
     : href('docs', { shelf: ancestry.map(node => encodeURIComponent(`category:${node.id}`)).join('/') });
 }
 

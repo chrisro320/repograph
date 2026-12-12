@@ -220,6 +220,7 @@ fn project_routes(app: App) -> Router {
         .route("/api/search/rerank", post(routes::search::rerank))
         .route("/api/doc", get(routes::docs::detail))
         .route("/api/hygiene", get(routes::hygiene::get))
+        .route("/api/hygiene/space", get(routes::hygiene::space))
         .route("/api/hygiene/checks", get(routes::hygiene::checks))
         .route("/api/git/summary", get(routes::git::summary))
         .route("/api/git/status", get(routes::git::status))

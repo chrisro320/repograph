@@ -4,13 +4,15 @@ import type { LucideIcon } from 'lucide-react';
 import { errorMessage, useMeta, useRead } from '../api/hooks';
 import { api, partialSearchQuery, thumbUrl } from '../api';
 import { href } from '../routes';
+import { plainClick } from '../shared/sourceHistory';
+import type { SearchPlace } from '../shared/sourceHistory';
 import { Button, Dialog } from '../design/ui';
 import { switchIn } from '../design/motion';
 import { t } from '../i18n';
 import { HoverPreview, useHoverPreview } from '../shared/HoverPreview';
 import type { HoverMedia } from '../shared/HoverPreview';
 import { ModelThumbnail } from '../shared/ModelThumbnail';
-import { indexCategories } from '../shared/taxonomy';
+import { assetFolderParams, indexCategories } from '../shared/taxonomy';
 import { searchesContent } from '../features/docs/groups';
 import { findShelfDocs } from '../shared/docSearch';
 import { maturityLabels } from '../shared/documentMaturity';
@@ -55,7 +57,7 @@ function rowIdentity(label: string, index: number, to: string, name: string) {
   return JSON.stringify([label, index, to, name]);
 }
 
-export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: () => void; repoRoot: string | null }) {
+export function Search({ open, onClose, repoRoot, restore }: { open: boolean; onClose: () => void; repoRoot: string | null; restore?: SearchPlace }) {
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -72,8 +74,9 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   if (open !== opened) {
     setOpened(open);
     if (open) {
-      setText(''); setQuery(''); setPrevious(noGroups); setActive(0); setSettledOnly(false);
-      setRanking(null);
+      setText(restore?.text ?? ''); setQuery(restore?.text.trim() ?? ''); setPrevious(noGroups);
+      setActive(restore?.active ?? 0); setSettledOnly(restore?.settled ?? false);
+      if (!restore || text !== restore.text || ranking?.state !== 'ready') setRanking(null);
       setSections(currentSections());
       setVisits(repoRoot ? returnableVisits(readVisits(repoRoot), window.location.hash).slice(0, shownVisits) : []);
     }
@@ -155,7 +158,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   const categories = useMemo(() => (['assets', 'docs'] as const).flatMap(scope =>
     Array.from(indexCategories(tax?.[scope] ?? []).values(), crumbs => {
       const node = crumbs[crumbs.length - 1];
-      const to = scope === 'assets' ? href('assets', { category: node.id })
+      const to = scope === 'assets' ? href('assets', assetFolderParams(node.id))
         : href('docs', { shelf: crumbs.map(crumb => encodeURIComponent(`category:${crumb.id}`)).join('/') });
       const trail = crumbs.map(crumb => crumb.label).join(' › ');
       return { name: node.label, detail: `${scope === 'assets' ? t.app.search.asset : t.app.search.doc} · ${trail}`, trail, to };
@@ -233,7 +236,13 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
   const sorting = question && ranking?.state === 'pending';
   const delayedSorting = useDelayedPending(sorting);
   const offer = !ranked && question && ((candidates?.length ?? 0) >= 2 || sorting);
-  useLayoutEffect(() => { if (offer) setActive(0); }, [offer]);
+  useLayoutEffect(() => { if (offer && !restore) setActive(0); }, [offer]);
+  const restored = useRef<SearchPlace | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!restore || restore === restored.current || pending || !list.current) return;
+    restored.current = restore;
+    list.current.scrollTop = restore.top;
+  }, [pending, restore]);
   const shown = command ? commandGroups : home ? homeGroups : ranked ? [ranked] : pending ? previous : groups;
   const count = shown.reduce((total, group) => total + group.hits.length, Number(offer));
   const selected = !pending && count ? Math.min(active, count - 1) : -1;
@@ -359,7 +368,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
             return 'to' in hit
               ? <a key={flip ?? `${hit.to}:${index}`} className="project-search-hit select-row" data-flip={flip} id={resultId(index)} href={hit.to}
                 data-file-path={hit.file?.path} onMouseDown={event => { if (event.button === 2) event.preventDefault(); }}
-                role="option" aria-selected={selected === index} tabIndex={-1} onClick={onClose}>{body}</a>
+                role="option" aria-selected={selected === index} tabIndex={-1} onClick={event => { if (plainClick(event)) onClose(); }}>{body}</a>
               : <div className="project-search-hit select-row" key={hit.name} id={resultId(index)} role="option"
                 aria-selected={selected === index} tabIndex={-1} onClick={() => { onClose(); hit.run(); }}>{body}</div>;
           })}

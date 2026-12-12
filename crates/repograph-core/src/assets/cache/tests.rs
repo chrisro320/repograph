@@ -59,16 +59,16 @@ fn projections_reuse_the_filtered_order_and_preserve_set_views() {
         offset: 1, limit: 2, layout: true, path_at: Some("c.png"), set_at: Some(&first_set), ..q
     };
     let second = assert_parity(&project);
-    assert_eq!(second["items"][0]["path"], "c.png");
-    assert_eq!(second["items"][1]["path"], "e.png");
-    assert_eq!(second["layout"], json!([500, 1500, 333]));
-    assert_eq!(second["layout_width"], json!([4, 2, 6]));
+    assert_eq!(second["items"][0]["path"], "e.png");
+    assert_eq!(second["items"][1]["path"], "c.png");
+    assert_eq!(second["layout"], json!([500, 333, 1500]));
+    assert_eq!(second["layout_width"], json!([4, 6, 2]));
     assert_eq!(second["position"], 0);
-    assert_eq!(second["next_set"], 2);
+    assert_eq!(second["next_set"], 1);
     assert!(Arc::ptr_eq(&ordered, &cache.ordered(&i, &h, &c, "sets", &project).unwrap()));
     assert_eq!(cache.0.lock().unwrap().queries.len(), 1);
     let path_at = assert_parity(&AssetQuery { set_at: None, ..project });
-    assert_eq!(path_at["position"], 1);
+    assert_eq!(path_at["position"], 2);
     assert!(path_at.get("next_set").is_none());
     let uncollapsed = assert_parity(&AssetQuery { collapse: false, limit: usize::MAX, ..q });
     assert_eq!(uncollapsed["items"][2]["path"], "d.png");
@@ -79,7 +79,9 @@ fn projections_reuse_the_filtered_order_and_preserve_set_views() {
     assert_eq!(complete_set["items"][0]["set"]["previews"], json!(["b.png", "d.png"]));
     for sort in ["path", "-path", "size", "-size", "mtime", "-mtime", "inbound", "-inbound"] {
         let q = AssetQuery { sort: Some(sort), ..project };
-        assert_parity(&q);
+        let second = assert_parity(&q);
+        assert!(second["items"][0]["set"].is_object());
+        assert_eq!(second["items"][1]["path"], "c.png");
         assert_parity(&AssetQuery { offset: usize::MAX, ..q });
     }
     assert!(cache.page(&i, &h, &c, "sets", &AssetQuery { sort: Some("--size"), ..q }).is_err());
@@ -93,6 +95,7 @@ fn every_filter_and_sort_is_part_of_the_key() {
         AssetQuery { zone: Some("_unzoned"), ..q },
         AssetQuery { status: Some("approved"), ..q },
         AssetQuery { category: Some("blue"), ..q },
+        AssetQuery { descendants: false, ..q },
         AssetQuery { suggested: true, ..q },
         AssetQuery { collapse: true, ..q },
         AssetQuery { suggestion: Some("blue"), ..q },

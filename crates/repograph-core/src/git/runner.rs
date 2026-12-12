@@ -7,7 +7,7 @@ pub(super) fn git_cmd(root: &Path, args: &[&str]) -> Result<Command> {
     };
     if !matches!(
         subcommand,
-        "status" | "log" | "show" | "diff" | "diff-tree" | "rev-parse" | "ls-files" | "cat-file"
+        "status" | "log" | "show" | "diff" | "diff-tree" | "rev-parse" | "ls-files" | "cat-file" | "for-each-ref"
     ) {
         return Err(invalid(crate::tr!("git.command_not_allowed", command = format!("{subcommand:?}"))));
     }

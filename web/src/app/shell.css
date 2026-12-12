@@ -68,6 +68,13 @@ button.access-tag:not(:disabled):hover { color: var(--ink); background: color-mi
 .add-project-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) var(--drawer); align-items: start; min-inline-size: 0; min-block-size: calc(100dvh - var(--header-height)); }
 .screen-slot { display: contents; }
+.source-link { display: inline-flex; align-items: center; gap: var(--space-2); min-block-size: 32px; min-inline-size: 0; max-inline-size: min(100%, 26ch); font: 550 var(--sm)/1.4 var(--font-ui); color: var(--muted); }
+.heading-tools:has(> .source-link) { flex-wrap: wrap; justify-content: flex-end; max-inline-size: 62%; }
+:is(.tree-page, .units-page) .heading-tools:empty { display: none; }
+.source-link > svg { flex: none; }
+.source-link > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.source-link:hover { color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
+.doc-origins { flex-wrap: wrap; min-inline-size: 0; max-inline-size: 100%; }
 :is(.workspace, .screen-slot) > .work-main:only-child { grid-column: 1 / -1; }
 .workspace > .workspace-start { grid-column: 1 / -1; min-block-size: 15rem; }
 .workspace-notice { position: fixed; inset: calc(var(--header-height) + var(--space-3)) var(--gutter) auto auto; z-index: var(--z-notice); max-inline-size: min(28rem, calc(100% - 2 * var(--gutter))); display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); background: var(--raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--float-shadow); font-size: var(--sm); }

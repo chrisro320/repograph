@@ -5,7 +5,7 @@ description = { en = "Resolve res:// references and identify engine projects, im
 detect = ["project.godot"]
 
 [references]
-extensions = ["gd", "tscn", "tres"]
+extensions = ["gd", "tscn", "tres", "godot"]
 
 [[references.patterns]]
 id = "res"

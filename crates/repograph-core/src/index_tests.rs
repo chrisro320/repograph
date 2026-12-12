@@ -91,7 +91,7 @@ fn asset_orphan_classes_choose_only_matching_collapsed_members() {
     assert!(index.refs.usage("cover.png").used);
     assert!(index.refs.usage("related/side.png").via_dir > 0);
     for (class, indirect, expected) in [
-        (OrphanClass::Silent, false, ["loose.png", "member.png"]),
+        (OrphanClass::Silent, false, ["member.png", "loose.png"]),
         (OrphanClass::Indirect, true, ["related/side.png", "related/single.png"]),
     ] {
         let matches = |path| {

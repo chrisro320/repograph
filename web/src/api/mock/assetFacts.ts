@@ -1,4 +1,4 @@
-import type { AssetItem, AssetMeta, CleanupCandidate, DuplicateGroup, EvidenceRef, ProtectReason, RefEvidence, RefSource } from '@contract';
+import type { AssetItem, AssetMeta, CleanupCandidate, DuplicateGroup, EvidenceRef, ProtectReason, RefEvidence } from '@contract';
 import { fingerprints } from '../../../mock/snapshot/cleanup';
 import { configuredMeta, sidecarTemplates } from '../../../mock/snapshot/taxonomy';
 import { contentChanged, secondOpinion } from './content';
@@ -60,17 +60,13 @@ export function assetItem(asset: Omit<AssetItem, 'set'>, entry: AssetMeta | unde
     disagreement: !!second && !!entry?.suggestion && entry.suggestion.category !== second.category,
     set: set ? setRef(set, asset.path) : null, status: changed ? 'in_review' : entry?.status ?? 'unreviewed', content_changed: changed, fields: entry?.fields ?? {}, tags: entry?.tags ?? [],
     cleanup: entry?.cleanup ?? null, has_provenance: entry?.provenance != null, protect: protection(asset, entry),
-    dup_group: ready ? duplicateIndex().byPath.get(asset.path)?.hash ?? null : null, inbound: inboundIndex.get(asset.path)!.length };
-}
-
-function refSource(path: string): RefSource {
-  const role = nodes.get(path)?.role;
-  return role === 'ephemeral' ? 'ephemeral' : role === 'experiment' || role === 'tool' || role === 'archive' ? 'informal' : 'official';
+    dup_group: ready ? duplicateIndex().byPath.get(asset.path)?.hash ?? null : null,
+    inbound: inboundIndex.get(asset.path)!.filter(hit => hit.match === 'exact' && hit.source !== 'ephemeral').length };
 }
 
 export function evidence(path: string, reasons: readonly ProtectReason[]): RefEvidence {
   const inbound = inboundIndex.get(path)!;
-  const exact: EvidenceRef[] = inbound.filter(hit => hit.match === 'exact').map(hit => ({ from: hit.from, line: hit.line, kind: hit.kind, source: refSource(hit.from) }));
+  const exact: EvidenceRef[] = inbound.filter(hit => hit.match === 'exact').map(({ from, line, kind, source }) => ({ from, line, kind, source }));
   const hard = reasons.includes('used') ? exact : [];
   const soft = hard.length ? [] : exact;
   return { hard: hard.slice(0, 5), hard_total: hard.length, soft: soft.slice(0, 5), soft_total: soft.length,

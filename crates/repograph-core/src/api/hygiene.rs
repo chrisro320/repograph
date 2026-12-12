@@ -18,6 +18,19 @@ pub struct SizeEntry {
     pub noise: bool,
 }
 #[derive(Debug, Serialize)]
+pub struct SpaceEntry {
+    #[serde(flatten)]
+    pub size: SizeEntry,
+    pub directory: bool,
+    pub managed_media: bool,
+}
+#[derive(Debug, Serialize)]
+pub struct SpaceLevel {
+    pub path: String,
+    pub children: Vec<SpaceEntry>,
+    pub noise_files: usize,
+}
+#[derive(Debug, Serialize)]
 pub struct Orphan {
     pub path: Arc<str>,
     pub size: u64,
@@ -84,6 +97,7 @@ pub struct Hygiene {
     pub duplicate_wasted_bytes: u64,
     pub orphans: Arc<Vec<Orphan>>,
     pub broken: Arc<Vec<BrokenRef>>,
+    pub naming_enabled: bool,
     pub naming: Arc<Vec<NamingViolation>>,
     pub format_mismatches: Arc<Vec<FormatMismatch>>,
     pub ref_scope: Arc<RefScope>,
@@ -108,6 +122,7 @@ impl Hygiene {
             duplicate_wasted_bytes: 0,
             orphans: Arc::default(),
             broken: Arc::default(),
+            naming_enabled: false,
             naming: Arc::default(),
             format_mismatches: Arc::default(),
             ref_scope,

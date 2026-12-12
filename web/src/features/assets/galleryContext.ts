@@ -1,6 +1,6 @@
 export function isGalleryBackground(target: Element | null) {
   return !!target && (target.matches('.wall-host') || !!target.closest('.gallery-scroller, .gallery-selection-bar')) &&
-    !target.closest('.plate-cell, a, button, input, textarea, select, [contenteditable], [role="button"], [role="menu"]');
+    !target.closest('.gallery-folder-region, .plate-cell, a, button, input, textarea, select, [contenteditable], [role="button"], [role="menu"]');
 }
 
 export function expandedSetTarget<T extends { path: string }>(target: Element | null, items: readonly T[]):

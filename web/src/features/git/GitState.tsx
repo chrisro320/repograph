@@ -25,7 +25,7 @@ export function Pending({ resource, retry, label, missing }: {
   return <Failure retry={retry} error={missing && error instanceof RequestError && error.status === 404 ? new UserFacingError(missing) : error} />;
 }
 
-export function Delta({ added, deleted }: { added: number; deleted: number }) {
-  return <span className="git-delta"><span data-empty={added === 0 ? '' : undefined} title={t.git.addedLines(added)}><span className="visually-hidden">{t.git.addedLinesLabel}</span>+{number.format(added)}</span>
-    <span data-empty={deleted === 0 ? '' : undefined} title={t.git.deletedLines(deleted)}><span className="visually-hidden">{t.git.deletedLinesLabel}</span>−{number.format(deleted)}</span></span>;
+export function Delta({ added, deleted, hints = true }: { added: number; deleted: number; hints?: boolean }) {
+  return <span className="git-delta"><span data-empty={added === 0 ? '' : undefined} title={hints ? t.git.addedLines(added) : undefined}><span className="visually-hidden">{t.git.addedLinesLabel}</span>+{number.format(added)}</span>
+    <span data-empty={deleted === 0 ? '' : undefined} title={hints ? t.git.deletedLines(deleted) : undefined}><span className="visually-hidden">{t.git.deletedLinesLabel}</span>−{number.format(deleted)}</span></span>;
 }

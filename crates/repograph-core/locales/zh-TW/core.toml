@@ -108,6 +108,7 @@ source_changed = "{path} changed during the read; retry"
 undecodable = "cannot decode media: {reason}"
 
 [git]
+invalid_scope = "找不到這個分支，請選擇其他分支。"
 command_not_allowed = "Git subcommand {command} is not read-only allowlisted"
 commit_missing = "找不到提交 {rev}。"
 filename_failed = "無法檢查檔名，已停止提供差異預覽。"

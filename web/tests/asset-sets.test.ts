@@ -103,6 +103,44 @@ test('the sets scenario returns matching representatives and dispatches batch wr
   const wall = await mock.assets({ ...wallQuery, limit: 500 });
   const setPositions = wall.items.flatMap((item, i) => item.set ? [i] : []);
   assert.ok(setPositions.length > 1);
+  assert.deepEqual(setPositions, Array.from({ length: setPositions.length }, (_, i) => i));
+  for (const sort of ['path', '-path', 'size', '-size', 'inbound', '-inbound', 'mtime', '-mtime'] as const) {
+    const query = { ...wallQuery, sort };
+    const first = await mock.assets({ ...query, limit: setPositions.length - 1 });
+    const next = await mock.assets({ ...query, offset: first.items.length, limit: 3, layout: true });
+    assert.ok(first.items.every(item => !!item.set));
+    assert.ok(next.items[0].set);
+    assert.ok(next.items.slice(1).every(item => !item.set));
+    assert.equal(next.layout_width?.[first.items.length], next.items[0].width ?? 0);
+    const cursor = await mock.assets({ ...query, path_at: next.items[1].path, limit: 0 });
+    assert.equal(cursor.position, setPositions.length);
+    const direction = sort.startsWith('-') ? -1 : 1;
+    const key = sort.replace(/^-/, '') as 'size' | 'inbound' | 'mtime' | 'path';
+    const ordered = [...first.items, ...next.items];
+    for (const [i, item] of ordered.entries()) {
+      if (!i || i === setPositions.length) continue;
+      const before = ordered[i - 1][key];
+      const after = item[key];
+      assert.ok(before === after || (direction > 0 ? before < after : before > after), sort);
+    }
+  }
+  const expandedFiles = await mock.assets({ sort: 'path', limit: 500 });
+  assert.deepEqual(expandedFiles.items.map(item => item.path), expandedFiles.items.map(item => item.path).sort());
+  const cache = createApiState(mock);
+  const branch = { category: ['illustration'] };
+  const level = { ...branch, descendants: false };
+  const recursive = await cache.loadAssetPage(branch, { offset: 0 });
+  const direct = await cache.loadAssetPage(level, { offset: 0 });
+  assert.ok(recursive.total > direct.total);
+  assert.ok(direct.items.every(item => item.category === 'illustration'));
+  assert.equal(cache.assetWindow(branch).cachedAt(0), recursive);
+  assert.equal(cache.assetWindow(level).cachedAt(0), direct);
+  assert.deepEqual(cache.cachedAssetPages(branch, recursive.generation), [recursive]);
+  assert.deepEqual(cache.cachedAssetPages(level, direct.generation), direct.total ? [direct] : []);
+  const selectedLevel = new GallerySelection(cache.api, () => '#/assets?category=illustration&descendants=0');
+  selectedLevel.enter((await mock.planned()).revision);
+  await selectedLevel.collect(level);
+  assert.deepEqual([...(selectedLevel.snapshot().draft?.paths ?? [])], direct.items.map(item => item.path));
   for (const [i, at] of setPositions.entries()) {
     const cursor = await mock.assets({ ...wallQuery, set_at: wall.items[at].set!.id, limit: 0 });
     assert.equal(cursor.position, at);

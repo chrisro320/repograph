@@ -1,7 +1,7 @@
-import { t } from '../../i18n';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { number, t } from '../../i18n';
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent } from 'react';
-import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, FolderTree, List } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, FolderTree, List } from 'lucide-react';
 import type { DocSummary, Meta } from '@contract';
 import { api, loadRead } from '../../api';
 import { errorMessage, useHeld, useRead } from '../../api/hooks';
@@ -12,9 +12,13 @@ import { accessIssue as getAccessIssue } from '../../shared/AccessNote';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { DocumentRows } from '../../shared/DocumentRows';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
+import { RefSection } from '../../shared/RefSection';
+import { referenceGroup } from '../../shared/referenceGroups';
 import { Failure } from '../../shared/ui';
 import { useHoverIntent } from '../../shared/hoverIntent';
 import { useVisit } from '../../shared/recentVisits';
+import { SourceContext, SourceLink } from '../../shared/SourceLink';
+import { plainClick } from '../../shared/sourceHistory';
 import { UndoBar } from '../../shared/UndoBar';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { docAnnotations } from './annotations';
@@ -37,6 +41,7 @@ function Reader({ doc, location, categories, accessIssue, readOnly, askable, und
   location: DocLocation; readOnly: boolean; askable: boolean; undoing: boolean; onNotice: (notice: DriftNotice) => void;
 }) {
   const annotations = useMemo(() => docAnnotations(doc), [doc]);
+  const sources = useMemo(() => doc.inbound.filter(ref => ref.from !== doc.path), [doc]);
   const documentHref = useCallback((path: string, heading: string, directory: boolean) =>
     !directory && /\.(md|markdown)$/i.test(path) ? href('docs', { ...location, path, heading })
       : !directory && mediaLink.test(path) ? href('assets', { path }) : href('tree', { path, heading }), [location]);
@@ -49,15 +54,15 @@ function Reader({ doc, location, categories, accessIssue, readOnly, askable, und
       {doc.unit && <a className="doc-unit-link" href={href('units', { type: doc.unit.type, id: doc.unit.id })}>{doc.unit.title}<ArrowUpRight size={14} aria-hidden="true" /></a>}
       <DocControls doc={doc} categories={categories} accessIssue={accessIssue} onSaved={onSaved} />
     </div>
-    {doc.replaced_by && <aside className="doc-relation" aria-label={t.docs.currentDoc}>
-      <strong>{t.docs.newerVersion}</strong>
-      <a href={href('docs', { path: doc.replaced_by.path })}>{doc.replaced_by.title}<ArrowUpRight size={16} /></a>
-    </aside>}
     {!!doc.replaces?.length && <aside className="doc-relation" aria-label={t.docs.replacedDocs}><strong>{t.docs.replaces}</strong>
       {doc.replaces.map(old => <a key={old.path} href={href('docs', { path: old.path })}>{old.title}<ArrowUpRight size={16} /></a>)}</aside>}
     <DocDriftBanner path={doc.path} writable={!readOnly} canDismiss={!accessIssue} askable={askable} undoing={undoing} onNotice={onNotice} />
     {/\S/.test(doc.markdown) ? <MarkdownPreview path={doc.path} text={doc.markdown} linkHref={documentHref} annotations={annotations} />
       : <Empty title={t.docs.emptyBody} />}
+    {sources.length > 0 && <details className="doc-sources">
+      <summary>{t.tree.usedBy} <span>{number.format(sources.filter(ref => referenceGroup(ref) === 'exact').length)}</span></summary>
+      <RefSection direction="inbound" refs={sources} />
+    </details>}
   </article>;
 }
 
@@ -180,8 +185,9 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   const shownPath = doc?.path;
   const shownContent = shownPath ? `doc:${shownPath}` : !path && index && sections ? home ? `home:${q ?? ''}` : 'browse' : undefined;
   const listHref = href('docs', location);
+  const entry = useContext(SourceContext);
   useLayoutEffect(() => {
-    if (path && shownPath === path) scrollToLocation();
+    if (path && shownPath === path && !entry?.place && parseHash(window.location.hash).params.get('path') === path) scrollToLocation();
   }, [path, shownPath, scrollToLocation]);
   useLayoutEffect(() => {
     if (shownPath && shownPath === path) rememberReading(meta.repo_root, listHref, shownPath);
@@ -189,7 +195,7 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
   useSwitchMotion(content, shownContent);
   useSwitchMotion(outline, shownPath);
   function followCurrent(event: MouseEvent<HTMLElement>) {
-    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !(event.target instanceof Element)) return;
+    if (!plainClick(event) || !(event.target instanceof Element)) return;
     if (path && shownPath === path && event.target.closest('a')?.getAttribute('href') === href('docs', { ...location, path, heading })) {
       event.preventDefault();
       scrollToLocation();
@@ -201,8 +207,10 @@ export default function Docs({ params, meta, directoryOpen }: { params: URLSearc
       ? <DocDirectory sections={sections} total={shelfCount(index.counts, maturity)} maturity={maturity} shelf={shelf} home={home} />
       : directoryStatus}</AtlasDirectory>
     <div className="atlas-workspace docs-workspace" data-reading={!!path || undefined}>
-    <section className="work-main docs-page" ref={main} onClick={followCurrent}>
-      {path && <nav className="doc-reading-bar" aria-label={t.docs.readingNav}><a href={listHref}><ArrowLeft size={16} aria-hidden="true" />{q ? t.docs.backResults : selected?.label ?? (home ? t.docs.shelf : t.docs.allDocs)}</a>
+    <section className="work-main docs-page" ref={main} onClick={followCurrent}
+      data-return-pending={!!path && detail.resource.state === 'loading' || undefined}>
+      {path && <nav className="doc-reading-bar" aria-label={t.docs.readingNav}>
+          <div className="doc-reading-actions doc-origins"><SourceLink parent={{ href: listHref, label: q ? t.docs.searchResults : selected?.label ?? (home ? t.docs.shelf : t.docs.allDocs) }} /></div>
           <div className="doc-reading-actions">
             {previous && <a href={readingHref(previous)} title={previous.doc.title}><ChevronLeft size={16} aria-hidden="true" />{t.docs.previousDoc}</a>}
             {next && <a href={readingHref(next)} title={next.doc.title}>{t.docs.nextDoc}<ChevronRight size={16} aria-hidden="true" /></a>}

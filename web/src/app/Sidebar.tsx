@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { ChevronsUpDown, Moon, PanelLeftClose, PanelLeftOpen, Search as SearchIcon, Settings, Sun } from 'lucide-react';
 import type { Meta } from '@contract';
 import { SlidingSelection } from '../shared/SlidingSelection';
-import { href } from '../routes';
+import { SourceLink } from '../shared/SourceLink';
+import { href, parseHash } from '../routes';
 import type { View } from '../routes';
 import { themeNames } from '../design/theme';
 import type { Theme } from '../design/theme';
@@ -28,6 +29,10 @@ export function Sidebar({ groups, activeKey, requestedHash, view, inboxCount, re
   const ThemeIcon = theme === 'paper' ? Sun : Moon;
   const otherTheme = themeNames[theme === 'paper' ? 'stone' : 'paper'];
   const tip = (label: string) => rail ? label : undefined;
+  const { params } = parseHash(requestedHash ?? '');
+  const inlineReturn = view === 'docs' && params.has('path') || view === 'tree' && params.get('view') !== 'modules' || view === 'units'
+    || view === 'assets' && (params.has('quick') || params.has('path') || params.has('set'))
+    || view === 'inbox' && (params.has('round') || params.has('preview'));
   return <aside className="app-sidebar" aria-label={t.app.sidebar.label}>
     {!rail && <ResizeHandle className="sidebar-resize" scope="root" property="--sidebar-user" storageKey="repograph.sidebar-width"
       min={200} max={360} reserve={720} label={t.app.sidebar.resize} />}
@@ -50,6 +55,7 @@ export function Sidebar({ groups, activeKey, requestedHash, view, inboxCount, re
       aria-keyshortcuts="Control+K Meta+K" title={tip(t.app.sidebar.search(searchShortcut))}>
       <SearchIcon size={16} aria-hidden="true" /><span>{t.common.search}</span><kbd aria-hidden="true">{searchShortcut}</kbd>
     </button>
+    {!inlineReturn && <SourceLink sidebar />}
     <SlidingSelection as="nav" aria-label={t.app.sidebar.navigation} className="sidebar-nav" options=".sidebar-link" scrollSelection data-pending={!settled || undefined}>
       {groups.map(group => <div key={group.label} className="sidebar-group" role="group" aria-label={group.label}>
         <span className="sidebar-group-label" aria-hidden="true">{group.label}</span>

@@ -17,6 +17,7 @@ export const app: Messages['app'] = {
   watching: 'Watching for changes',
   checkingFiles: 'Checking files',
   global: 'Global',
+  backTo: (source: string) => `Back to ${source}`,
   searchCommand: 'Search, or enter > to run a command',
   shortcuts: 'Shortcuts for this page',
   closeDialogPanel: 'Close dialog or panel',

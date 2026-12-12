@@ -128,6 +128,9 @@ pub struct KeyDoc<'a> {
     pub path: &'a str,
     pub title: &'a str,
     pub exists: bool,
+    pub maturity: Option<Maturity>,
+    pub has_newer_version: bool,
+    pub newer_version_missing: bool,
 }
 #[derive(Serialize)]
 pub struct ProjectView<'a> {

@@ -45,7 +45,10 @@ impl HygieneJob {
     pub fn start(repo: Arc<Repo>, refs: Arc<RefIndex>) -> Result<Self> {
         let shared = Arc::new(Shared {
             report: RwLock::new(HygieneView {
-                report: Hygiene::with_ref_scope(refs.scope.clone()),
+                report: Hygiene {
+                    naming_enabled: repo.settings.config.zones.values().any(|zone| zone.naming_rule.is_some()),
+                    ..Hygiene::with_ref_scope(refs.scope.clone())
+                },
                 by_path: Arc::default(),
                 refs_updated: false,
             }),
@@ -248,7 +251,10 @@ mod tests {
         fs::write(root.join("repograph.toml"), "[scan]\ngitignore=false\n[infer]\nephemeral_dirs=['tmp']\n[zones.past]\npaths=['old']\nrole='archive'").unwrap();
         let repo = Arc::new(Repo::scan(root.into(), Settings::load(root, None).unwrap()).unwrap());
         let refs = Arc::new(RefIndex::scan(&repo).unwrap());
-        assert_eq!(refs.usage("images/task.png").inbound, 2);
+        let task = refs.usage("images/task.png");
+        assert_eq!((task.inbound, task.ephemeral_refs, task.via_dir, task.used), (0, 1, 1, false));
+        assert_eq!(refs.usage("images/real.png").inbound, 1);
+        assert_eq!(refs.usage("images/archived.png").inbound, 1);
         let h = HygieneJob::start(repo, refs).unwrap().wait().unwrap();
         let evidence: Vec<_> = h
             .orphans

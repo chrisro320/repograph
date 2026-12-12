@@ -1,10 +1,11 @@
 import { t, fullDate, shortDate } from '../../i18n';
-import { useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { ArrowRight, Bookmark, BookOpen, ChevronRight, Clock3, FolderOpen, LibraryBig, Search, X } from 'lucide-react';
 import type { DocShelves, Meta, Taxonomy } from '@contract';
 import { useSwitchMotion } from '../../design/motion';
 import { Empty, PageHeading } from '../../design/ui';
 import { href } from '../../routes';
+import { SourceContext } from '../../shared/SourceLink';
 import { savedViewHref, useSavedViews } from '../../shared/savedViews';
 import { JudgeEntryButton } from '../../shared/JudgeEntryButton';
 import { Failure } from '../../shared/ui';
@@ -15,9 +16,10 @@ import type { DocLocation, DocSection } from './groups';
 export function ShelfHome({ index, sections, repoRoot, location, meta, taxonomy }: {
   index: DocShelves; sections: DocSection[]; repoRoot: string; location: DocLocation; meta: Meta; taxonomy: Taxonomy | null;
 }) {
-  const [text, setText] = useState(location.q ?? '');
-  const [touched, setTouched] = useState(!!location.q);
-  const [settledOnly, setSettledOnly] = useState(location.maturity === 'settled');
+  const savedSearch = useContext(SourceContext)?.place?.shelf;
+  const [text, setText] = useState(savedSearch?.text ?? location.q ?? '');
+  const [touched, setTouched] = useState(!!text);
+  const [settledOnly, setSettledOnly] = useState(savedSearch?.settled ?? location.maturity === 'settled');
   const maturity = settledOnly ? 'settled' : null;
   const term = text.trim();
   const search = useDocSearch(touched, term, settledOnly);

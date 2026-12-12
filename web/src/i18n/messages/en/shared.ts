@@ -234,6 +234,7 @@ export const shared: Messages['shared'] = {
   },
   mermaidPreview: {
     mermaidDiagram: "Mermaid diagram",
+    wideDiagram: "Wide diagram",
     mermaidTooLarge: "Mermaid diagram is too large; showing source instead.",
     mermaidRenderFailed: "Could not render Mermaid diagram; showing source instead.",
     mermaidSource: "Mermaid source",
@@ -365,10 +366,10 @@ export const shared: Messages['shared'] = {
     folderReferences: (n: number) => count(n, 'folder reference', 'folder references'),
   },
   refSection: {
-    inboundRefs: "Inbound references",
+    processRefs: "Working file mentions",
     outboundRefs: "Outbound references",
     brokenLink: "Broken link",
-    noInboundRefs: "No files point to this path.",
+    noInboundRefs: "No direct references found.",
     noOutboundRefs: "No references to other paths.",
     showMoreCount: (n: number) => `Show more (${number.format(n)})`,
   },

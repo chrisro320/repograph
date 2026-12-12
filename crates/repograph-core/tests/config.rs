@@ -611,13 +611,17 @@ fn config_pack_one_preserves_legacy_roots_and_sidecars() {
     put(r, "repograph.toml", "use=['godot','field-work','public-credits','web-public']");
     put(r, "packs/field-work.toml", "[pack]\nname='field-work'\nlabel='Field work'\ndescription='Index field work manifests.'\ndetect=['work-items/*/TASK.md']\n[[units]]\nid='field-work'\nlabel='Field work'\nroots=['work-items/*']\nmanifest='TASK.md'");
     put(r, "packs/public-credits.toml", "[pack]\nname='public-credits'\nlabel='Public credits'\ndescription='Protect material included in public credits.'\ndetect=[]\n[[review.fields]]\nid='published_credit'\nlabel='Published credit'\ntype='bool'\nprotects=true");
-    put(r, "game/project.godot", "");
+    put(r, "game/project.godot", "[application]\nconfig/icon=\"res://icon.png\"\n");
+    put(r, "game/icon.png", "");
     put(r, "game/item.png", "");
     put(r, "game/main.gd", "load(\"res://item.png\")");
     let repo = Repo::scan(r.into(), Settings::load(r, None).unwrap()).unwrap();
     assert_eq!(repo.settings.config.cleanup.sidecars, ["{path}.import", "{path}.uid"]);
     assert!(repo.settings.packs.iter().all(|p| p.recommended_plugins.is_empty()));
-    assert_eq!(RefIndex::scan(&repo).unwrap().outbound_file("game/main.gd")[0].target.as_deref(), Some("game/item.png"));
+    let refs = RefIndex::scan(&repo).unwrap();
+    assert_eq!(refs.outbound_file("game/main.gd")[0].target.as_deref(), Some("game/item.png"));
+    assert_eq!(refs.outbound_file("game/project.godot")[0].target.as_deref(), Some("game/icon.png"));
+    assert_eq!(refs.usage("game/icon.png").inbound, 1);
 }
 
 #[test]

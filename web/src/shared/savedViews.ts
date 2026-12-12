@@ -28,7 +28,7 @@ export interface SavedViewLabels {
 }
 
 const keys = {
-  assets: ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'suggestion', 'ref', 'cleanup', 'sort', 'orphan', 'sets', 'archived'],
+  assets: ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'suggestion', 'ref', 'cleanup', 'sort', 'orphan', 'sets', 'archived', 'descendants'],
   docs: ['maturity', 'shelf'],
 } as const;
 const lists = { kind: true, zone: true, status: true, category: true, tag: true, ref: true, cleanup: true };
@@ -60,6 +60,7 @@ export function normalizeSavedParams(target: SavedViewTarget, params: Params): S
     }
     if (key === 'sort' && (value === '-mtime' || !known(value, sorts))) continue;
     if (key === 'sets' && value !== 'files') continue;
+    if (key === 'descendants' && (value !== '0' || !normalized.category || normalized.q)) continue;
     if ((key === 'suggested' || key === 'archived') && value !== '1') continue;
     if (key === 'orphan' && !known(value, orphanLabels)) continue;
     if (key === 'maturity' && !known(value, maturityLabels)) continue;
@@ -87,7 +88,8 @@ function conditions(target: SavedViewTarget, input: Params, labels: SavedViewLab
   const from = <K extends string>(value: string, lookup: Record<K, string>) => named(value, id => known(id, lookup) ? lookup[id] : id);
   const category = labels.category ?? (id => id === '_none' ? t.shared.general.uncategorized : id);
   const status = labels.planned === null ? withoutPlanningStatus(p.status) : p.status;
-  return [p.category && named(p.category, category), from(status, { ...statuses, planned: labels.planned ?? planningLabel }),
+  return [p.category && named(p.category, category), p.descendants === '0' ? t.assets.gallery.thisCategoryOnly : '',
+    from(status, { ...statuses, planned: labels.planned ?? planningLabel }),
     p.suggestion ? t.shared.savedViews.suggestedCategory(category(p.suggestion)) : p.suggested && t.shared.savedViews.suggestionsToReview,
     from(p.kind, kinds), p.zone && named(p.zone, labels.zone ?? (id => id)),
     p.tag && named(p.tag, id => `#${labels.tag?.(id) ?? id}`), from(p.ref, refs),
@@ -114,7 +116,8 @@ export function assetQueryFromSavedParams(params: Params, planning = true): Asse
   return {
     q: p.q, kind: split(p.kind).filter(value => known(value, kinds)), zone: split(p.zone),
     status: status.length || p.archived ? status : planning ? visibleStatuses : visibleFileStatuses,
-    category: split(p.category), tag: split(p.tag), suggested: p.suggested ? true : undefined, suggestion: p.suggestion,
+    category: split(p.category), descendants: p.descendants === '0' ? false : undefined,
+    tag: split(p.tag), suggested: p.suggested ? true : undefined, suggestion: p.suggestion,
     ref: split(p.ref).filter(value => known(value, refs)), cleanup: split(p.cleanup).filter(value => known(value, cleanups)),
     sort: p.sort && known(p.sort, sorts) ? p.sort : '-mtime', sets: p.sets === 'files' ? undefined : 'collapse', include_noise: false,
   };
@@ -144,7 +147,7 @@ export function countMatchingPlans(items: readonly PlannedItem[], query: AssetQu
       const ext = item.target_path.split('.').at(-1)?.toLowerCase() ?? '';
       if (!query.kind.some(kind => extensions[kind].test(ext))) continue;
     }
-    if (query.category?.length && !query.category.some(id => categoryMatches(item.category, id))) continue;
+    if (query.category?.length && !query.category.some(id => categoryMatches(item.category, id, query.descendants))) continue;
     if (query.zone?.length && !query.zone.includes(prefixes.find(p => item.target_path === p.path || item.target_path.startsWith(`${p.path}/`))?.id ?? '_unzoned')) continue;
     if (needle && ![item.target_path, item.category, item.title, item.note, item.prompt_brief, item.used_in_hint].some(value => value?.toLocaleLowerCase().includes(needle))) continue;
     count++;

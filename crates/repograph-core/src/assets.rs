@@ -24,6 +24,7 @@ pub struct AssetQuery<'a> {
     pub zone: Option<&'a str>,
     pub status: Option<&'a str>,
     pub category: Option<&'a str>,
+    pub descendants: bool,
     pub suggested: bool,
     pub collapse: bool,
     pub suggestion: Option<&'a str>,
@@ -47,6 +48,7 @@ impl Default for AssetQuery<'_> {
             zone: None,
             status: None,
             category: None,
+            descendants: true,
             suggested: false,
             collapse: false,
             suggestion: None,
@@ -68,10 +70,10 @@ impl Default for AssetQuery<'_> {
 fn matches(csv: Option<&str>, value: Option<&str>) -> bool {
     csv.is_none_or(|csv| value.is_some_and(|v| csv.split(',').any(|s| s == v)))
 }
-fn category_matches(filter: &str, category: Option<&str>) -> bool {
+fn category_matches(filter: &str, category: Option<&str>, descendants: bool) -> bool {
     match category {
         None => filter == "_none",
-        Some(id) => filter != "_none" && crate::paths::below(id, filter),
+        Some(id) => filter != "_none" && if descendants { crate::paths::below(id, filter) } else { id == filter },
     }
 }
 struct Row<'a> {
@@ -191,14 +193,14 @@ fn matching_row<'a>(
                 set.filter(|_| q.collapse),
                 r.classification.suggestion,
             )
-            .is_some_and(|target| q.suggestion.is_none_or(|id| category_matches(id, target)))
+            .is_some_and(|target| q.suggestion.is_none_or(|id| category_matches(id, target, true)))
         || q.tag.is_some_and(|csv| {
             !csv.split(',')
                 .all(|id| r.meta.is_some_and(|m| m.tags.iter().any(|t| t == id)))
         })
         || q.category.is_some_and(|csv| {
             !csv.split(',')
-                .any(|s| category_matches(s, r.classification.category))
+                .any(|s| category_matches(s, r.classification.category, q.descendants))
         })
         || q.reference.is_some_and(|s| {
             !s.split(',').any(|p| match p {

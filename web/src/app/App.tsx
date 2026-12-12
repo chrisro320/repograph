@@ -25,6 +25,9 @@ import { navigationKey, rememberedHref, rememberNavigation, scopeNavigation } fr
 import { Sidebar, useNarrow } from './Sidebar';
 import { NotificationDrawer, NotificationTrigger, useNotifications } from './Notifications';
 import { useRoute } from './useRoute';
+import { trackPlace } from './readingPlace';
+import { SourceContext } from '../shared/SourceLink';
+import type { SearchPlace } from '../shared/sourceHistory';
 import { useScreenPresentation } from './useScreenPresentation';
 import { navigation, sections } from './registry';
 import type { ScreenProps } from './registry';
@@ -33,7 +36,7 @@ import type { Skin } from '../design/theme';
 import { AssistantBubble } from '../features/assistant/AssistantBubble';
 import { AssistantDrawer } from '../features/assistant/AssistantDrawer';
 import type { AssistantSpot } from '../features/assistant/assistantPlacement';
-import { toggleAssistant, useAssistant } from '../shared/assistantStore';
+import { openAssistant, toggleAssistant, useAssistant } from '../shared/assistantStore';
 import './shell.css';
 
 const searchShortcut = shortcutLabel('K');
@@ -66,8 +69,9 @@ declare global {
 }
 
 export function App() {
-  const destination = useRoute();
   const { meta, error, refresh } = useMeta();
+  const projectRoot = meta?.repo_root ?? '';
+  const destination = useRoute(projectRoot);
   useFollowProject(meta);
   scopeNavigation(meta?.repo_root ?? '');
   const { active, slots, load, waiting, error: screenError, retry, shown, firstShown } = useScreenPresentation(destination.hash, meta?.scan.version ?? 0, meta?.repo_root ?? '');
@@ -78,7 +82,7 @@ export function App() {
   const assistant = useAssistant();
   const [assistantSpot, setAssistantSpot] = useState<AssistantSpot | null>(null);
   const hasAssistant = !!meta?.assistants.length;
-  const [search, setSearch] = useState(false);
+  const [search, setSearch] = useState<boolean | SearchPlace>(false);
   const notifications = useNotifications(meta);
   const [shortcutMap, setShortcutMap] = useState<{ open: boolean; groups: readonly ShortcutGroup[] }>({ open: false, groups: [] });
   const notice = usePresenceMotion<HTMLDivElement>();
@@ -185,17 +189,23 @@ export function App() {
         run: () => { window.location.hash = rememberedHref(href(entry.view, { type: entry.type })); } }))),
     ],
   }, sectionLevel.site);
-  const projectRoot = meta?.repo_root ?? '';
+  const entry = active && destination.hash === hash ? destination.entry : null;
+  useLayoutEffect(() => {
+    if (!entry || !activeSlot.current) return;
+    setSearch(entry.place?.search ?? false);
+    if (entry.place?.assistant && !assistant.open) openAssistant();
+    return trackPlace(activeSlot.current, hash, entry.place, destination.save);
+  }, [entry, hash, destination.save]);
   useEffect(() => {
     if (!projectRoot) return;
-    const remember = (event: HashChangeEvent) => rememberNavigation(new URL(event.newURL).hash);
-    rememberNavigation(window.location.hash);
+    const remember = () => rememberNavigation(window.location.hash);
+    remember();
     window.addEventListener('hashchange', remember, true);
     return () => window.removeEventListener('hashchange', remember, true);
   }, [projectRoot]);
   useEffect(() => { document.title = t.app.windowTitle(section.label, repo); }, [repo, section.label]);
 
-  return <>
+  return <SourceContext value={entry}>
     <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>{t.app.skipContent}</a>
     <Sidebar groups={groups} activeKey={requestedEntry?.key} requestedHash={requestedHash} view={destination.view} inboxCount={counts?.total ?? 0}
       repo={repo} projectStatus={projectStatus} meta={meta} settled={navigationSettled} rail={rail} narrow={narrow} onRail={toggleRail}
@@ -241,13 +251,13 @@ export function App() {
     </div> : active && waiting ? <div className="workspace-notice" role="status" ref={notice}>
       <LoaderCircle size={16} className="spinning workspace-notice-spinner" aria-hidden="true" /><span>{t.app.preparing(requestedLabel)}</span>
     </div> : null}
-    <Search open={search} repoRoot={meta?.repo_root ?? null} onClose={() => setSearch(false)} />
+    <Search open={!!search} restore={typeof search === 'object' ? search : undefined} repoRoot={meta?.repo_root ?? null} onClose={() => setSearch(false)} />
     <ShortcutMap open={shortcutMap.open} groups={shortcutMap.groups} onClose={() => setShortcutMap(map => ({ ...map, open: false }))} />
     <AnchorTooltip />
     {projectRoot && <FileContext key={projectRoot} route={destination.hash} />}
     {meta && <AssistantDrawer meta={meta} spot={assistantSpot} />}
     {hasAssistant && <AssistantBubble onPositionChange={setAssistantSpot} />}
-  </>;
+  </SourceContext>;
 }
 
 function KeptScreen({ view, active, slotRef, screen: Screen, shown, ...props }: Omit<ScreenProps, 'params'> & {

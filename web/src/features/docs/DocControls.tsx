@@ -1,6 +1,6 @@
 import { t } from '../../i18n';
 import { useMemo, useState } from 'react';
-import { ArrowRightLeft, CircleAlert, Pin, PinOff } from 'lucide-react';
+import { ArrowRightLeft, ArrowUpRight, CircleAlert, Pin, PinOff } from 'lucide-react';
 import type { DocDetail, DocSummary, Taxonomy } from '@contract';
 import { api, loadRead, RequestError, UserFacingError } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
@@ -13,6 +13,7 @@ import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { requireProjectConfig } from '../../shared/projectConfig';
 import { DocPicker } from '../../shared/DocPicker';
+import { href } from '../../routes';
 
 export interface DocControlsProps {
   doc: DocDetail;
@@ -70,7 +71,7 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
     if (!keyDocs) return;
     const paths = pinned ? keyDocs.filter(path => path !== doc.path) : [...keyDocs, doc.path];
     void write(async revision => {
-      await requireProjectConfig(meta, t.docs.pinCore);
+      await requireProjectConfig(meta, pinned ? t.docs.unpinCore : t.docs.pinCore);
       await api.setKeyDocs({ paths }, revision);
     }, pinned ? t.docs.unpinned : t.docs.pinned);
   }
@@ -108,10 +109,16 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
         <Button disabled={saving || refreshing} onClick={() => void chooseReplacement()}>{t.docs.chooseVersion}</Button>
         <Button disabled={disabled} title={accessIssue ?? undefined} onClick={() => setReplacement(null)}>{t.docs.unlinkVersion}</Button>
       </div></div>
-    </aside> : <Button disabled={saving || refreshing} onClick={() => void chooseReplacement()}><ArrowRightLeft size={16} aria-hidden="true" />{t.docs.makeCurrent}</Button>}
+    </aside> : doc.replaced_by ? <aside className="doc-replacement" aria-label={t.docs.currentDoc}>
+      <span>{t.docs.newerVersion} <a href={href('docs', { path: doc.replaced_by.path })}>{doc.replaced_by.title}<ArrowUpRight size={14} aria-hidden="true" /></a></span>
+      <div>
+        <Button className="quiet" disabled={saving || refreshing} onClick={() => void chooseReplacement()}>{t.docs.changeVersion}</Button>
+        <Button className="quiet" disabled={disabled} title={accessIssue ?? undefined} onClick={() => setReplacement(null)}>{t.docs.cancelReplacement}</Button>
+      </div>
+    </aside> : <Button className="quiet" disabled={saving || refreshing} onClick={() => void chooseReplacement()}><ArrowRightLeft size={16} aria-hidden="true" />{t.docs.makeCurrent}</Button>}
     {keyDocs && <Button disabled={disabled} title={accessIssue ?? undefined} aria-pressed={pinned} onClick={togglePinned}>
       {pinned ? <><PinOff size={16} aria-hidden="true" />{t.docs.unpinCore}</> : <><Pin size={16} aria-hidden="true" />{t.docs.pinCore}</>}</Button>}
-    {choices && <DocPicker title={t.docs.makeCurrent} caption={t.docs.chooseReplacement(doc.title)} searchLabel={t.docs.searchNewVersion}
+    {choices && <DocPicker title={t.docs.chooseReplacement(doc.title)} caption={t.docs.replacementCaption} searchLabel={t.docs.searchNewVersion}
       docs={choices.filter(item => item.path !== doc.path && (item.path === doc.replaced_by?.path || !item.replaced_by && !item.pending_replaced_by))
         .map(item => item.path === doc.replaced_by?.path ? { ...item, title: t.docs.currentTitle(item.title) } : item)}
       close={() => setChoices(null)} select={setReplacement}

@@ -5,13 +5,13 @@ import test from 'node:test';
 import { createElement } from 'react';
 import type { ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { BrokenRef, FormatMismatch, Hygiene, JobState, Orphan } from '@contract';
+import type { BrokenRef, FormatMismatch, Hygiene, JobState, ModuleGraph, Orphan } from '@contract';
 import { parseHash } from '../src/routes/index';
 import { Broken, Formats, Naming } from '../src/features/hygiene/IssueSections';
 import { duplicateSelection, suggestedCopy } from '../src/features/hygiene/duplicateData';
 import type { DuplicateCopy } from '../src/features/hygiene/duplicateData';
 import type { DuplicateAccess } from '../src/features/hygiene/DuplicateEvidence';
-import { DETAIL_SIZE, groupBroken, jobProgress, LIST_SIZE, managedEntries, paginate, partitionOrphans, selectPage } from '../src/features/hygiene/model';
+import { DETAIL_SIZE, groupBroken, jobProgress, LIST_SIZE, managedEntries, paginate, partitionOrphans, selectPage, triageTabs } from '../src/features/hygiene/model';
 import type { SectionProps } from '../src/features/hygiene/RadarSection';
 import { radarHref, readRoute } from '../src/features/hygiene/route';
 
@@ -34,6 +34,7 @@ const format = (path: string, noise: boolean): FormatMismatch => ({ path, noise,
 const empty = (state: JobState): Hygiene => ({
   state, progress: { state, total: 100, done: state === 'ready' ? 100 : 42, error: state === 'error' ? '比對中止' : null },
   hotspots: [], duplicates: [], duplicate_wasted_bytes: 0, orphans: [], broken: [], naming: [], format_mismatches: [],
+  naming_enabled: false,
   ref_scope: { analysed: [], skipped: [] },
 });
 
@@ -130,7 +131,7 @@ test('selection and both page levels round-trip; section/filter changes reset in
   assert.deepEqual(route(radarHref(route(detail), { section: 'duplicates' })), route('#/hygiene?section=duplicates'));
   assert.equal(selectPage(all, name => name, { ...base, selected: 'gone' }).selection, undefined);
   assert.equal(paginate(all, 999, LIST_SIZE).page, 3);
-  assert.equal(route('#/hygiene?section=toString&page=-2&detailPage=NaN').section, 'hotspots');
+  assert.equal(route('#/hygiene?section=toString&page=-2&detailPage=NaN').section, 'broken');
   assert.equal(route('#/hygiene?page=-2&detailPage=NaN').detailPage, 1);
 });
 
@@ -148,6 +149,8 @@ test('duplicates have bounded group and copy pages and exact byte counts', () =>
   assert.match(html, /2,049 位元組/);
   assert.match(html, /24,588 位元組/);
   assert.match(html, /重複占用/);
+  assert.match(html, /最多可回收/);
+  assert.doesNotMatch(html, /radar-visual|volume-bar|<progress/);
   assert.match(html, /重複路徑分頁：上一頁/);
 });
 
@@ -185,7 +188,6 @@ test('pending, running and failed jobs pass through usable sections and never ca
   for (const state of ['pending', 'running', 'error'] as const) {
     const partial = { ...empty(state), hotspots: real.hotspots, broken: real.broken, duplicates: real.duplicates.slice(0, 1),
       naming: [{ path: 'Bad NAME.md', rule: '^[a-z]+$', zone: 'docs' }] };
-    assert.match(render(Hotspots, partial, '#/hygiene'), /data-radar-inspect="design"/);
     assert.match(render(Broken, partial, '#/hygiene?section=broken'), /docs\/visual-language.md/);
     assert.ok(render(Duplicates, partial, '#/hygiene?section=duplicates').includes(`${real.duplicates[0].wasted.toLocaleString('en-US')} 位元組`));
     assert.match(render(Naming, partial, '#/hygiene?section=naming'), /\^\[a-z\]\+\$/);
@@ -208,9 +210,11 @@ test('large orphan and naming lists stay bounded with full paths, measures and r
   assert.match(html, /data-radar-inspect="art\/unused-8.png"/);
   assert.match(html, /17 件/);
   assert.match(html, /已分析來源中未發現引用/);
+  assert.match(html, /<details class="radar-coverage"><summary>已分析：.*未分析：/);
+  assert.doesNotMatch(html, /radar-visual|<progress/);
   assert.ok(html.includes(`已分析：${ref_scope.analysed.map(({ ext, files }) => `${ext} ${files}`).join('、')}`));
   assert.match(html, /未分析：toml 1（副檔名未設定）、json 1（超過 2 MiB）/);
-  assert.match(html, /僅被資料夾或過程檔提到/);
+  assert.match(html, /僅資料夾或過程檔/);
   assert.match(html, /<span>含過程檔與第三方<\/span><small>1 件<\/small>/);
   assert.match(html, /href="#\/assets\?path=art%2Funused-8.png&amp;preview=1"/);
   assert.match(html, /href="#\/tree\?path=art%2Funused-8.png"/);
@@ -218,6 +222,44 @@ test('large orphan and naming lists stay bounded with full paths, measures and r
   assert.equal((end.match(/data-radar-row=/g) ?? []).length, 1);
   assert.match(end, /data-radar-inspect="art\/unused-16.png"/);
   assert.match(end, /\^IMG_\[0-9\]\+\$/);
+});
+
+test('only configured checks appear, findings outrank passed checks and space is separate', () => {
+  const report = { ...empty('ready'), orphans: [orphan('unused', 0, 0)], broken: [broken('scratch/a.md', 2, 'gone', true)] };
+  const graph = { rules: [{ enabled: false }], coverage: { pending: false, covered: 0, code_files: 0 }, violations: { total: 0 } } as ModuleGraph;
+  const drift = { state: 'ready' as const, complete: true, git: false, dismissed: 0, docs: [] };
+  const tabs = triageTabs(report, graph, drift, null, false);
+  assert.deepEqual(tabs.map(tab => tab.section), ['orphans', 'broken', 'formats', 'duplicates', 'drift']);
+  assert.equal(tabs[1].count, 0);
+  graph.rules[0].enabled = true;
+  graph.violations.total = 1;
+  const configured = triageTabs({ ...report, naming_enabled: true }, graph, drift, [], true);
+  assert.deepEqual(configured.slice(0, 2).map(tab => tab.section), ['orphans', 'boundaries']);
+  assert.ok(configured.some(tab => tab.section === 'naming' && tab.count === 0));
+  assert.ok(configured.some(tab => tab.section === 'plugins'));
+  assert.equal(readRoute(new URLSearchParams(), tabs[0].section).section, 'orphans');
+  assert.equal(readRoute(new URLSearchParams('section=formats'), tabs[0].section).section, 'formats');
+});
+
+test('space links reset incompatible selection, preserve noise, and expose an unambiguous route back', () => {
+  const legacy = route('#/hygiene?section=hotspots&selected=art%2Fphotos&noise=1&page=4');
+  assert.equal(legacy.dir, 'art');
+  const entered = route(radarHref(legacy, { dir: 'art/photos' }));
+  assert.deepEqual(entered, { ...legacy, dir: 'art/photos', selected: null, page: 1 });
+  assert.equal(route(radarHref(entered, { section: 'duplicates' })).dir, '');
+  const html = renderToStaticMarkup(createElement(Hotspots, { header: null, route: entered, zones: new Map(), retry() {},
+    resource: { state: 'ready', data: { path: 'art/photos', noise_files: 1, children: [
+      { path: 'art/photos/sky', directory: true, bytes: 300, files: 3, zone: 'art', role: null, noise: false, managed_media: true },
+      { path: 'art/photos/readme.txt', directory: false, bytes: 50, files: 1, zone: 'art', role: null, noise: false, managed_media: false },
+    ] } },
+  }));
+  assert.match(html, /350 B · 4 個檔案/);
+  assert.match(html, /href="#\/hygiene\?section=hotspots&amp;noise=1&amp;dir=art">art/);
+  assert.match(html, /href="#\/hygiene\?section=hotspots&amp;noise=1&amp;dir=art%2Fphotos%2Fsky"/);
+  assert.match(html, /href="#\/assets\?q=art%2Fphotos%2Fsky%2F"/);
+  assert.match(html, /href="#\/tree\?path=art%2Fphotos%2Fsky&amp;noise=1"/);
+  assert.match(html, /data-file-path="art\/photos\/readme.txt"/);
+  assert.doesNotMatch(html, /radar-visual|volume-bar|<progress/);
 });
 
 test('progress follows live counters while checking, preserving terminal job and transport distinctions', () => {

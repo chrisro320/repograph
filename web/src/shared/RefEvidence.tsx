@@ -1,13 +1,13 @@
 import { t } from '../i18n';
 import type { EvidenceRef, ProtectReason, RefEvidence as Evidence, RefSource } from '@contract';
-import { href } from '../routes';
+import { referenceHref } from './referenceGroups';
 import './refEvidence.css';
 
 const softSources = { official: t.shared.refEvidence.documentMentions, informal: t.shared.refEvidence.informalSources, ephemeral: t.shared.refEvidence.workingFile } satisfies Record<RefSource, string>;
 
 function Lines({ refs, total, label }: { refs: readonly EvidenceRef[]; total: number; label?: (ref: EvidenceRef) => string }) {
   return <ul>{refs.map(ref => <li key={`${ref.from}:${ref.line}`}>
-    <a href={href('tree', { path: ref.from, line: ref.line })} title={`${ref.from}:${ref.line}`}><code>{ref.from}:{ref.line}</code></a>
+    <a href={referenceHref(ref)} title={`${ref.from}:${ref.line}`}><code>{ref.from}:{ref.line}</code></a>
     {label && <span>{label(ref)}</span>}</li>)}
     {total > refs.length && <li className="ref-evidence-more">{t.shared.refEvidence.moreReferences(total - refs.length)}</li>}</ul>;
 }

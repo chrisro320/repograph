@@ -1,9 +1,10 @@
-import { useLayoutEffect, useMemo } from 'react';
+import { useContext, useLayoutEffect, useMemo } from 'react';
 import type { DocContentMatch, DocMaturityCounts, DocPageQuery, DocScope, DocShelves, DocSummary, UnitType } from '@contract';
 import { useHeld, useRead } from '../../api/hooks';
 import { maturityKeys } from '../../shared/documentMaturity';
 import type { MaturityKey } from '../../shared/documentMaturity';
 import { findShelfDocs } from '../../shared/docSearch';
+import { SourceContext } from '../../shared/SourceLink';
 import { t } from '../../i18n';
 
 export const readMaturity = (value: string | null) => maturityKeys.find(key => key === value) ?? null;
@@ -79,13 +80,14 @@ export function rememberReading(repo: string, list: string, path: string) {
 }
 
 export function useListPosition(repo: string, url: string, ready: boolean) {
+  const saved = useContext(SourceContext)?.place;
   useLayoutEffect(() => {
     if (!ready) return;
     const key = `${repo}\n${url}`;
-    window.scrollTo(0, listPositions.get(key) ?? 0);
+    if (!saved) window.scrollTo(0, listPositions.get(key) ?? 0);
     const reading = readingFrom.get(repo);
     readingFrom.delete(repo);
-    const row = reading?.list === listKey(url) ? document.querySelector<HTMLElement>(`.docs-page a[data-doc-path="${CSS.escape(reading.path)}"]`) : null;
+    const row = !saved && reading?.list === listKey(url) ? document.querySelector<HTMLElement>(`.docs-page a[data-doc-path="${CSS.escape(reading.path)}"]`) : null;
     if (row) {
       row.focus({ preventScroll: true });
       row.scrollIntoView({ block: 'nearest' });

@@ -1,4 +1,4 @@
-import type { CoverPreview, FileExtracts, Ref, RefHit, RefsResponse, TextFile, TreeNode } from '@contract';
+import type { CoverPreview, FileExtracts, Ref, RefHit, RefSource, RefsResponse, TextFile, TreeNode } from '@contract';
 import { cleanupAssets, cleanupNodes } from '../../../mock/snapshot/cleanup';
 import { texts } from '../../../mock/snapshot/documents';
 import { assets as curatedAssets, nodes as curatedNodes } from '../../../mock/snapshot/files';
@@ -106,16 +106,22 @@ export function currentRefs() {
   return (codeExtractState() === 'ready' ? [...refs, ...graphCodeRefs] : refs).map(liveRef);
 }
 
+function refSource(ref: Ref): RefSource {
+  const node = nodes.get(ref.from);
+  if (node?.noise || node?.role === 'ephemeral') return 'ephemeral';
+  return node?.role === 'experiment' || node?.role === 'tool' || node?.role === 'archive' || ref.strength === 'informal' ? 'informal' : 'official';
+}
+
 export function pathRefs(path: string): RefsResponse {
   const type = nodes.get(path)?.type ?? 'missing';
   const rows = currentRefs();
   const inbound: RefHit[] = [];
   for (const ref of rows) {
-    if (ref.target === path) inbound.push({ ...ref, match: 'exact' });
-    else if (ref.target !== null) {
-      if (ref.target && ref.target_type === 'dir' && isUnder(path, ref.target)) inbound.push({ ...ref, match: 'via_dir' });
-      else if (type === 'dir' && isUnder(ref.target, path)) inbound.push({ ...ref, match: 'inside' });
-    }
+    if (ref.target === null) continue;
+    const match = ref.target === path ? 'exact'
+      : ref.target && ref.target_type === 'dir' && isUnder(path, ref.target) ? 'via_dir'
+      : type === 'dir' && isUnder(ref.target, path) ? 'inside' : null;
+    if (match) inbound.push({ ...ref, match, source: refSource(ref) });
   }
   return { path, type, inbound, outbound: rows.filter(ref => ref.from === path || type === 'dir' && isUnder(ref.from, path)) };
 }

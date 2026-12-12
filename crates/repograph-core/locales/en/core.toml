@@ -108,6 +108,7 @@ source_changed = "{path} changed during the read; retry"
 undecodable = "Cannot decode media: {reason}"
 
 [git]
+invalid_scope = "That branch is unavailable. Select another branch."
 command_not_allowed = "Git subcommand {command} is not on the read-only allowlist"
 commit_missing = "Commit {rev} not found."
 filename_failed = "Cannot check the filename. Diff preview stopped."

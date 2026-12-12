@@ -1,5 +1,5 @@
 import { fullDate, number, t } from '../../i18n';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { TaxNode } from '@contract';
@@ -9,10 +9,11 @@ import { errorMessage, useMeta, useRead, useReview } from '../../api/hooks';
 import { Button, Panel, PanelHeading, Skeleton, Tag } from '../../design/ui';
 import { switchIn, useSwitchMotion } from '../../design/motion';
 import { focusInOverlay } from '../../design/outsideDismiss';
-import { href, parseHash } from '../../routes';
+import { parseHash } from '../../routes';
 import { changedContentLabel, statuses } from '../../shared/format';
 import { prepareImage } from '../../shared/imagePreparation';
 import { RefSection } from '../../shared/RefSection';
+import { SourceContext } from '../../shared/SourceLink';
 import { PluginPanels } from '../../shared/PluginPanels';
 import type { FileReviewProps } from '../../shared/reviewNavigation';
 import { afterMemberRemoval, galleryReviewAddress } from '../../shared/reviewNavigation';
@@ -158,7 +159,8 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
   const locked = drawerLocked || transitioning;
   const taxonomyReady = taxonomy.state === 'ready';
   const canAccept = !!asset?.suggestion && !locked && taxonomyReady;
-  const [tab, setTab] = useState<(typeof tabs)[number]>('review');
+  const savedTab = useContext(SourceContext)?.place?.tab;
+  const [tab, setTab] = useState<(typeof tabs)[number]>(savedTab === 'refs' ? 'refs' : 'review');
   const tabContent = useRef<HTMLDivElement>(null);
   useSwitchMotion(tabContent, tab);
   const [blockedAction, setBlockedAction] = useState<(() => void) | true | null>(null);
@@ -433,8 +435,8 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     <AccessNote meta={meta} className="review-access" data-review="read-only" />
     {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
     {reviewDetails(true)}
-    {asset && <details className="review-more"><summary>{t.review.usedIn} <span>{number.format(asset.refs.length)}</span><ChevronDown size={16} aria-hidden="true" /></summary>
-      <div className="panel-section" data-review="refs"><RefSection direction="inbound" refs={asset.refs} sourceHref={ref => href('tree', { path: ref.from, line: ref.line })} /></div>
+    {asset && <details className="review-more"><summary>{t.review.usedIn} <span>{number.format(asset.inbound)}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+      <div className="panel-section" data-review="refs"><RefSection direction="inbound" refs={asset.refs} /></div>
     </details>}
     {asset && expanded && <PluginPanels path={path} mount="review_drawer" />}
     {actionRail && showDecisions && createPortal(reviewDecisions(true), actionRail)}
@@ -466,11 +468,11 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     {copy && <>
       <SlidingSelection look="underline" className="panel-tabs" role="tablist" aria-label={t.review.assetView}>
         {tabs.map(id => <button type="button" role="tab" data-review={`tab-${id}`} key={id} className={tab === id ? 'active' : ''} aria-selected={tab === id}
-          tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>{id === 'review' ? t.review.reviewDetails : <>{t.review.usedIn}<span>{asset ? number.format(asset.refs.length) : '—'}</span></>}</button>)}
+          tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>{id === 'review' ? t.review.reviewDetails : <>{t.review.usedIn}<span>{asset ? number.format(asset.inbound) : '—'}</span></>}</button>)}
       </SlidingSelection>
-      <div ref={tabContent} role="tabpanel">
+      <div ref={tabContent} role="tabpanel" data-source-tab={tab}>
         {tab === 'review' ? reviewDetails(false) : asset && <div className="panel-section" data-review="refs">
-          <RefSection direction="inbound" refs={asset.refs} sourceHref={ref => href('tree', { path: ref.from, line: ref.line })} />
+          <RefSection direction="inbound" refs={asset.refs} />
         </div>}
       </div>
     </>}

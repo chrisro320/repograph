@@ -13,6 +13,7 @@ import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageCompa
 import type { ManageNotice } from '../../shared/manageNotice';
 import { ContactImage } from '../../shared/previews';
 import { protectionText } from '../../shared/protection';
+import { referenceGroups } from '../../shared/referenceGroups';
 import { UndoBar } from '../../shared/UndoBar';
 import { zoneName } from '../../shared/zones';
 import { duplicateSelection, duplicateThumb, prepareDuplicates, preparedDuplicates, suggestedCopy } from './duplicateData';
@@ -185,11 +186,7 @@ function CopyDetails({ path, copy, keep, zones, reviewFields, rejection }: {
   const { asset, file, refs } = copy ?? {};
   const role = file?.role;
   const zone = asset?.zone ?? file?.zone;
-  let exact = 0, folders = 0;
-  for (const ref of refs ?? []) {
-    if (ref.match === 'exact') exact++;
-    else if (ref.match === 'via_dir') folders++;
-  }
+  const { exact, process, via_dir: folders } = referenceGroups(refs ?? []);
   const protectedZone = role === 'canonical' || role === 'production' || role === 'code';
   const protections = asset?.protect ?? [];
   const used = protections.includes('used');
@@ -207,10 +204,12 @@ function CopyDetails({ path, copy, keep, zones, reviewFields, rejection }: {
     <a className="radar-file-link" href={href('tree', { path, noise: file?.noise ? 1 : null })} title={t.hygiene.dynamic.openLocation(path)}><code>{path}</code></a>
     {rejection && <p className="radar-duplicate-reason" role="alert">{rejection}</p>}
     {reasons && <p className="radar-duplicate-reason">{reasons}</p>}
-    {exact + folders > 0 && <p className="radar-duplicate-ref">{[
-      exact ? t.hygiene.dynamic.directMentions(exact) : '', folders ? t.hygiene.dynamic.directoryMentions(folders) : '',
+    {!!refs?.length && <p className="radar-duplicate-ref">{[
+      exact.length ? t.hygiene.dynamic.directMentions(exact.length) : '',
+      process.length ? t.hygiene.dynamic.workingMentions(process.length) : '',
+      folders.length ? t.hygiene.dynamic.directoryMentions(folders.length) : '',
     ].filter(Boolean).join(' · ')}</p>}
     {copy && !asset && (file ? !reasons : true) && <p className="radar-duplicate-ref">{file ? t.hygiene.text.cannotConfirmAsset : t.hygiene.text.cannotVerifyLocation}</p>}
-    {asset && !reasons && !exact && !folders && <p className="radar-duplicate-ref">{t.hygiene.text.noAnalyzedRefs}</p>}
+    {asset && !reasons && !refs?.length && <p className="radar-duplicate-ref">{t.hygiene.text.noAnalyzedRefs}</p>}
   </div>;
 }

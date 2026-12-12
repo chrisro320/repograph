@@ -17,6 +17,7 @@ export const app: Messages['app'] = {
   watching: '自动更新已开启',
   checkingFiles: '正在核对文件',
   global: '全站',
+  backTo: (source: string) => /^[A-Za-z0-9]/.test(source) ? `返回 ${source}` : `返回${source}`,
   searchCommand: '搜索，或输入 > 执行指令',
   shortcuts: '本页快捷键',
   closeDialogPanel: '关闭对话框或面板',

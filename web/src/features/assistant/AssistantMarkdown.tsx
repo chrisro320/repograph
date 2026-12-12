@@ -1,17 +1,12 @@
-import Markdown, { type Components } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import '../../shared/previews.css';
+import type { Components } from 'react-markdown';
+import { MarkdownBody } from '../../shared/MarkdownPreview';
 
-const plugins = [remarkGfm];
-const hidden = ['img'];
 const web = /^https?:\/\//i;
-const components: Components = {
+const links = {
   a: ({ href, children }) => href && web.test(href) ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <>{children}</>,
-  table: ({ children }) => <div className="assistant-table"><table>{children}</table></div>,
-};
+  img: () => null,
+} satisfies Components;
 
-export default function AssistantMarkdown({ text }: { text: string }) {
-  return <div className="markdown assistant-markdown">
-    <Markdown remarkPlugins={plugins} disallowedElements={hidden} unwrapDisallowed components={components}>{text}</Markdown>
-  </div>;
+export default function AssistantMarkdown({ text, streaming }: { text: string; streaming?: boolean }) {
+  return <MarkdownBody text={text} links={links} streaming={streaming} />;
 }

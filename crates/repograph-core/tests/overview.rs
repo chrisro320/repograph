@@ -22,6 +22,39 @@ fn index(root: &Path, config: &str) -> Index {
 }
 
 #[test]
+fn pinned_document_status_tracks_catalog_without_changing_pin_order_or_missing_paths() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    for (path, title) in [("old.md", "Old"), ("new.md", "New"), ("pending.md", "Pending"), ("plain.md", "Plain")] {
+        create(root, path).write_all(format!("# {title}\n").as_bytes()).unwrap();
+    }
+    let config = "[project]\nkey_docs=['old.md','pending.md','plain.md','missing.md']\n";
+    let i = index(root, config);
+    let mut catalog = CatalogFile::default();
+    catalog.docs.insert("old.md".into(), DocMeta { maturity: Some(Maturity::Archived), replaced_by: Some("new.md".into()), ..Default::default() });
+    catalog.docs.insert("pending.md".into(), DocMeta { maturity: Some(Maturity::Settled), replaced_by: Some("absent.md".into()), ..Default::default() });
+    let hygiene = Hygiene::default();
+    let overview = overview::build(&i, &hygiene, &catalog, None).unwrap();
+    let rows = &overview.project.key_docs;
+    assert_eq!(rows.iter().map(|row| row.path).collect::<Vec<_>>(), ["old.md", "pending.md", "plain.md", "missing.md"]);
+    assert_eq!(rows[0].title, "Old");
+    assert_eq!(rows[0].maturity, Some(Maturity::Archived));
+    assert!(rows[0].exists && rows[0].has_newer_version && !rows[0].newer_version_missing);
+    assert!(rows[1].exists && rows[1].has_newer_version && rows[1].newer_version_missing);
+    assert!(rows[2].exists && !rows[2].has_newer_version && !rows[2].newer_version_missing);
+    assert!(!rows[3].exists && rows[3].maturity.is_none() && !rows[3].has_newer_version);
+    let json = serde_json::to_value(&overview).unwrap();
+    assert_eq!(json["project"]["key_docs"][0]["maturity"], "archived");
+    assert_eq!(json["project"]["key_docs"][1]["newer_version_missing"], true);
+    catalog.docs.get_mut("old.md").unwrap().maturity = Some(Maturity::Settled);
+    catalog.docs.get_mut("old.md").unwrap().replaced_by = None;
+    let refreshed = overview::build(&i, &hygiene, &catalog, None).unwrap();
+    assert_eq!(refreshed.project.key_docs[0].maturity, Some(Maturity::Settled));
+    assert!(!refreshed.project.key_docs[0].has_newer_version);
+    assert_eq!(fs::read_to_string(root.join("repograph.toml")).unwrap(), config);
+}
+
+#[test]
 fn zones_pick_the_best_displayable_raster_and_leave_doc_only_zones_without_covers() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

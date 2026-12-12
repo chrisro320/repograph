@@ -9,5 +9,8 @@
 .ref-section .ref-detail { display: flex; align-items: baseline; flex-wrap: wrap; color: var(--muted); gap: var(--space-1) var(--space-2); font-size: var(--xs); margin-block-start: var(--space-1); }
 .ref-section .ref-detail :is(a, code) { min-inline-size: 0; overflow-wrap: anywhere; }
 .ref-section .ref-empty { margin-block-start: var(--space-1); }
-.ref-section .match-label { color: var(--ink); }
+.ref-section .ref-clues { margin-block-start: var(--space-2); border-top: 1px solid var(--line); }
+.ref-section .ref-clues summary { padding-block: var(--space-3); font-size: var(--sm); cursor: pointer; }
+.ref-section .ref-clues summary:hover { color: var(--accent); }
+.ref-section .ref-clues summary span { margin-inline-start: var(--space-1); font-variant-numeric: tabular-nums; color: var(--muted); }
 .ref-section .broken { display: inline-flex; align-items: center; gap: 3px; color: var(--alert-ink); font-weight: 600; }

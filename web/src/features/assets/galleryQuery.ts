@@ -13,7 +13,7 @@ export const refOptions = { referenced: t.assets.gallery.used, orphan: t.assets.
 export const cleanupOptions: Record<Cleanup | 'any', string> = { any: t.assets.gallery.anyCleanupTag2, to_clean: t.assets.gallery.toCleanUp, to_archive: t.assets.gallery.toArchive };
 export const sortOptions: Record<NonNullable<AssetQuery['sort']>, string> = { '-mtime': t.assets.gallery.recentlyModified, mtime: t.assets.gallery.oldestModified, path: t.assets.gallery.pathAZ, '-path': t.assets.gallery.pathZA, '-size': t.assets.gallery.largestFirst, size: t.assets.gallery.smallestFirst, '-inbound': t.assets.gallery.mostReferencedFirst, inbound: t.assets.gallery.leastReferencedFirst };
 export const filterKeys = ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'suggestion', 'ref', 'cleanup', 'sort', 'orphan'] as const;
-export const galleryQueryKeys = [...filterKeys, 'sets', 'archived'] as const;
+export const galleryQueryKeys = [...filterKeys, 'sets', 'archived', 'descendants'] as const;
 const visibleStatuses = (Object.keys(statusOptions) as EffectiveStatus[]).filter(status => status !== 'archived');
 const visibleFileStatuses = visibleStatuses.filter(status => status !== 'planned');
 export type OrphanClass = 'silent' | 'indirect';
@@ -23,8 +23,10 @@ function validList<T extends string>(value: string | null, values: Record<T, str
 }
 export function readQuery(params: URLSearchParams): AssetQuery {
   const sort = params.get('sort');
+  const q = params.get('q')?.trim() || undefined;
   return {
-    q: params.get('q')?.trim() || undefined,
+    q,
+    descendants: !q && params.get('category') && params.get('descendants') === '0' ? false : undefined,
     kind: validList(params.get('kind'), kindOptions), status: validList(params.get('status'), statusOptions),
     ref: validList(params.get('ref'), refOptions), cleanup: validList(params.get('cleanup'), cleanupOptions),
     zone: (params.get('zone') ?? '').split(',').map(v => v.trim()).filter(Boolean), category: (params.get('category') ?? '').split(',').map(v => v.trim()).filter(Boolean),
@@ -82,7 +84,7 @@ export function filteredPlans(items: PlannedItem[], query: AssetQuery, zones: Zo
   return items.filter(item => {
     if (query.status?.length && !query.status.includes(item.status)) return false;
     if (query.kind?.length && !query.kind.some(kind => kind === plannedKind(item.target_path))) return false;
-    if (query.category?.length && !query.category.some(filter => categoryMatches(item.category, filter))) return false;
+    if (query.category?.length && !query.category.some(filter => categoryMatches(item.category, filter, query.descendants))) return false;
     if (query.zone?.length && !query.zone.includes(prefixes.find(p => item.target_path === p.path || item.target_path.startsWith(`${p.path}/`))?.id ?? '_unzoned')) return false;
     return !needle || [item.target_path, item.category, item.title, item.note, item.prompt_brief, item.used_in_hint].some(v => v?.toLocaleLowerCase().includes(needle));
   }).sort((a, b) => {

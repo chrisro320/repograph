@@ -35,8 +35,8 @@
 :where(.gallery-feature) .gallery-filters:popover-open { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 :where(.gallery-feature) .gallery-field, :where(.gallery-feature) .plan-form label { display: grid; gap: 4px; font-size: var(--sm); font-weight: 500; color: var(--muted); min-inline-size: 0; }
 :where(.gallery-feature) .gallery-field :is(input, select), :where(.gallery-feature) .plan-form :is(input, select, textarea) { min-inline-size: 0; width: 100%; padding: 5px 8px; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--ink); font-size: var(--body); line-height: 1.5; }
-:where(.gallery-feature) .gallery-show-archived { display: flex; align-items: center; gap: 4px; }
-:where(.gallery-feature) .gallery-show-archived { white-space: nowrap; }
+:where(.gallery-feature) :is(.gallery-show-archived, .gallery-category-scope) { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+:where(.gallery-feature) .gallery-category-scope input { accent-color: var(--accent); }
 :where(.gallery-feature) .orphan-filter { margin-top: var(--space-2); font-size: var(--sm); display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-2); }
 :where(.gallery-feature) .orphan-filter small { font-size: var(--xs); color: var(--muted); }
 :where(.gallery-feature) .orphan-filter button { padding: 3px 5px; }
@@ -66,6 +66,21 @@
 :where(.gallery-feature) .gallery-scroll-frame { --gallery-scrollbar-gutter: 10px; position: relative; display: flex; flex: 1; min-block-size: 140px; padding-inline-end: var(--gallery-scrollbar-gutter); }
 :where(.gallery-feature) .gallery-scroller { flex: 1; min-inline-size: 0; padding-block-start: 2px; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: none; }
 :where(.gallery-feature) .gallery-scroll-content { display: flow-root; position: relative; min-block-size: 100%; overflow: clip; overflow-clip-margin: 2px; }
+:where(.gallery-feature) .gallery-path { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); }
+:where(.gallery-feature) .gallery-path :is(a, svg) { color: var(--muted); }
+:where(.gallery-feature) .gallery-path a { font-size: var(--body); letter-spacing: normal; }
+:where(.gallery-feature) .gallery-path a:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline; }
+:where(.gallery-feature) .gallery-folder-region { display: flow-root; }
+:where(.gallery-feature) .gallery-folder-region h2 { font: 600 var(--sm)/1.5 var(--font-ui); margin: 0 0 var(--space-2); }
+:where(.gallery-feature) .gallery-folders { margin-block-end: var(--space-4); }
+:where(.gallery-feature) .gallery-folders h2 span, :where(.gallery-feature) .gallery-folder-count { color: var(--muted); font-size: var(--xs); font-weight: 400; font-variant-numeric: tabular-nums; }
+:where(.gallery-feature) .gallery-folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: var(--space-2); }
+:where(.gallery-feature) .gallery-folder { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); min-block-size: 48px; padding: var(--space-2) var(--space-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius); }
+:where(.gallery-feature) .gallery-folder > svg { color: var(--accent); fill: var(--accent-wash); }
+:where(.gallery-feature) .gallery-folder-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--body)/1.4 var(--font-ui); }
+:where(.gallery-feature) .gallery-folder:is(:hover, :focus-visible) { background: var(--wash); border-color: var(--line-strong); color: var(--accent); }
+:where(.gallery-feature) .gallery-folder:focus-visible { outline-offset: -2px; }
+:where(.gallery-feature) .gallery-folder[data-pointer-over] { background: var(--ok-wash); outline: 2px dashed var(--ok); outline-offset: -2px; }
 :where(.gallery-feature) .wall-marquee { position: absolute; z-index: var(--z-sticky); inset: 0 auto auto 0; pointer-events: none; box-sizing: border-box; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); opacity: 0; visibility: hidden; transition: opacity var(--motion-snappy), visibility var(--motion-snappy); }
 :where(.gallery-feature) .wall-marquee[data-active] { opacity: 1; visibility: visible; }
 :where(.gallery-feature) .marquee-pick { position: absolute; inset: 0; border: 1px solid var(--accent); border-radius: var(--card-radius); pointer-events: none; }

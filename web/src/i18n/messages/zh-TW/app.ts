@@ -16,6 +16,7 @@ export const app = {
   watching: '自動更新已開啟',
   checkingFiles: '正在核對檔案',
   global: '全站',
+  backTo: (source: string) => /^[A-Za-z0-9]/.test(source) ? `返回 ${source}` : `返回${source}`,
   searchCommand: '搜尋，或輸入 > 執行指令',
   shortcuts: '這一頁的快捷鍵',
   closeDialogPanel: '關閉對話框或面板',

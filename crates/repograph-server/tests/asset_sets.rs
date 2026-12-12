@@ -13,7 +13,7 @@ fn manual_set_lifecycle_revision_queue_and_read_only_protection() {
     }
     fs::write(
         repo.path().join("repograph.toml"),
-        "use=['visual-assets']\n[[taxonomy.assets]]\nid='art'\nlabel='Art'\n",
+        "use=['visual-assets']\n[[taxonomy.assets]]\nid='art'\nlabel='Art'\n[[taxonomy.assets]]\nid='art/device'\nlabel='Device'\n",
     )
     .unwrap();
     tokio::runtime::Builder::new_current_thread()
@@ -28,7 +28,7 @@ fn manual_set_lifecycle_revision_queue_and_read_only_protection() {
                     .unwrap();
             let server = tokio::spawn(repograph_server::listen(l, app));
             let post =
-                r#"{"title":"Device","category":"art","paths":["a.glb","b.png","c-concept.png"]}"#;
+                r#"{"title":"Device","category":"art/device","paths":["a.glb","b.png","c-concept.png"]}"#;
             let created = send(addr, "POST", "/api/sets", "If-Match: empty\r\n", post).await;
             assert_eq!(created.status, 201);
             let c = created.json();
@@ -58,6 +58,17 @@ fn manual_set_lifecycle_revision_queue_and_read_only_protection() {
                     .json()["total"],
                 3
             );
+            assert_eq!(
+                send(addr, "GET", "/api/assets?category=art&descendants=0", "", "")
+                    .await.json()["total"],
+                0
+            );
+            assert_eq!(
+                send(addr, "GET", "/api/assets?category=art%2Fdevice&descendants=0", "", "")
+                    .await.json()["total"],
+                3
+            );
+            assert_eq!(send(addr, "GET", "/api/assets?descendants=bad", "", "").await.status, 400);
             assert_eq!(
                 send(addr, "GET", &u, "", "").await.json()["state"],
                 "confirmed"

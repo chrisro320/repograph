@@ -22,7 +22,7 @@ import type { ChangedFile } from './changes';
 import { FileList } from './FileList';
 import { Delta, Pending } from './GitState';
 import { gitHref, WORKTREE } from './gitRoutes';
-import type { GitLocation } from './gitRoutes';
+import type { GitLocation, HistoryLocation } from './gitRoutes';
 import { explain, stopExplaining, useNoteRun } from './commitNotes';
 import { TextDiff } from './TextDiff';
 
@@ -129,7 +129,7 @@ function NoteBody({ sha }: { sha: string }) {
   </section>;
 }
 
-function CommitSummary({ commit, skip, motionRef }: { commit: CommitDetail; skip: number; motionRef: RefObject<HTMLElement | null> }) {
+function CommitSummary({ commit, history, motionRef }: { commit: CommitDetail; history: HistoryLocation; motionRef: RefObject<HTMLElement | null> }) {
   const [expanded, setExpanded] = useState(true);
   const details = useId();
   const toggle = expanded ? t.git.collapseSummary : t.git.expandSummary;
@@ -150,7 +150,7 @@ function CommitSummary({ commit, skip, motionRef }: { commit: CommitDetail; skip
       {body ? <section className="git-summary-body" aria-label={t.git.versionDescription}><CommitText text={body} /></section> : <NoteBody sha={commit.sha} />}
       <footer>
         <div><span>{t.git.comparisonBase}</span>{commit.parents.length ? commit.parents.map(parent =>
-          <a key={parent} href={gitHref({ rev: parent, skip })} title={parent} data-commit-id={parent}><code>{version(parent)}</code></a>) : t.git.firstCommit}</div>
+          <a key={parent} href={gitHref({ ...history, rev: parent })} title={parent} data-commit-id={parent}><code>{version(parent)}</code></a>) : t.git.firstCommit}</div>
         <code className="git-full-sha" data-commit-id={commit.sha}>{commit.sha}</code>
       </footer>
     </div>
@@ -213,13 +213,14 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
   useSwitchMotion(notes, shownRevision);
   useSwitchMotion(content, shownComparison);
   const basket = useBasketNotices();
-  return <><section ref={page} className="work-main git-view" id="git-start"><nav className="git-back" aria-label={t.git.versionNavigation}><a href={gitHref({ skip: route.skip })}>
+  const history = { skip: route.skip, scope: route.scope, q: route.q };
+  return <><section ref={page} className="work-main git-view" id="git-start"><nav className="git-back" aria-label={t.git.versionNavigation}><a href={gitHref(history)}>
     <ArrowLeft size={16} aria-hidden="true" />{t.git.allVersions}</a><span>/</span><span>{working ? t.git.uncommitted : t.git.committedVersions}</span>
     {!!files?.length && <Button className="quiet git-mobile-index" onClick={() => {
       const nav = document.getElementById('git-files'); nav?.scrollIntoView({ block: 'start' }); nav?.focus({ preventScroll: true });
     }}><List size={16} aria-hidden="true" />{t.git.changeList}</Button>}</nav>
     <div className="git-revision-stage" ref={stage}>
-    {commit && <CommitSummary key={commit.sha} commit={commit} skip={route.skip} motionRef={notes} />}
+    {commit && <CommitSummary key={commit.sha} commit={commit} history={history} motionRef={notes} />}
     <div className="git-revision-main">
     {file && files && <nav className="git-file-steps" aria-label={t.git.compareFilesInOrder}>
       {files[position - 1] ? <a href={toFile(files[position - 1].path)}><ChevronLeft size={16} aria-hidden="true" />{t.git.previousFile}</a> : <span aria-disabled="true"><ChevronLeft size={16} aria-hidden="true" />{t.git.previousFile}</span>}

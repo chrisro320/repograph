@@ -159,6 +159,7 @@ export const api: Client = {
   unit: (type, id, signal) => read('unit', { type, id }, signal),
   moveUnit: (input, revision) => request('unit/move', undefined, write('POST', input, revision)),
   hygiene: signal => read('hygiene', undefined, signal),
+  hygieneSpace: (path, include_noise, signal) => read('hygiene/space', { path, include_noise }, signal),
   pluginChecks: signal => read('hygiene/checks', undefined, signal),
   gitSummary: signal => read('git/summary', undefined, signal),
   gitStatus: signal => read('git/status', undefined, signal),

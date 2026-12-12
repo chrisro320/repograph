@@ -8,4 +8,5 @@ export const { fileUrl, thumbUrl, previewFrameUrl, blobUrl, fileBlob } = api;
 export { RequestError, UserFacingError } from './client';
 export { StreamStalled } from './events';
 export { partialSearchQuery } from './searchTerms';
+export { advanceGitLanes } from './gitLanes';
 export type { AssetQuery, AssetSuggestionPreview, LogQuery, SetQuery } from './client';

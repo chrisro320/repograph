@@ -127,16 +127,17 @@ pub(super) fn build(
             }
         }
     }
-    if key == "path" {
-        if !views.is_empty() {
-            rows.sort_unstable_by(|a, b| a.file.path.cmp(&b.file.path));
-        }
+    if key == "path" && views.is_empty() {
         if desc {
             rows.reverse();
         }
     } else {
         rows.sort_unstable_by(|a, b| {
+            if q.collapse && a.set.is_some() != b.set.is_some() {
+                return b.set.is_some().cmp(&a.set.is_some());
+            }
             let ord = match key {
+                "path" => a.file.path.cmp(&b.file.path),
                 "size" => a.file.size.cmp(&b.file.size),
                 "mtime" => a.file.mtime.cmp(&b.file.mtime),
                 _ => a.inbound.cmp(&b.inbound),
@@ -182,9 +183,8 @@ impl Ordered {
             || q.path_at.and_then(|path| self.rows.iter().position(|r| i.repo.files[r.file].path.as_ref() == path)),
             |id| self.rows.iter().position(|r| r.set.is_some_and(|n| self.sets[n.get() - 1].id.as_ref() == id)),
         );
-        let next_set = position.filter(|_| q.set_at.is_some() && q.collapse).and_then(|at| {
-            self.rows[at + 1..].iter().position(|r| r.set.is_some()).map(|next| at + 1 + next)
-        });
+        let next_set = position.filter(|_| q.set_at.is_some() && q.collapse)
+            .map(|at| at + 1).filter(|&next| next < self.sets.len());
         let (layout, layout_width) = if q.layout {
             let (ratios, widths) = self.rows.iter().map(|r| {
                 let file = &i.repo.files[r.file];

@@ -68,6 +68,127 @@ fn git_root_rename_binary_ranges_and_worktree_changes() {
     assert!(blob(p, "--all", "sprite.png").is_err());
 }
 #[test]
+fn history_previews_are_bounded_and_only_sample_counted_paths() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let rules = ScanRules { exclude: vec!["private".into()], ..Default::default() };
+    git(p, &["init", "-q"]);
+    fs::create_dir(p.join("private")).unwrap();
+    for file in ["private/a", "b", "c", "d", "e", "f"] {
+        fs::write(p.join(file), format!("{file}\n")).unwrap();
+    }
+    git(p, &["add", "-A"]);
+    let subject = "Long subject ".repeat(40);
+    git(p, &["commit", "-qm", subject.trim(), "-m", &"測".repeat(900)]);
+    git(p, &["tag", "sample"]);
+    git(p, &["mv", "private/a", "a new"]);
+    git(p, &["mv", "c", "private/c"]);
+    fs::write(p.join("binary"), b"\0binary").unwrap();
+    git(p, &["add", "-A"]);
+    git(p, &["commit", "-qm", "move"]);
+    let log = log(p, &rules, 2, 0, None).unwrap();
+    let renamed = &log.commits[0];
+    assert!(renamed.body_preview.is_empty());
+    assert!(renamed.decorations.contains("HEAD"));
+    assert_eq!(renamed.entry.files_changed, 2);
+    assert_eq!(renamed.sample_paths, ["a new", "binary"]);
+    assert_eq!((renamed.entry.insertions, renamed.entry.deletions), (0, 0));
+    let first = &log.commits[1];
+    assert_eq!(first.entry.brief.subject, subject.trim());
+    assert_eq!(first.body_preview, format!("{}…", "測".repeat(320)));
+    assert!(first.decorations.contains("tag: sample"));
+    assert_eq!(first.entry.files_changed, 5);
+    assert_eq!((first.entry.insertions, first.entry.deletions), (5, 0));
+    assert_eq!(first.sample_paths, ["b", "c", "d", "e"]);
+    assert!(!serde_json::to_string(&log).unwrap().contains("private/"));
+}
+#[test]
+fn history_graph_replays_the_frontier_across_a_merge_and_filters_before_paging() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    let rules = ScanRules::default();
+    git(p, &["init", "-q", "--initial-branch=main"]);
+    git(p, &["commit", "--allow-empty", "-qm", "start"]);
+    git(p, &["checkout", "-qb", "feature/view"]);
+    fs::write(p.join("side.txt"), "side\n").unwrap();
+    git(p, &["add", "side.txt"]);
+    git(p, &["commit", "-qm", "review side", "-m", "Literal --all [path]"]);
+    git(p, &["tag", "checkpoint"]);
+    git(p, &["update-ref", "refs/remotes/origin/review", "HEAD"]);
+    git(p, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/review"]);
+    git(p, &["checkout", "-q", "main"]);
+    fs::write(p.join("main.txt"), "main\n").unwrap();
+    git(p, &["add", "main.txt"]);
+    git(p, &["commit", "-qm", "review main"]);
+    git(p, &["merge", "-q", "--no-ff", "-m", "join", "feature/view"]);
+    let page = |limit, skip, path, scope, q| scoped_log(p, &rules, limit, skip, path, scope, q).unwrap();
+    let full = page(20, 0, None, "current", "");
+    assert_eq!(full.commits.len(), 4);
+    assert!(!full.has_more);
+    assert_eq!(full.branches, ["refs/heads/feature/view", "refs/heads/main", "refs/remotes/origin/review"]);
+    assert_eq!(full.lanes, Some(Vec::new()));
+    let merge = &full.commits[0];
+    assert_eq!(merge.parents.len(), 2);
+    assert_eq!(merge.sample_paths, ["side.txt"]);
+    let mut split = merge.parents.iter().cloned().map(Some).collect::<Vec<_>>();
+    assert_eq!(page(1, 1, None, "current", "").lanes.as_ref(), Some(&split));
+    let first_lane = merge.parents.iter().position(|id| *id == full.commits[1].entry.brief.sha).unwrap();
+    split[first_lane] = Some(full.commits[3].entry.brief.sha.clone());
+    assert_eq!(page(1, 2, None, "current", "").lanes.as_ref(), Some(&split));
+    let last = page(1, 3, None, "current", "");
+    let lanes = last.lanes.unwrap();
+    assert_eq!(lanes[first_lane].as_ref(), Some(&full.commits[3].entry.brief.sha));
+    assert_eq!(lanes.iter().flatten().count(), 1);
+    assert!(!last.has_more);
+    for (i, row) in full.commits.iter().enumerate() {
+        let single = page(1, i, None, "current", "");
+        assert_eq!(single.commits[0].entry.brief.sha, row.entry.brief.sha);
+        assert_eq!(single.has_more, i < 3);
+    }
+    let side = page(10, 0, None, "refs/heads/feature/view", "");
+    assert_eq!(side.commits.len(), 2);
+    assert_eq!(side.commits[0].entry.brief.sha, merge.parents[1]);
+    assert!(side.commits[0].decorations.contains("tag: checkpoint"));
+    assert_eq!(page(10, 0, None, "refs/remotes/origin/review", "").commits.len(), 2);
+    for scope in ["--all", "HEAD~1", "refs/tags/checkpoint", "refs/heads/main^", "refs/heads/absent"] {
+        assert!(scoped_log(p, &rules, 10, 0, None, scope, "").is_err());
+    }
+    let filtered = page(1, 0, None, "current", "REVIEW");
+    assert!(filtered.lanes.is_none() && filtered.has_more);
+    let next = page(1, 1, None, "current", "review");
+    assert!(!next.has_more);
+    assert_ne!(filtered.commits[0].entry.brief.sha, next.commits[0].entry.brief.sha);
+    assert_eq!(page(10, 0, None, "all", "--all [path]").commits.len(), 1);
+    assert_eq!(page(10, 0, None, "all", &merge.entry.brief.short).commits.len(), 1);
+    let path = page(10, 0, Some("side.txt"), "current", "");
+    assert!(path.lanes.is_none() && !path.commits.is_empty());
+    assert!(path.commits.iter().all(|row| row.sample_paths == ["side.txt"]));
+    assert!(page(10, 0, Some("side.txt"), "current", "main").commits.is_empty());
+}
+
+#[test]
+fn history_graph_handles_detached_unborn_and_disconnected_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    let rules = ScanRules::default();
+    let page = |scope| scoped_log(p, &rules, 10, 0, None, scope, "").unwrap();
+    git(p, &["init", "-q", "--initial-branch=main"]);
+    assert!(page("all").commits.is_empty());
+    git(p, &["commit", "--allow-empty", "-qm", "one"]);
+    git(p, &["checkout", "-q", "--orphan", "independent"]);
+    assert!(page("current").commits.is_empty());
+    assert_eq!(page("all").commits.len(), 1);
+    git(p, &["commit", "--allow-empty", "-qm", "two"]);
+    git(p, &["checkout", "-q", "--detach"]);
+    git(p, &["commit", "--allow-empty", "-qm", "detached"]);
+    assert!(summary(p, &rules).unwrap().branch.is_none());
+    assert_eq!(page("current").commits.len(), 2);
+    assert_eq!(page("refs/heads/main").commits.len(), 1);
+    let all = page("all");
+    assert_eq!(all.commits.len(), 3);
+    assert_eq!(all.commits.iter().filter(|row| row.parents.is_empty()).count(), 2);
+}
+#[test]
 fn commit_patch_keeps_listed_paths_and_clips_long_files() {
     let d = tempfile::tempdir().unwrap();
     let p = d.path();

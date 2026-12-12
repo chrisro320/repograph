@@ -1,16 +1,19 @@
 import { t } from '../i18n';
-import { Children, cloneElement, createContext, isValidElement, memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentProps, MouseEvent, ReactNode } from 'react';
-import Markdown, { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown';
-import { Expand } from 'lucide-react';
+import { createContext, memo, useContext, useMemo } from 'react';
+import type { ComponentProps, MouseEvent } from 'react';
+import Markdown, { defaultUrlTransform, type Components, type ExtraProps, type Options } from 'react-markdown';
 import type { Element, Root as HtmlRoot } from 'hast';
-import type { Root } from 'mdast';
+import type { Html, Root } from 'mdast';
+import { markdownLineEnding } from 'micromark-util-character';
+import type { Plugin } from 'unified';
+import type {} from 'remark-parse';
+import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
 import remarkGfm from 'remark-gfm';
 import type { Ref } from '@contract';
 import { fileUrl } from '../api';
 import { getScanVersion, useScanVersion } from '../api/hooks';
-import { Button, Dialog } from '../design/ui';
 import { MarkdownCode } from './CodeText';
+import { followsLink, MarkdownWide } from './MarkdownWide';
 import { MermaidPreview } from './MermaidPreview';
 import { imageState, prepareImage } from './imagePreparation';
 import { syntaxLanguage } from './syntaxLanguage';
@@ -53,8 +56,51 @@ const MarkdownLinks = createContext<(Omit<MarkdownProps, 'text'> & { version: nu
 
 const frontmatter = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
 const markdownText = (text: string) => text.replace(frontmatter, block => block.replace(/[^\r\n]/g, ''));
-const markdownPlugins = (annotations?: MarkdownAnnotations) => annotations ? [remarkGfm, annotations.plugin] : [remarkGfm];
-const footnotes = { footnoteLabel: t.shared.markdownPreview.footnotes, footnoteBackLabel: t.shared.markdownPreview.backToFootnote };
+const bareBreaks = ['<br>', '<br/>', '<br />'];
+const standaloneBreaks: Plugin = function () {
+  const data = this.data();
+  (data.micromarkExtensions ??= []).push({
+    flow: {
+      ['<'.charCodeAt(0)]: {
+        tokenize(effects, ok, nok) {
+          if (this.interrupt) return nok;
+          effects.enter('htmlFlow');
+          effects.enter('htmlFlowData');
+          let tag = '';
+          return function next(code) {
+            if (code === null || markdownLineEnding(code)) {
+              if (!bareBreaks.includes(tag)) return nok(code);
+              effects.exit('htmlFlowData');
+              effects.exit('htmlFlow');
+              return ok(code);
+            }
+            tag += String.fromCharCode(code);
+            if (!bareBreaks.some(mark => mark.startsWith(tag))) return nok(code);
+            effects.consume(code);
+            return next;
+          };
+        },
+      },
+    },
+  });
+};
+const plugins = [remarkGfm, remarkCjkFriendly, standaloneBreaks];
+const remarkRehypeOptions: Options['remarkRehypeOptions'] = {
+  footnoteLabel: t.shared.markdownPreview.footnotes,
+  footnoteBackLabel: t.shared.markdownPreview.backToFootnote,
+  handlers: {
+    html(_state, node: Html) {
+      if (bareBreaks.includes(node.value)) {
+        return { type: 'element', tagName: 'br', properties: {}, children: [] };
+      }
+    },
+  },
+};
+
+function markdownOptions(annotations?: MarkdownAnnotations) {
+  const remarkPlugins = annotations ? [...plugins, annotations.plugin] : plugins;
+  return { remarkPlugins, remarkRehypeOptions, skipHtml: true };
+}
 
 function imageSrc(src: unknown, path: string, version: number, ref?: Ref) {
   const resolved = typeof src === 'string' && resolveRelative(src, path, ref);
@@ -76,7 +122,7 @@ export async function prepareMarkdownImages(text: string, path: string, signal: 
       }
     }
   }
-  Markdown({ children: markdownText(text), remarkPlugins: markdownPlugins(annotations), remarkRehypeOptions: footnotes, skipHtml: true,
+  Markdown({ children: markdownText(text), ...markdownOptions(annotations),
     rehypePlugins: [() => (tree: HtmlRoot) => { collect(tree); tree.children.length = 0; }] });
   await Promise.allSettled(pending);
 }
@@ -102,52 +148,8 @@ function MarkdownCodeSpan({ node, className, children, ...attrs }: ComponentProp
     : <code className={className} {...attrs}>{children}</code>;
 }
 
-function copyWithoutIds(children: ReactNode): ReactNode {
-  return Children.map(children, child => {
-    if (!isValidElement<{ id?: string; children?: ReactNode }>(child)) return child;
-    const { id, children } = child.props;
-    if (id === undefined && children == null) return child;
-    return cloneElement(child, id === undefined ? undefined : { id: undefined }, copyWithoutIds(children));
-  });
-}
-
-function followsLink(event: MouseEvent) {
-  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.defaultPrevented;
-}
-
 function TableRegion({ node, ...props }: ComponentProps<'table'> & ExtraProps) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const [overflowing, setOverflowing] = useState(false);
-  const [wide, setWide] = useState(false);
-  useLayoutEffect(() => {
-    const element = scroller.current!;
-    const measure = () => setOverflowing(element.scrollWidth > element.clientWidth);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    observer.observe(element.firstElementChild!);
-    return () => observer.disconnect();
-  }, []);
-  const close = () => setWide(false);
-  return <div className="markdown-table">
-    {overflowing && <div className="markdown-table-tools">
-      <Button className="markdown-table-expand" aria-haspopup="dialog" onClick={event => {
-        event.currentTarget.focus({ preventScroll: true });
-        setWide(true);
-      }}><Expand size={14} aria-hidden="true" />{t.shared.markdownPreview.wideView}</Button>
-    </div>}
-    <div ref={scroller} className="markdown-table-scroll" tabIndex={overflowing ? 0 : undefined} role={overflowing ? 'region' : undefined}
-      aria-label={overflowing ? t.shared.markdownPreview.scrollableTable : undefined}><table {...props} /></div>
-    {wide && <Dialog title={t.shared.markdownPreview.wideTable} open onClose={close} onKeyDown={event => {
-      event.stopPropagation();
-      if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); close(); }
-    }}>
-      <div className="markdown-table-wide" tabIndex={0} role="region" aria-label={t.shared.markdownPreview.fullScrollableTable}
-        onClick={event => {
-          if (followsLink(event) && event.target instanceof HTMLElement && event.target.closest('a[href]:not([target])')) close();
-        }}><table {...props} id={undefined}>{copyWithoutIds(props.children)}</table></div>
-    </Dialog>}
-  </div>;
+  return <MarkdownWide><table {...props} /></MarkdownWide>;
 }
 
 function MarkdownLink({ node, href: target, children, ...attrs }: ComponentProps<'a'> & ExtraProps) {
@@ -170,7 +172,8 @@ function MarkdownImage({ node, src, alt, title }: ComponentProps<'img'> & ExtraP
   return <img src={source} alt={alt ?? ''} title={title} loading={prepared ? undefined : 'lazy'} decoding={prepared ? 'sync' : undefined} />;
 }
 
-const components = { a: MarkdownLink, code: MarkdownCodeSpan, img: MarkdownImage, pre: MarkdownBlock, table: TableRegion } satisfies Components;
+const documentLinks = { a: MarkdownLink, img: MarkdownImage };
+const fences = { pre: MarkdownBlock, code: MarkdownCodeSpan };
 
 function followFootnote(event: MouseEvent<HTMLDivElement>) {
   if (!followsLink(event) || !(event.target instanceof HTMLElement)) return;
@@ -185,12 +188,19 @@ function followFootnote(event: MouseEvent<HTMLDivElement>) {
   });
 }
 
+export const MarkdownBody = memo(function MarkdownBody({ text, links, annotations, streaming }: {
+  text: string; links: Required<Pick<Components, 'a' | 'img'>>; annotations?: MarkdownAnnotations; streaming?: boolean;
+}) {
+  const components = { ...links, table: TableRegion, ...(!streaming && fences) };
+  return <div className="markdown" onClick={followFootnote}>
+    <Markdown {...markdownOptions(annotations)} components={components}>{text}</Markdown>
+  </div>;
+});
+
 export const MarkdownPreview = memo(function MarkdownPreview({ text, path, linkHref, annotations }: MarkdownProps) {
   const version = useScanVersion();
   const links = useMemo(() => ({ path, linkHref, annotations, version }), [path, linkHref, annotations, version]);
-  const content = useMemo(() => <Markdown key={path} skipHtml remarkPlugins={markdownPlugins(annotations)}
-    remarkRehypeOptions={footnotes} components={components}>{markdownText(text)}</Markdown>, [path, text, annotations]);
   return <MarkdownLinks.Provider value={links}>
-    <div className="markdown" onClick={followFootnote}>{content}</div>
+    <MarkdownBody key={path} text={markdownText(text)} links={documentLinks} annotations={annotations} />
   </MarkdownLinks.Provider>;
 });
