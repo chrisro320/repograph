@@ -1,3 +1,5 @@
+<img src="desktop/icons/icon.png" width="72" height="72" align="right" alt="">
+
 # Repograph
 
 [English](README.md) · **繁體中文** · [简体中文](README.zh-CN.md)
