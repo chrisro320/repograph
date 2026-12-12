@@ -38,8 +38,7 @@
       "syncDesktopName": true,
       "icon": "icons/icon.png",
       "extraFiles": [{ "from": "../target/desktop-icon.png", "to": "io.repograph.desktop-g3.png" }],
-      "category": "Development;Graphics;Utility",
-      "desktop": { "entry": { "StartupNotify": "true", "Icon": "io.repograph.desktop-g3" } }
+      "category": "Development;Graphics;Utility"
     },
     "win": {
       "target": [{ "target": "nsis", "arch": ["x64"] }],
@@ -62,10 +61,11 @@
       "artifactName": "Repograph-${version}-macos-arm64.${ext}"
     },
     "appImage": {
-      "desktop": { "entry": { "StartupWMClass": "io.repograph.AppImage" } },
+      "desktop": { "entry": { "StartupNotify": "true", "Icon": "io.repograph.desktop-g3", "StartupWMClass": "io.repograph.AppImage" } },
       "artifactName": "Repograph-${version}-linux-x86_64.${ext}"
     },
     "deb": {
+      "desktop": { "entry": { "StartupNotify": "true", "Icon": "io.repograph.desktop-g3" } },
       "packageName": "repograph",
       "maintainer": "Repograph contributors",
       "artifactName": "repograph_${version}_amd64.${ext}",

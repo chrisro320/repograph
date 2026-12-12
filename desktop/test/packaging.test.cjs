@@ -51,7 +51,10 @@ test('Linux packages share G3 artwork without changing the installed desktop ent
   assert.equal(build.linux.executableName, 'repograph-desktop');
   assert.equal(build.linux.syncDesktopName, true);
   assert.equal(build.linux.icon, 'icons/icon.png');
-  assert.equal(build.linux.desktop.entry.Icon, iconName);
+  assert.equal(build.linux.desktop, undefined);
+  assert.equal(build.deb.desktop.entry.StartupWMClass, undefined);
+  assert.equal(build.deb.desktop.entry.Icon, iconName);
+  assert.equal(build.appImage.desktop.entry.Icon, iconName);
   assert.ok(build.files.includes(build.linux.icon));
   assert.ok(build.linux.extraFiles.some(file => file.from === '../target/desktop-icon.png' && file.to === `${iconName}.png`));
   assert.ok(build.deb.fpm.includes(`icons/icon.png=/usr/share/icons/hicolor/512x512/apps/${iconName}.png`));
