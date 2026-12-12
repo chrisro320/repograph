@@ -7,6 +7,7 @@ import { ShortcutMap } from './ShortcutMap';
 import { Button, DirectoryToggle, PageHeading, Skeleton } from '../design/ui';
 import { switchIn, usePresenceMotion } from '../design/motion';
 import { AnchorTooltip } from '../design/tooltip';
+import { ScrollRail } from '../design/ScrollRail';
 import { t } from '../i18n';
 import { Failure } from '../shared/ui';
 import { FileContext } from './FileContext';
@@ -227,6 +228,7 @@ export function App() {
         </section>}
       </ScanContent>
     </main>
+    {window.repographWindow && <ScrollRail className="window-scrollbar" controls="main-content" label={section.label} />}
     {active && screenError ? <div className="workspace-notice is-error" role="alert" ref={notice}>
       <CircleAlert size={20} aria-hidden="true" /><span><strong>{t.app.cannotOpen(requestedLabel)}</strong><small>{errorMessage(screenError.error)}</small></span>
       <Button onClick={retry}>{t.common.retry}</Button>

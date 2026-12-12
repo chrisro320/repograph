@@ -38,6 +38,58 @@ async function openView(route) {
   await page.locator(`.app-sidebar a.sidebar-link:is([href="#/${route}"], [href^="#/${route}?"])`).click();
 }
 
+const assertNear = (actual, expected, tolerance, message) =>
+  assert(Math.abs(actual - expected) <= tolerance, `${message}: ${actual} vs ${expected}`);
+
+async function inspectScrollbars(heading, isGallery) {
+  await page.locator('.window-scrollbar > .scroll-thumb').waitFor({ state: 'attached' });
+  if (isGallery) await page.locator('.gallery-page .gallery-scrollbar > .scroll-thumb').waitFor({ state: 'attached' });
+  const state = await heading.evaluate((element, gallery) => {
+    const rect = node => node.getBoundingClientRect();
+    const readRail = (rail, scroller) => {
+      const thumb = rail.querySelector(':scope > .scroll-thumb');
+      const track = rect(rail), handle = rect(thumb), style = getComputedStyle(thumb);
+      return {
+        hidden: rail.hidden, overflow: scroller.scrollHeight > scroller.clientHeight,
+        visible: track.width > 0 && track.height > 0 && getComputedStyle(rail).visibility === 'visible',
+        width: track.width, top: track.top, right: track.right, thumbVisible: style.visibility === 'visible',
+        thumbWidth: handle.width, thumbHeight: handle.height, offset: track.right - handle.right,
+        color: style.backgroundColor,
+        resting: !rail.matches(':hover, :focus-visible') && !thumb.hasAttribute('data-dragging'),
+      };
+    };
+    const root = document.scrollingElement;
+    const bar = rect(document.querySelector('.window-bar'));
+    const result = {
+      tolerance: Math.max(1, 1 / devicePixelRatio), viewportRight: innerWidth,
+      rootWidth: document.documentElement.clientWidth, barRight: bar.right, barBottom: bar.bottom,
+      main: readRail(document.querySelector('.window-scrollbar'), root),
+    };
+    if (gallery) {
+      const pane = element.closest('.gallery-page'), scroller = pane.querySelector('.gallery-scroller');
+      result.gallery = readRail(pane.querySelector('.gallery-scrollbar'), scroller);
+      result.galleryTop = rect(scroller).top; result.galleryRight = rect(pane).right;
+    }
+    return result;
+  }, isGallery);
+
+  const { tolerance, main, gallery } = state;
+  const checkRail = (rail, name, top, right) => {
+    assert.equal(rail.hidden, !rail.overflow, `${name} track hidden state must follow overflow`);
+    assert.equal(rail.visible, rail.overflow, `${name} track visibility must follow overflow`);
+    if (!rail.overflow) return null;
+    assert(rail.width > rail.thumbWidth && rail.thumbWidth > 0 && rail.thumbHeight > 0 && rail.thumbVisible,
+      `${name} track must have a visible thumb and a wider hit target`);
+    assertNear(rail.top, top, tolerance, `${name} track top must align`);
+    assertNear(rail.right, right, tolerance, `${name} track right edge must align`);
+    return rail.resting ? rail : null;
+  };
+  assertNear(state.barRight, state.viewportRight, tolerance, 'Window bar must reach the viewport right edge');
+  assertNear(state.rootWidth, state.viewportRight, tolerance, 'Root must not reserve a native scrollbar gutter');
+  return { mainThumb: checkRail(main, 'Window', state.barBottom, state.viewportRight),
+    galleryThumb: gallery && checkRail(gallery, 'Gallery', state.galleryTop, state.galleryRight), tolerance };
+}
+
 try {
   await cp(fixture, project, { recursive: true });
   await mkdir(screenshots, { recursive: true });
@@ -94,6 +146,7 @@ try {
       ['assets', 'gallery', page.getByRole('heading', { name: gallery, exact: true }), page.locator('.gallery-page .plate-cell .plate:not(.plate-placeholder):not(.plate-retry)').first()],
       ['docs', 'documents', page.getByRole('heading', { name: shelf, exact: true }), page.locator('.docs-page .doc-recent a[data-doc-path]').first()],
     ];
+    let mainThumb, galleryThumb, tolerance;
     for (const [route, name, heading, content] of views) {
       stage = `${locale} ${name}`;
       await openView(route);
@@ -102,8 +155,20 @@ try {
       assert.equal(await page.locator('.work-main:visible .message.failure:visible').count(), 0, 'View rendered an error');
       const output = join(screenshots, `${locale}-${name}.png`);
       await page.screenshot({ path: output, animations: 'disabled', scale: 'css' });
+      const scrollbars = await inspectScrollbars(heading, route === 'assets');
+      mainThumb ??= scrollbars.mainThumb;
+      galleryThumb ??= scrollbars.galleryThumb;
+      tolerance = scrollbars.tolerance;
       assertHealthy();
       console.log(`Passed: ${stage} (${output})`);
+    }
+    stage = `${locale} scrollbar comparison`;
+    if (mainThumb && galleryThumb) {
+      assertNear(mainThumb.thumbWidth, galleryThumb.thumbWidth, tolerance, 'Scrollbar thumbs must have the same width');
+      assertNear(mainThumb.offset, galleryThumb.offset, tolerance, 'Scrollbar thumbs must have the same right offset');
+      assert.equal(mainThumb.color, galleryThumb.color, 'Scrollbar thumbs must have the same background');
+    } else {
+      console.log(`Scrollbar appearance comparison skipped for ${locale}: no two resting overflowing tracks`);
     }
   }
 } catch (error) {

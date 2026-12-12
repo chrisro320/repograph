@@ -7,8 +7,29 @@
 :root[data-native-controls][data-rail] .sidebar-top { margin-block-start: 26px; }
 :root[data-window-bar] :is(dialog[open], :popover-open, .assistant-drawer, .assistant-bubble) { app-region: no-drag; }
 :root[data-window-bar] dialog::backdrop { inset-block-start: var(--header-height); }
-:root[data-window-bar] { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 24%, transparent) transparent; }
-:root[data-window-bar] body { scrollbar-color: auto; }
+:root[data-window-bar] {
+  --scroll-ink: color-mix(in srgb, var(--ink) 39%, transparent);
+  scrollbar-width: none;
+  scrollbar-gutter: auto;
+  scrollbar-color: var(--scroll-ink) transparent;
+}
+:where([data-window-bar]) * { scrollbar-width: thin; }
+:root[data-window-bar] .work-main:has(~ .panel) { anchor-name: --page-edge; }
+.window-scrollbar {
+  position: fixed; z-index: var(--z-controls); inset-block: var(--header-height) 0;
+  inset-inline-end: 0; right: anchor(--page-edge right, 0px);
+}
+:root[data-window-bar] .scroll-rail { inline-size: 14px; touch-action: none; app-region: no-drag; }
+:root[data-window-bar] .scroll-thumb {
+  position: relative; inline-size: 6px; margin-inline: auto; border-radius: var(--radius-pill);
+  background: var(--scroll-ink); will-change: transform;
+}
+:root[data-window-bar] .scroll-thumb::before { content: ''; position: absolute; inset: 0 -4px; }
+:root[data-window-bar] .scroll-rail:is(:hover, :focus-visible) .scroll-thumb { background: var(--muted); }
+:root[data-window-bar] .scroll-rail .scroll-thumb[data-dragging] { background: var(--ink); }
+@media (forced-colors: active) {
+  :root[data-window-bar] .scroll-rail .scroll-thumb { forced-color-adjust: none; background: CanvasText; }
+}
 
 .window-bar {
   position: fixed; z-index: var(--z-chrome); inset: 0 0 auto var(--sidebar); block-size: var(--header-height);

@@ -1,11 +1,68 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { startServer } from './server.cjs';
 
 const projectName = '交付測試';
 const settledPath = 'docs/settled.md';
+const desktopName = 'Repograph.desktop';
+const iconName = 'io.repograph.desktop-g3';
+const executable = '/opt/Repograph/repograph-desktop';
+
+export async function checkDesktopIdentity(packageDir) {
+  const entryPath = join(packageDir, 'usr/share/applications', desktopName);
+  const fields = new Map();
+  let inDesktopEntry = false;
+  let sawDesktopEntry = false;
+  for (const line of readFileSync(entryPath, 'utf8').split(/\r?\n/)) {
+    const section = /^\[([^\]]+)\]$/.exec(line);
+    if (section) {
+      inDesktopEntry = section[1] === 'Desktop Entry';
+      if (inDesktopEntry && sawDesktopEntry) throw new Error('桌面項目有重複的 Desktop Entry 區段');
+      sawDesktopEntry ||= inDesktopEntry;
+      continue;
+    }
+    if (!inDesktopEntry || !line || line.startsWith('#')) continue;
+    const field = /^([^=]+)=(.*)$/.exec(line);
+    if (!field) throw new Error(`桌面項目格式無效：${line}`);
+    if (fields.has(field[1])) throw new Error(`桌面項目有重複的 ${field[1]}`);
+    fields.set(field[1], field[2]);
+  }
+  for (const [key, expected] of Object.entries({
+    Type: 'Application',
+    Icon: iconName,
+    StartupWMClass: 'Repograph',
+    Exec: `${executable} %U`,
+  })) {
+    if (fields.get(key) !== expected) throw new Error(`桌面項目 ${key} 應為 ${expected}，實際為 ${fields.get(key) ?? '未提供'}`);
+  }
+
+  const executablePath = join(packageDir, executable);
+  const executableStat = lstatSync(executablePath);
+  if (!executableStat.isFile() || !(executableStat.mode & 0o111)) throw new Error('桌面項目指定的執行檔不存在或不可執行');
+  const sourceIcon = readFileSync(fileURLToPath(new URL('./icons/icon.png', import.meta.url)));
+  const installedIcon = join(packageDir, 'usr/share/icons/hicolor/512x512/apps', `${fields.get('Icon')}.png`);
+  if (!lstatSync(installedIcon).isFile() || !readFileSync(installedIcon).equals(sourceIcon)) {
+    throw new Error('桌面項目的主題圖示不是核准的 G3 圖示');
+  }
+
+  const archive = join(packageDir, 'opt/Repograph/resources/app.asar');
+  const { default: asar } = await import('@electron/asar');
+  let metadata, appIcon;
+  try {
+    metadata = JSON.parse(asar.extractFile(archive, 'package.json').toString('utf8'));
+    appIcon = asar.extractFile(archive, 'icons/icon.png');
+  } catch (error) {
+    throw new Error(`無法讀取封裝的桌面程式：${error.message}`);
+  } finally {
+    asar.uncache(archive);
+  }
+  if (metadata.desktopName !== desktopName) throw new Error(`封裝的 desktopName 應為 ${desktopName}`);
+  if (!appIcon.equals(sourceIcon)) throw new Error('封裝程式的視窗圖示不是核准的 G3 圖示');
+  return iconName;
+}
 
 function fixture(dir) {
   const home = join(dir, 'home');
@@ -46,7 +103,11 @@ async function checkDelivery(args) {
   let server;
   try {
     const binary = useBinary ? resolve(args[1]) : join(dir, 'package/opt/Repograph/resources/repograph');
-    if (!useBinary) execFileSync('dpkg-deb', ['--extract', resolve(args[0]), join(dir, 'package')]);
+    if (!useBinary) {
+      const packageDir = join(dir, 'package');
+      execFileSync('dpkg-deb', ['--extract', resolve(args[0]), packageDir]);
+      console.log(`通過：桌面圖示與視窗關聯（${await checkDesktopIdentity(packageDir)}）`);
+    }
     server = await startServer(binary, fixture(dir), controller.signal, useBinary ? undefined : join(dirname(binary), 'extensions'));
     if (server.name !== projectName) throw new Error('未能開啟測試專案');
     console.log('通過：開啟測試專案');
@@ -89,9 +150,11 @@ async function checkDelivery(args) {
   }
 }
 
-try {
-  await checkDelivery(process.argv.slice(2));
-} catch (error) {
-  console.error(`失敗：${error.message}`);
-  process.exitCode = 1;
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    await checkDelivery(process.argv.slice(2));
+  } catch (error) {
+    console.error(`失敗：${error.message}`);
+    process.exitCode = 1;
+  }
 }
