@@ -211,8 +211,6 @@ export const shared: Messages['shared'] = {
     noImageModel: "没有能读取图片的模型。",
     noAvailableModel: "没有可用的模型。",
     adjustModel: "调整模型",
-    asset: "素材",
-    document: "文档",
   },
   manageNotice: {
     createdCategory: (name: string) => `已创建类别“${name}”`,

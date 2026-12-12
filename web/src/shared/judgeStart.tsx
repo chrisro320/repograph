@@ -7,8 +7,6 @@ import { errorMessage } from '../api/hooks';
 import { ArrowLink } from '../design/ui';
 import { href } from '../routes';
 
-export const judgeKinds = { assets: t.shared.judgeStart.asset, docs: t.shared.judgeStart.document } as const;
-
 export function useJudgeStart(onStarted: () => void) {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<ReactNode>(null);

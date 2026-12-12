@@ -210,8 +210,6 @@ export const shared = {
     noImageModel: "沒有能讀圖片的模型。",
     noAvailableModel: "沒有可用的模型。",
     adjustModel: "調整模型",
-    asset: "素材",
-    document: "文件",
   },
   manageNotice: {
     createdCategory: (name: string) => `已建立類別「${name}」`,

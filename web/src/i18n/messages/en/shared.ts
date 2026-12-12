@@ -211,8 +211,6 @@ export const shared: Messages['shared'] = {
     noImageModel: "No model can read images.",
     noAvailableModel: "No model available.",
     adjustModel: "Adjust model",
-    asset: "Asset",
-    document: "Document",
   },
   manageNotice: {
     createdCategory: (name: string) => `Created category “${name}”`,

@@ -113,7 +113,6 @@ button.ov-flow-input {
 @container (max-width: 410px) {
   .ov-judge-cta { max-inline-size: 106px; }
   .ov-flow-input { padding-inline: 3px; }
-  .ov-flow-input:lang(en) .ov-scope-name { display: none; }
 }
 
 @container (max-width: 300px) {
@@ -123,6 +122,5 @@ button.ov-flow-input {
 }
 
 @container (max-width: 240px) {
-  .ov-flow-input .ov-scope-name { display: none; }
   .ov-flow-inputs::after { display: none; }
 }

@@ -245,7 +245,10 @@ test('overview integrates one scale action and two sample controls into the dot 
   assert.equal(mount.querySelector('h2')?.textContent, '分類與審閱');
   assert.ok(mount.querySelector('h2 .lucide-scale'));
   assert.ok(mount.querySelector('.ov-flow .ov-judge-cta .lucide-scale'));
-  assert.equal(mount.querySelectorAll('.ov-flow button[data-scope]').length, 2);
+  const inputs = mount.querySelectorAll('.ov-flow button[data-scope]');
+  assert.deepEqual(Array.from(inputs, input => input.textContent), ['25', '8']);
+  assert.match(inputs[0].getAttribute('aria-label')!, /未分類素材.*25/);
+  assert.match(inputs[1].getAttribute('aria-label')!, /未分類文件.*8/);
   assert.equal(mount.textContent?.match(/33/g)?.length, 1);
   assert.equal(mount.querySelectorAll('.ov-judge-cta').length, 1);
   assert.equal(mount.querySelector('.ov-judge-cta')?.textContent, '交給 AI 分類');

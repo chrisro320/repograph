@@ -6,7 +6,6 @@ import { href } from '../../routes';
 import { useCategoryPreviewLayer } from '../../shared/CategoryPreviewPopover';
 import { previewFilename } from '../../shared/categoryPreview';
 import { ClassificationIcon } from '../../shared/ClassificationIcon';
-import { judgeKinds } from '../../shared/judgeStart';
 import { ContactImage } from '../../shared/previews';
 import './classificationFlow.css';
 
@@ -77,7 +76,7 @@ function SampleInput({ scope, taxonomy, active, select }: {
   if (!count) return null;
   const Icon = scope === 'assets' ? Image : FileText;
   const label = t.overview.unjudgedPreview(scope);
-  const content = <><Icon size={20} aria-hidden="true" /><span><span className="ov-scope-name">{judgeKinds[scope]} </span><b>{number.format(count)}</b></span></>;
+  const content = <><Icon size={20} aria-hidden="true" /><b>{number.format(count)}</b></>;
   if (!available) return <span className="ov-flow-input" role="img" aria-label={`${label} · ${number.format(count)}`}>{content}</span>;
   return <>
     <button type="button" ref={trigger} className="ov-flow-input" data-scope={scope} aria-controls={id} aria-expanded={visible}
