@@ -57,6 +57,7 @@ if (args.includes('--extension-only')) {
   run('npm', ['run', 'build'], join(root, 'web'));
   run('cargo', ['build', '--locked', '--release', '-p', 'repograph']);
   const builtExtension = buildExtension();
+  if (process.platform === 'linux') copyFileSync(join(root, 'desktop/icons/icon.png'), join(target, 'desktop-icon.png'));
   const dest = join(target, 'desktop-stage');
   rmSync(dest, { recursive: true, force: true });
   mkdirSync(dest, { recursive: true });

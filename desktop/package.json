@@ -37,7 +37,7 @@
       "executableName": "repograph-desktop",
       "syncDesktopName": true,
       "icon": "icons/icon.png",
-      "extraFiles": [{ "from": "icons/icon.png", "to": "io.repograph.desktop-g3.png" }],
+      "extraFiles": [{ "from": "../target/desktop-icon.png", "to": "io.repograph.desktop-g3.png" }],
       "category": "Development;Graphics;Utility",
       "desktop": { "entry": { "StartupNotify": "true", "Icon": "io.repograph.desktop-g3" } }
     },
