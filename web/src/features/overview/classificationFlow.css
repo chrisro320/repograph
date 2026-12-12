@@ -63,6 +63,7 @@
 
 .ov-flow-input::before, .ov-flow-input::after {
   content: '';
+  pointer-events: none;
   transform: translate(-5px, -4px) rotate(-10deg);
   background: var(--tint);
 }
@@ -78,7 +79,7 @@
   place-items: center;
   align-content: center;
   gap: var(--space-1);
-  transition: background-color var(--motion-snappy), border-color var(--motion-snappy);
+  transition: background-color var(--motion-snappy), border-color var(--motion-snappy), transform var(--motion-snappy);
 }
 
 .ov-stack-face b { font: 650 var(--body)/1.2 var(--font-code); white-space: nowrap; }
@@ -87,6 +88,13 @@
 button.ov-flow-input:is(:hover, :focus-visible, [aria-expanded=true]) .ov-stack-face {
   border-color: var(--tone);
   background: var(--tint);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ov-flow-input::before, .ov-flow-input::after { transition: transform var(--motion-smooth); }
+  button.ov-flow-input:is(:hover, :focus-visible, [aria-expanded=true]) .ov-stack-face { transform: translateY(-4px); }
+  .ov-flow-input[aria-expanded=true]::before { transform: translate(-11px, -4px) rotate(-22deg); }
+  .ov-flow-input[aria-expanded=true]::after { transform: translate(11px, -4px) rotate(22deg); transition-delay: 35ms; }
 }
 
 .ov-judge-cta {
