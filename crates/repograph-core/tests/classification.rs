@@ -473,12 +473,16 @@ fn unjudged_previews_are_bounded_stable_and_use_indexed_metadata() {
     let taxonomy = serde_json::to_value(empty.taxonomy(&c)).unwrap();
     assert_eq!(taxonomy["counts"]["assets"]["unjudged"], 0);
     assert_eq!(taxonomy["counts"]["docs"]["unjudged"], 0);
-    assert_eq!(taxonomy["unjudged_previews"], json!({"assets": [], "docs": []}));
+    assert_eq!(taxonomy["unjudged_previews"], json!({"asset_counts": {}, "assets": [], "docs": []}));
 
     let assets = [
         ("media/e.png", "image"),
         ("media/c.mp4", "video"),
         ("media/a.png", "image"),
+        ("media/a1.png", "image"),
+        ("media/a2.png", "image"),
+        ("media/a3.png", "image"),
+        ("media/a4.png", "image"),
         ("media/d.wav", "audio"),
         ("media/b.glb", "model"),
     ];
@@ -496,11 +500,15 @@ fn unjudged_previews_are_bounded_stable_and_use_indexed_metadata() {
     }
     let i = index(r);
     let taxonomy = serde_json::to_value(i.taxonomy(&c)).unwrap();
-    assert_eq!(taxonomy["counts"]["assets"]["unjudged"], 5);
+    assert_eq!(taxonomy["counts"]["assets"]["unjudged"], 9);
     assert_eq!(taxonomy["counts"]["docs"]["unjudged"], 5);
     let previews = &taxonomy["unjudged_previews"];
+    assert_eq!(previews["asset_counts"], json!({"image":6,"model":1,"video":1,"audio":1}));
     let expected_assets: Vec<_> = [
         ("media/a.png", "image"),
+        ("media/a1.png", "image"),
+        ("media/a2.png", "image"),
+        ("media/a3.png", "image"),
         ("media/b.glb", "model"),
         ("media/c.mp4", "video"),
         ("media/d.wav", "audio"),
@@ -522,7 +530,7 @@ fn unjudged_previews_are_bounded_stable_and_use_indexed_metadata() {
     );
     let status = serde_json::to_value(i.ticket_status(&c)).unwrap();
     assert!(status.get("unjudged_previews").is_none());
-    assert_eq!(status["assets"]["unjudged"], 5);
+    assert_eq!(status["assets"]["unjudged"], 9);
     assert_eq!(status["docs"]["unjudged"], 5);
 
     for (path, _) in assets {
@@ -658,6 +666,7 @@ rules=[
     assert_eq!(status["docs"]["unjudged"], 3);
     assert!(status.get("unjudged_previews").is_none());
     let previews = &taxonomy["unjudged_previews"];
+    assert_eq!(previews["asset_counts"], json!({"image":2}));
     assert_eq!(
         previews["assets"],
         json!([

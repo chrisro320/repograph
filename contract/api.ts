@@ -553,6 +553,7 @@ export interface Taxonomy {
   max_leaf: number | null; // configured leaf count limit; null disables the check
   counts: { assets: CoverageCounts; docs: CoverageCounts };
   unjudged_previews?: {
+    asset_counts?: Partial<Record<MediaKind, number>>;
     assets: Pick<AssetItem, "path" | "kind" | "mtime">[];
     docs: Pick<DocSummary, "path" | "title" | "excerpt">[];
   };

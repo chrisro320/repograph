@@ -19,7 +19,8 @@ test('a capped single-model batch resumes, applies once, and can undo placements
   assert.deepEqual(initialTaxonomy.assets, []);
   const before = initialTaxonomy.counts.assets;
   const beforePreviews = initialTaxonomy.unjudged_previews!;
-  assert.equal(beforePreviews.assets.length, 4);
+  assert.equal(Object.values(beforePreviews.asset_counts!).reduce((sum, n) => sum + n, 0), before.unjudged);
+  assert.ok(beforePreviews.assets.length > 4);
   assert.equal(beforePreviews.docs.length, 4);
 
   const plan = await api.planJudge({ work: 'classify', kinds });
@@ -51,7 +52,7 @@ test('a capped single-model batch resumes, applies once, and can undo placements
   assert.ok(completed.cost_usd >= paused.cost_usd && completed.cost_usd <= plan.paid!.max_usd);
   const completedTaxonomy = await api.taxonomy();
   const applied = completedTaxonomy.counts.assets;
-  assert.deepEqual(completedTaxonomy.unjudged_previews, { assets: [], docs: beforePreviews.docs });
+  assert.deepEqual(completedTaxonomy.unjudged_previews, { asset_counts: {}, assets: [], docs: beforePreviews.docs });
   assert.equal(applied.agent - before.agent, completed.placed);
   assert.equal(applied.disputed - before.disputed, completed.disputed);
   assert.equal(applied.unjudged, 0);

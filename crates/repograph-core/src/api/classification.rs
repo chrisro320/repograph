@@ -168,6 +168,7 @@ pub struct UnjudgedDocPreview<'a> {
 
 #[derive(Debug, Default, Serialize)]
 pub struct UnjudgedPreviews<'a> {
+    pub asset_counts: BTreeMap<&'static str, usize>,
     pub assets: Vec<UnjudgedAssetPreview<'a>>,
     pub docs: Vec<UnjudgedDocPreview<'a>>,
 }

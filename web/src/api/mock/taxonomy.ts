@@ -1,4 +1,4 @@
-import type { AssetMeta, ClassifyScope, CoverPreview, CoverageCounts, TaxNode } from '@contract';
+import type { AssetMeta, ClassifyScope, CoverPreview, CoverageCounts, FileKind, TaxNode } from '@contract';
 import { assetNodes, docNodes, settings } from '../../../mock/snapshot/taxonomy';
 import { pendingSuggestion, secondOpinion } from './content';
 import { nodes, rasterCover } from './files';
@@ -64,7 +64,7 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
   const counts: CoverageCounts = { total: 0, human: 0, agent: 0, rule: 0, set: 0, none: 0, suggested: 0, suggested_sets: 0, needs_vision: 0, unjudged: 0, disputed: 0 };
   const tree: TaxNode[] = [], byId = new Map<string, TaxNode>();
   const suggestions = new Set<string>();
-  const unjudged: string[] = [];
+  const pending = new Map<FileKind, { count: number; paths: string[] }>();
   const suggestionsByCategory = new Map<string, Set<string>>();
   const directPreviewSets = new Map<string, Set<string>>();
   const directPreviewExtras = new Map<string, CoverPreview[]>();
@@ -130,9 +130,13 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
       if (needsDecision(scope, row.path, category, catalog.get(row.path))) counts.disputed++;
     } else if (!category || !knownCategory(scope, category)) {
       counts.unjudged++;
-      unjudged.push(row.path);
-      unjudged.sort(comparePath);
-      if (unjudged.length > 4) unjudged.pop();
+      const kind = file.kind!;
+      const group = pending.get(kind) ?? { count: 0, paths: [] };
+      group.count++;
+      group.paths.push(row.path);
+      group.paths.sort(comparePath);
+      if (group.paths.length > 4) group.paths.pop();
+      pending.set(kind, group);
     }
     const key = set?.id ?? `file:${row.path}`;
     if (set?.state === 'proposed') {
@@ -156,5 +160,7 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
   if (settings.max_leaf !== null) {
     for (const node of byId.values()) node.oversized = !node.children.length && node.count > settings.max_leaf;
   }
-  return { tree, counts, unjudged };
+  const kindCounts = Object.fromEntries(Array.from(pending, ([kind, group]) => [kind, group.count]));
+  const unjudged = [...pending.values()].flatMap(group => group.paths).sort(comparePath);
+  return { tree, counts, kindCounts, unjudged };
 }

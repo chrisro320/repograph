@@ -233,8 +233,9 @@ const judgeProps = {
   review: { counts: emptyQueues, failed: false },
 };
 
-test('overview integrates one scale action and two sample controls into the dot field, replaced by progress', async () => {
+test('overview shows one pending stack and a single scale action until progress replaces both', async () => {
   const taxonomy: Taxonomy = { ...baseTaxonomy, unjudged_previews: {
+    asset_counts: { image: 25 },
     assets: [{ path: 'art/card.png', kind: 'image', mtime: '1' }],
     docs: [{ path: 'docs/rules.md', title: '規則', excerpt: '內容' }],
   }, counts: {
@@ -245,10 +246,10 @@ test('overview integrates one scale action and two sample controls into the dot 
   assert.equal(mount.querySelector('h2')?.textContent, '分類與審閱');
   assert.ok(mount.querySelector('h2 .lucide-scale'));
   assert.ok(mount.querySelector('.ov-flow .ov-judge-cta .lucide-scale'));
-  const inputs = mount.querySelectorAll('.ov-flow button[data-scope]');
-  assert.deepEqual(Array.from(inputs, input => input.textContent), ['25', '8']);
-  assert.match(inputs[0].getAttribute('aria-label')!, /未分類素材.*25/);
-  assert.match(inputs[1].getAttribute('aria-label')!, /未分類文件.*8/);
+  const inputs = mount.querySelectorAll('.ov-flow button.ov-flow-input');
+  assert.deepEqual(Array.from(inputs, input => input.textContent), ['33']);
+  assert.ok(inputs[0].querySelector('.lucide-image'));
+  assert.match(inputs[0].getAttribute('aria-label')!, /未分類檔案.*33/);
   assert.equal(mount.textContent?.match(/33/g)?.length, 1);
   assert.equal(mount.querySelectorAll('.ov-judge-cta').length, 1);
   assert.equal(mount.querySelector('.ov-judge-cta')?.textContent, '交給 AI 分類');
@@ -256,33 +257,78 @@ test('overview integrates one scale action and two sample controls into the dot 
   await render(createElement(JudgingModule, { ...judgeProps, taxonomy, batch: makeBatch({ state: 'running' }) }));
   assert.ok(mount.querySelector('.ov-flow progress'));
   assert.equal(mount.querySelector('.ov-flow-input'), null);
-  assert.equal(mount.querySelector('.ov-judge-summary, .ov-judge-cta'), null);
+  assert.equal(mount.querySelector('.ov-judge-cta'), null);
 });
 
-test('scope previews are bounded links, not AI requests, even when manual work exists', async t => {
+test('stack cover follows full kind counts, not the first sample or the combined media count', async () => {
+  for (const [dominant, icon] of [['image', 'image'], ['audio', 'music'], ['model', 'box'], ['video', 'film'], ['doc', 'file-text']]) {
+    const taxonomy: Taxonomy = { ...baseTaxonomy, unjudged_previews: {
+      asset_counts: { image: 3, model: 3, audio: 3, video: 3, ...(dominant === 'doc' ? {} : { [dominant]: 8 }) },
+      assets: [{ path: 'art/a.png', kind: 'image', mtime: '1' }],
+      docs: [{ path: 'guide.md', title: '說明', excerpt: '' }],
+    }, counts: {
+      assets: { ...baseTaxonomy.counts.assets, unjudged: dominant === 'doc' ? 12 : 17 },
+      docs: { ...baseTaxonomy.counts.docs, unjudged: dominant === 'doc' ? 8 : 3 },
+    } };
+    await render(createElement(JudgingModule, { ...judgeProps, taxonomy }));
+    assert.equal(mount.querySelector('.ov-flow-input')?.textContent, '20');
+    assert.ok(mount.querySelector(`.ov-flow-input .lucide-${icon}`));
+  }
+});
+
+test('one inspection reveals bounded links for each populated kind without starting AI, even with manual work', async t => {
   const plan = t.mock.method(apiMod.api, 'planJudge', async () => makePlan());
   const taxonomy: Taxonomy = { ...baseTaxonomy, unjudged_previews: {
-    assets: Array.from({ length: 5 }, (_, i) => ({ path: `sounds/track ${i}.ogg`, kind: 'audio', mtime: '1' })),
+    asset_counts: { image: 0, audio: 16, model: 2, video: 3 },
+    assets: [
+      { path: 'buoy.glb', kind: 'model', mtime: '1' },
+      { path: 'clip.mp4', kind: 'video', mtime: '1' },
+      ...Array.from({ length: 5 }, (_, i) => ({ path: `sounds/track ${i}.ogg`, kind: 'audio' as const, mtime: '1' })),
+    ],
     docs: [{ path: 'guide.md', title: '使用說明', excerpt: '開始工作' }],
-  }, counts: { ...baseTaxonomy.counts, assets: { ...baseTaxonomy.counts.assets, unjudged: 5 } } };
+  }, counts: { ...baseTaxonomy.counts, assets: { ...baseTaxonomy.counts.assets, unjudged: 21 } } };
   await render(createElement(JudgingModule, { ...judgeProps, taxonomy }));
-  const trigger = (scope: string) => mount.querySelector(`button[data-scope=${scope}]`) as unknown as HTMLButtonElement;
+  const trigger = mount.querySelector('button.ov-flow-input') as unknown as HTMLButtonElement;
   const links = () => Array.from(mount.querySelectorAll('.ov-samples a'), a => a.getAttribute('href'));
-  for (const scope of ['assets', 'docs']) {
-    t.mock.method(trigger(scope), 'getClientRects', () => [trigger(scope).getBoundingClientRect()]);
-  }
-  await act(async () => { trigger('assets').click(); });
-  assert.equal(trigger('assets').getAttribute('aria-expanded'), 'true');
-  assert.equal(links().length, 4);
+  t.mock.method(trigger, 'getClientRects', () => [trigger.getBoundingClientRect()]);
+  assert.equal(trigger.textContent, '22');
+  assert.equal(mount.textContent?.match(/22/g)?.length, 1);
+  await act(async () => { trigger.click(); });
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(Array.from(mount.querySelectorAll('.ov-sample-group'), group =>
+    [group.getAttribute('data-kind'), group.querySelector('.ov-sample-count')?.textContent, group.querySelectorAll('a').length]),
+    [['audio', '16', 4], ['video', '3', 1], ['model', '2', 1], ['doc', '1', 1]]);
   assert.equal(decodeURIComponent(links()[0]!), '#/assets?path=sounds/track+0.ogg&preview=1');
-  await act(async () => { trigger('docs').click(); });
-  assert.equal(trigger('assets').getAttribute('aria-expanded'), 'false');
-  assert.equal(links().length, 1);
-  assert.equal(links()[0], '#/docs?path=guide.md');
-  assert.match(mount.querySelector('.ov-samples a')!.textContent!, /使用說明開始工作/);
+  assert.deepEqual(links().slice(4), ['#/assets?path=clip.mp4&preview=1', '#/assets?path=buoy.glb&preview=1', '#/docs?path=guide.md']);
+  assert.equal(mount.querySelector('[data-kind=video] a')?.textContent, 'clip.mp4');
+  assert.match(mount.querySelector('.ov-sample-docs a')!.textContent!, /使用說明開始工作/);
   await act(async () => { win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' })); });
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
   assert.equal(links().length, 0);
   assert.equal(plan.mock.callCount(), 0);
+});
+
+test('very large stacks retain the exact number during inspection and expose it to screen readers', async t => {
+  const taxonomy: Taxonomy = { ...baseTaxonomy, unjudged_previews: {
+    asset_counts: { audio: 123456 }, assets: [{ path: 'track.wav', kind: 'audio', mtime: '1' }],
+    docs: [{ path: 'guide.md', title: '說明', excerpt: '' }],
+  }, counts: { ...baseTaxonomy.counts, assets: { ...baseTaxonomy.counts.assets, unjudged: 123456 } } };
+  await render(createElement(JudgingModule, { ...judgeProps, taxonomy }));
+  const trigger = mount.querySelector('button.ov-flow-input') as unknown as HTMLButtonElement;
+  t.mock.method(trigger, 'getClientRects', () => [trigger.getBoundingClientRect()]);
+  assert.match(trigger.getAttribute('aria-label')!, /123,457/);
+  assert.ok(trigger.textContent!.length <= 6);
+  await act(async () => { trigger.click(); });
+  assert.match(mount.querySelector('.ov-samples')!.textContent!, /123,457/);
+});
+
+test('older snapshots with no media breakdown use a neutral cover and retain the true total', async () => {
+  const taxonomy: Taxonomy = { ...baseTaxonomy, unjudged_previews: {
+    assets: [{ path: 'art/card.png', kind: 'image', mtime: '1' }], docs: [],
+  } };
+  await render(createElement(JudgingModule, { ...judgeProps, taxonomy }));
+  assert.ok(mount.querySelector('.ov-flow-input .lucide-files'));
+  assert.equal(mount.querySelector('.ov-flow-input')?.textContent, '4');
 });
 
 test('empty and ineligible queues never expose a false action', async () => {

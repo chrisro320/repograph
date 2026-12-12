@@ -1,18 +1,31 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Box, FileText, Image, Music, Tags } from 'lucide-react';
-import type { ClassifyScope, Taxonomy } from '@contract';
-import { number, t } from '../../i18n';
+import { Box, Files, FileText, Film, Image, Music, Tags } from 'lucide-react';
+import type { MediaKind, Taxonomy } from '@contract';
+import { locale, number, t } from '../../i18n';
 import { href } from '../../routes';
 import { useCategoryPreviewLayer } from '../../shared/CategoryPreviewPopover';
 import { previewFilename } from '../../shared/categoryPreview';
 import { ClassificationIcon } from '../../shared/ClassificationIcon';
+import { kinds } from '../../shared/format';
 import { ContactImage } from '../../shared/previews';
 import './classificationFlow.css';
 
 type Samples = NonNullable<Taxonomy['unjudged_previews']>;
+type PreviewKind = MediaKind | 'doc' | 'assets';
+const icons = { image: Image, video: Film, audio: Music, model: Box, doc: FileText, assets: Files };
+const compact = new Intl.NumberFormat(locale, { notation: 'compact', maximumSignificantDigits: 3 });
 
-function SampleLinks({ scope, samples, close }: { scope: ClassifyScope; samples: Samples; close: () => void }) {
-  if (scope === 'docs') return <div className="ov-sample-docs">
+function pendingGroups({ counts, unjudged_previews }: Taxonomy) {
+  const media = unjudged_previews?.asset_counts ?? { assets: counts.assets.unjudged };
+  const totals: Partial<Record<PreviewKind, number>> = { ...media, doc: counts.docs.unjudged };
+  return (Object.keys(totals) as PreviewKind[])
+    .map(kind => ({ kind, count: totals[kind]! }))
+    .filter(group => group.count > 0)
+    .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
+}
+
+function SampleLinks({ kind, samples, close }: { kind: PreviewKind; samples: Samples; close: () => void }) {
+  if (kind === 'doc') return <div className="ov-sample-docs">
     {samples.docs.slice(0, 4).map(doc => {
       const excerpt = doc.excerpt.trim();
       return <a key={doc.path} href={href('docs', { path: doc.path })} onClick={close} title={doc.path}>
@@ -21,32 +34,35 @@ function SampleLinks({ scope, samples, close }: { scope: ClassifyScope; samples:
       </a>;
     })}
   </div>;
-  return <div className="category-preview-grid" data-kind="leaf" data-count={samples.assets.length}>
-    {samples.assets.slice(0, 4).map(({ path, kind, mtime }) => <a key={path} className="category-preview-tile"
-      href={href('assets', { path, preview: 1 })} title={path} onClick={close}>
-      <span className="category-preview-frame">
-        {kind === 'image' || kind === 'video' ? <ContactImage path={path} mtime={mtime} kind={kind} w={160} />
-          : kind === 'audio' ? <Music aria-hidden="true" /> : <Box aria-hidden="true" />}
-      </span>
-      <span className="category-preview-file">{previewFilename(path)}</span>
-    </a>)}
+  const files = samples.assets.filter(file => kind === 'assets' || file.kind === kind).slice(0, 4);
+  return <div className="ov-sample-files">
+    {files.map(({ path, kind: mediaKind, mtime }) => {
+      const thumbnail = mediaKind === 'image' || mediaKind === 'video'
+        ? <span className="category-preview-frame"><ContactImage path={path} mtime={mtime} kind={mediaKind} w={160} /></span>
+        : null;
+      const named = !thumbnail || files.length === 1;
+      return <a key={path} href={href('assets', { path, preview: 1 })} title={path} onClick={close}
+        className={named ? 'ov-sample-name' : undefined} aria-label={path}>
+        {thumbnail}
+        {named && <span>{previewFilename(path)}</span>}
+      </a>;
+    })}
   </div>;
 }
 
-function SampleInput({ scope, taxonomy, active, select }: {
-  scope: ClassifyScope; taxonomy: Taxonomy; active: boolean; select: (scope: ClassifyScope | null) => void;
-}) {
+function PendingStack({ taxonomy, total }: { taxonomy: Taxonomy; total: number }) {
+  const [active, setActive] = useState(false);
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const timer = useRef(0);
   const samples = taxonomy.unjudged_previews;
-  const count = taxonomy.counts[scope].unjudged;
-  const available = !!count && !!samples?.[scope].length;
+  const groups = pendingGroups(taxonomy);
+  const available = samples && (samples.assets.length > 0 || samples.docs.length > 0);
   const visible = available && active;
   const cancel = useCallback(() => window.clearTimeout(timer.current), []);
-  const close = useCallback(() => { cancel(); select(null); }, [cancel, select]);
+  const close = useCallback(() => { cancel(); setActive(false); }, [cancel]);
   const popup = useCategoryPreviewLayer(visible ? trigger.current : null, close, undefined, 'vertical');
-  const open = () => { cancel(); select(scope); };
+  const open = () => { cancel(); setActive(true); };
   const leave = () => {
     cancel();
     if (visible && !popup.current?.contains(document.activeElement)) timer.current = window.setTimeout(close, 220);
@@ -73,14 +89,17 @@ function SampleInput({ scope, taxonomy, active, select }: {
     };
   }, [cancel, close, popup, visible]);
 
-  if (!count) return null;
-  const Icon = scope === 'assets' ? Image : FileText;
-  const label = t.overview.unjudgedPreview(scope);
-  const content = <><Icon size={20} aria-hidden="true" /><b>{number.format(count)}</b></>;
-  if (!available) return <span className="ov-flow-input" role="img" aria-label={`${label} · ${number.format(count)}`}>{content}</span>;
+  const Icon = icons[groups[0]?.kind] ?? Files;
+  const label = `${t.overview.unjudgedPreview} · ${number.format(total)}`;
+  const abbreviated = total > 99_999;
+  const content = <span className="ov-stack-face">
+    <Icon size={24} aria-hidden="true" />
+    <b>{abbreviated ? compact.format(total) : number.format(total)}</b>
+  </span>;
+  if (!available) return <span className="ov-flow-input" role="img" aria-label={label}>{content}</span>;
   return <>
-    <button type="button" ref={trigger} className="ov-flow-input" data-scope={scope} aria-controls={id} aria-expanded={visible}
-      aria-label={`${t.shared.categoryPreviewPopover.namedPreview(label)} · ${number.format(count)}`}
+    <button type="button" ref={trigger} className="ov-flow-input" aria-controls={id} aria-expanded={visible}
+      aria-label={t.shared.categoryPreviewPopover.namedPreview(label)}
       onPointerEnter={event => {
         if (event.pointerType === 'touch' || event.buttons) return;
         cancel();
@@ -92,23 +111,25 @@ function SampleInput({ scope, taxonomy, active, select }: {
     </button>
     <div id={id} ref={popup} popover="manual" className="category-preview-popover ov-samples" role="region" aria-label={label}
       onPointerEnter={cancel} onPointerLeave={event => { if (event.pointerType !== 'touch') leave(); }} onFocus={cancel}>
-      {visible && <>
-        <div className="category-preview-title-row"><strong>{label}</strong><span className="category-preview-meta">{number.format(count)}</span></div>
-        <SampleLinks scope={scope} samples={samples} close={close} />
-      </>}
+      {visible && abbreviated && <strong>{label}</strong>}
+      {visible && groups.map(({ kind, count }) => {
+        const GroupIcon = icons[kind] ?? Files;
+        const name = kind === 'assets' ? t.overview.asset : kinds[kind];
+        return <div key={kind} className="ov-sample-group" data-kind={kind} role="group" aria-label={`${name} · ${number.format(count)}`}>
+          <div className="ov-sample-count" aria-hidden="true"><GroupIcon size={20} />{number.format(count)}</div>
+          <SampleLinks kind={kind} samples={samples} close={close} />
+        </div>;
+      })}
     </div>
   </>;
 }
 
-export function ClassificationFlow({ taxonomy, actionable, starting, onStart }: {
-  taxonomy: Taxonomy; actionable: number; starting: boolean; onStart: () => void;
+export function ClassificationFlow({ taxonomy, total, actionable, starting, onStart }: {
+  taxonomy: Taxonomy; total: number; actionable: number; starting: boolean; onStart: () => void;
 }) {
-  const [active, select] = useState<ClassifyScope | null>(null);
-  const total = taxonomy.counts.assets.unjudged + taxonomy.counts.docs.unjudged;
   return <div className="ov-flow ov-classify">
     <div className="ov-flow-inputs">
-      <SampleInput scope="assets" taxonomy={taxonomy} active={active === 'assets'} select={select} />
-      <SampleInput scope="docs" taxonomy={taxonomy} active={active === 'docs'} select={select} />
+      <PendingStack taxonomy={taxonomy} total={total} />
     </div>
     {actionable > 0 ? <button type="button" className="ov-judge-cta" disabled={starting} aria-busy={starting} onClick={onStart}>
       <ClassificationIcon size={24} />

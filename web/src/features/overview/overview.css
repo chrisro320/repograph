@@ -277,10 +277,6 @@
 .ov-mod-head .arrow-link:hover { color: var(--accent); }
 .ov-mod-calm { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); font-size: var(--sm); }
 
-.ov-judge-summary { display: grid; gap: var(--space-1); }
-.ov-judge-figure { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
-.ov-judge-figure strong { font: 650 1.375rem/1.1 var(--font-code); color: var(--ink); }
-.ov-judge-figure span { color: var(--muted); font-size: var(--xs); }
 .ov-judge-batch { display: grid; gap: 6px; padding-block-start: var(--space-2); border-block-start: 1px solid var(--line); }
 .ov-judge-batch-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--xs); }
 .ov-judge-batch-actions { display: flex; gap: var(--space-1); }
@@ -470,7 +466,6 @@
 .overview-bd2 .ov-mod-head { flex-wrap: wrap; row-gap: 4px; }
 .overview-bd2 .ov-mod-head h2 { min-width: 0; overflow-wrap: anywhere; }
 .overview-bd2 .ov-mod-head-end { margin-inline-start: auto; }
-.overview-bd2 .ov-judge-figure strong { color: var(--strong); font-size: 1.65rem; }
 .ov-split { display: flex; gap: 3px; height: 6px; border-radius: var(--radius-xs); overflow: hidden; }
 .ov-split i { flex-basis: 0; background: var(--tone); }
 .ov-split i:nth-child(2) { background: var(--group-second); }

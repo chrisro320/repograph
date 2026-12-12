@@ -101,6 +101,7 @@ export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | '
     return { ...settings, tags: settings.tags.map(tag => ({ ...tag, count: tagCounts.get(tag.id) ?? 0 })),
       assets: media.tree, docs: documents.tree, counts: { assets: media.counts, docs: documents.counts },
       unjudged_previews: {
+        asset_counts: media.kindCounts,
         assets: media.unjudged.map(path => {
           const asset = assets.get(path)!;
           return { path, kind: asset.kind, mtime: assets.get(sourceOf(path) ?? path)?.mtime ?? asset.mtime };

@@ -22,8 +22,10 @@ async function checkCoverage() {
   const docs = candidates((await api.docs()).docs, tax.docs);
   assert.equal(tax.counts.assets.unjudged, assets.length);
   assert.equal(tax.counts.docs.unjudged, docs.length);
+  const groups = Object.groupBy(assets, asset => asset.kind);
   assert.deepEqual(tax.unjudged_previews, {
-    assets: assets.slice(0, 4).map(({ path, kind, mtime }) => ({ path, kind, mtime })),
+    asset_counts: Object.fromEntries(Object.entries(groups).map(([kind, items]) => [kind, items.length])),
+    assets: assets.filter(asset => groups[asset.kind]!.indexOf(asset) < 4).map(({ path, kind, mtime }) => ({ path, kind, mtime })),
     docs: docs.slice(0, 4).map(({ path, title, excerpt }) => ({ path, title, excerpt })),
   });
   return { tax, assets, docs };
@@ -36,7 +38,7 @@ test('demo previews follow unjudged coverage through suggestions, classification
 
   const initial = await checkCoverage();
   const previews = initial.tax.unjudged_previews!;
-  assert.equal(previews.assets.length, 4);
+  assert.ok(previews.assets.length > 4);
   assert.equal(previews.docs.length, 4);
   assert.deepEqual((await api.taxonomy()).unjudged_previews, previews);
   for (const asset of previews.assets) {
@@ -80,7 +82,7 @@ test('demo previews follow unjudged coverage through suggestions, classification
   revision = (await api.patchAsset(suggestedUnknown, { category: 'instrument' }, revision)).revision;
   await api.patchDoc(keptDoc, { category: 'decision' }, revision);
   const completed = await checkCoverage();
-  assert.deepEqual(completed.tax.unjudged_previews, { assets: [], docs: [] });
+  assert.deepEqual(completed.tax.unjudged_previews, { asset_counts: {}, assets: [], docs: [] });
   await api.undo();
   await api.undo();
   const restored = await checkCoverage();

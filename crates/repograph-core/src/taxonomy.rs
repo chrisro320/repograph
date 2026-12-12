@@ -93,12 +93,16 @@ impl Index {
                 coverage.disputed += usize::from(entry.suggestion.is_some_and(|s| s.disputed(c.opinion(scope, &f.path, s, ||self.repo.hash(f)))));
                 if include_previews && entry.suggestion.is_none() {
                     match scope {
-                        Scope::Assets if unjudged_previews.assets.len() < UNJUDGED_PREVIEW_LIMIT => {
-                            unjudged_previews.assets.push(UnjudgedAssetPreview {
-                                path: &f.path,
-                                kind: f.kind,
-                                mtime: timestamp(f.mtime),
-                            });
+                        Scope::Assets => {
+                            let count = unjudged_previews.asset_counts.entry(f.kind.as_str()).or_default();
+                            *count += 1;
+                            if *count <= UNJUDGED_PREVIEW_LIMIT {
+                                unjudged_previews.assets.push(UnjudgedAssetPreview {
+                                    path: &f.path,
+                                    kind: f.kind,
+                                    mtime: timestamp(f.mtime),
+                                });
+                            }
                         }
                         Scope::Docs if unjudged_previews.docs.len() < UNJUDGED_PREVIEW_LIMIT => {
                             if let Some(doc) = self.docs.get(&f.path) {

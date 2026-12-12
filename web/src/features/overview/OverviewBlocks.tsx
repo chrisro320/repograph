@@ -163,9 +163,7 @@ export function JudgingModule({
   const undo = usePageUndo(canUndo ? batch : null, canUndo, () => { if (batch) void runUndo(batch); }, canUndo ? undoLabel : null);
 
   if (!canClassify) return null;
-  const assetUnjudged = taxonomy?.counts.assets.unjudged ?? 0;
-  const docUnjudged = taxonomy?.counts.docs.unjudged ?? 0;
-  const unjudged = assetUnjudged + docUnjudged;
+  const unjudged = (taxonomy?.counts.assets.unjudged ?? 0) + (taxonomy?.counts.docs.unjudged ?? 0);
   const disputed = (taxonomy?.counts.assets.disputed ?? 0) + (taxonomy?.counts.docs.disputed ?? 0);
   const batchKinds = taxonomy ? scopes.filter(kind => (taxonomy[kind].length > 0 || meta.judging.draft_taxonomy) && taxonomy.counts[kind].unjudged > 0) : [];
 
@@ -212,23 +210,17 @@ export function JudgingModule({
 
   const actionable = batchKinds.reduce((sum, kind) => sum + (taxonomy?.counts[kind].unjudged ?? 0), 0);
   const manual = disputed > 0 || !!review.counts?.total;
-  const showSummary = !active && (unjudged > 0 || (!manual && review.counts && !batch));
-  const figure = showSummary && unjudged > 0 && <div className="ov-judge-figure">
-    {t.overview.unclassifiedFigure(unjudged, <strong key="total">{number.format(unjudged)}</strong>, text => <span key="detail">{text}</span>)}
-  </div>;
+  const empty = !unjudged && !manual && review.counts && !batch;
 
   return <section className="ov-mod" aria-labelledby="ov-judge-title" data-manual={manual || undefined}>
     <header className="ov-mod-head">
       <h2 id="ov-judge-title"><ClassificationIcon size={16} />{t.overview.organizeReview}</h2>
-      {manual && figure}
     </header>
     <ReviewRows {...review} disputed={disputed} />
     {!active && taxonomy && unjudged > 0 && <ClassificationFlow key={meta.project_session} taxonomy={taxonomy}
-      actionable={actionable} starting={starting}
+      total={unjudged} actionable={actionable} starting={starting}
       onStart={() => { setMessage(''); void start({ work: 'classify', kinds: batchKinds }); }} />}
-    {showSummary && !manual && <div className="ov-judge-summary">
-      {figure || <p className="ov-mod-calm"><CheckCircle2 size={14} aria-hidden="true" />{t.overview.noUnclassified}</p>}
-    </div>}
+    {empty && <p className="ov-mod-calm"><CheckCircle2 size={14} aria-hidden="true" />{t.overview.noUnclassified}</p>}
     {batchStatus}
     {batchError && <div className="ov-inline-error"><p className="judge-warning">{batchError}</p><Button className="quiet" onClick={retry}>{t.common.retry}</Button></div>}
     {(message || startError) && <p className="judge-warning" role="status">{message || startError}</p>}

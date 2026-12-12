@@ -179,6 +179,7 @@ fn taxonomy_unjudged_previews_follow_live_classification_changes() {
             let taxonomy = get("/api/taxonomy").await;
             assert_eq!(taxonomy["counts"]["assets"]["unjudged"], 1);
             assert_eq!(taxonomy["counts"]["docs"]["unjudged"], 1);
+            assert_eq!(taxonomy["unjudged_previews"]["asset_counts"], json!({"image":1}));
             let listed_assets = get("/api/assets").await;
             assert_eq!(
                 taxonomy["unjudged_previews"]["assets"],
@@ -192,6 +193,7 @@ fn taxonomy_unjudged_previews_follow_live_classification_changes() {
             assert_eq!(asset.status, 200);
             let taxonomy = get("/api/taxonomy").await;
             assert_eq!(taxonomy["counts"]["assets"]["unjudged"], 0);
+            assert_eq!(taxonomy["unjudged_previews"]["asset_counts"], json!({}));
             assert_eq!(taxonomy["unjudged_previews"]["assets"], json!([]));
             assert_eq!(taxonomy["counts"]["docs"]["unjudged"], 1);
             assert_eq!(taxonomy["unjudged_previews"]["docs"].as_array().unwrap().len(), 1);
@@ -199,7 +201,7 @@ fn taxonomy_unjudged_previews_follow_live_classification_changes() {
             assert_eq!(doc.status, 200);
             let taxonomy = get("/api/taxonomy").await;
             assert_eq!(taxonomy["counts"]["docs"]["unjudged"], 0);
-            assert_eq!(taxonomy["unjudged_previews"], json!({"assets":[],"docs":[]}));
+            assert_eq!(taxonomy["unjudged_previews"], json!({"asset_counts":{},"assets":[],"docs":[]}));
             server.abort();
         });
 }
