@@ -1,9 +1,9 @@
-import { Sparkles } from 'lucide-react';
 import type { Impact, ImpactHop } from '@contract';
 import type { Resource } from '../../api/hooks';
-import { Button, Empty, Skeleton } from '../../design/ui';
+import { Empty, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { openAssistant } from '../../shared/assistantStore';
+import { AssistantAction } from '../../shared/AssistantAction';
 import { t } from '../../i18n';
 import { Failure } from '../../shared/ui';
 
@@ -35,6 +35,6 @@ export function ImpactView({ path, resource, retry, showPending, askable }: {
     {type === 'dir' && <p>{t.tree.containsFiles(files)}</p>}
     <Hop title={t.tree.directReferences} hop={direct} />
     <Hop title={t.tree.indirectReferences} hop={second} />
-    {askable && <Button className="quiet" onClick={() => openAssistant([], { kind: 'impact', path })}><Sparkles size={16} aria-hidden="true" />{t.tree.askAssistant}</Button>}
+    {askable && <AssistantAction onClick={() => openAssistant([], { kind: 'impact', path })}>{t.tree.askAssistant}</AssistantAction>}
   </div>;
 }

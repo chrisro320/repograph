@@ -5,6 +5,7 @@ import type { CommitDetail, FileDiff } from '@contract';
 import { blobUrl, fileUrl } from '../../api';
 import { useHeld, useRead } from '../../api/hooks';
 import { useAssistant } from '../../shared/assistantStore';
+import { AssistantAction } from '../../shared/AssistantAction';
 import type { Resource } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { Button, Empty, PageHeading, Panel } from '../../design/ui';
@@ -107,7 +108,7 @@ function NoteBody({ sha }: { sha: string }) {
   if (!assistant || (!run && resource.state === 'loading')) return <section className="git-summary-body" aria-label={t.git.versionDescription} />;
   const start = () => { void explain(sha, assistant); };
   if (!run && !saved) return <section className="git-summary-body" aria-label={t.git.versionDescription}>
-    <Button className="git-ai-start" onClick={start}><Sparkles size={16} aria-hidden="true" />{t.git.addAiSummary}</Button>
+    <AssistantAction className="git-ai-start" onClick={start}>{t.git.addAiSummary}</AssistantAction>
   </section>;
   const running = !!run?.running;
   const failed = !running && run?.error ? run.error : '';

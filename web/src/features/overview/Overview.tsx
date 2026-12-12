@@ -2,7 +2,7 @@ import { t, number, percent } from '../../i18n';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import {
-  ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, FileText,
+  ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, FileText, Folder,
   GripVertical, List, Pencil, Plus, RefreshCw, RotateCcw, Search, X,
 } from 'lucide-react';
 import type { DocSummary, KeyDoc, Meta, Overview as OverviewData, SizeEntry, Taxonomy, ZoneSummary } from '@contract';
@@ -38,7 +38,7 @@ import {
 import type { OverviewCardId } from './modules';
 import {
   AssistantModule, CoreJumpStrip, ExtensionsStrip, InboxModule,
-  JudgingModule, OverviewPanelModule, PulseModule, UnitsModule,
+  JudgingModule, OverviewPanelModule, UnitsModule,
 } from './OverviewBlocks';
 import './overview.css';
 
@@ -115,6 +115,7 @@ function EditableModuleArea({
         return <div
           key={card.id}
           className={`ov-bento-cell${editing ? ' ov-edit-cell' : ''}`}
+          data-module={card.id}
           data-pointer-source={editing ? '' : undefined}
           data-pointer-drop={editing ? card.id : undefined}
           data-dragging={dragging || undefined}
@@ -169,7 +170,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     name={resource.state === 'error' ? t.overview.loadFailed : t.overview.loading} />
     {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label={t.overview.loadingProject} />}</section>;
 
-  const { project, totals, zones, health } = data;
+  const { project, totals, zones } = data;
   const tax = classification.taxonomy;
   const eligible = tax ? tax.counts.assets.total + tax.counts.docs.total : 0;
   const classified = tax && eligible ? Math.round((eligible - tax.counts.assets.none - tax.counts.docs.none) / eligible * 100) : null;
@@ -210,18 +211,20 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
       : <Skeleton variant="cards" count={4} label={t.overview.loadingCatalog} />;
 
   const cardsById = new Map<OverviewCardId, ModuleCardEntry>();
-  if (resolved.activeIds.has('plugin.judging')) {
+  const hasJudge = resolved.activeIds.has('plugin.judging');
+  if (hasJudge) {
     cardsById.set('judging', {
       id: 'judging',
-      label: meta.judging.label ?? t.overview.fileClassification,
-      node: <JudgingModule {...judgingProps} />,
+      label: t.overview.organizeReview,
+      node: <JudgingModule {...judgingProps} review={{ counts, failed: countsFailed }} />,
+    });
+  } else if (counts?.total !== 0) {
+    cardsById.set('inbox', {
+      id: 'inbox',
+      label: t.overview.needsDecision,
+      node: <InboxModule counts={counts} failed={countsFailed} />,
     });
   }
-  cardsById.set('inbox', {
-    id: 'inbox',
-    label: t.overview.needsDecision,
-    node: <InboxModule counts={counts} taxonomy={tax} failed={countsFailed} />,
-  });
   if (resolved.activeIds.has('pack.units')) {
     cardsById.set('units', {
       id: 'units',
@@ -229,11 +232,6 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
       node: <UnitsModule unitTypes={unitTypes} />,
     });
   }
-  cardsById.set('pulse', {
-    id: 'pulse',
-    label: t.overview.healthChanges,
-    node: <PulseModule health={health} git={data.git} />,
-  });
   if (resolved.activeIds.has('plugin.assistant')) {
     cardsById.set('assistant', {
       id: 'assistant',
@@ -255,7 +253,6 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
       <header className="ov-mod-head">
         <h2 id="ov-bento-docs-title"><FileText size={16} aria-hidden="true" />{t.overview.keyDocs}</h2>
         <div className="ov-mod-head-end">
-          <span className="ov-source-tag" data-source="core">{t.overview.core}</span>
           <ArrowLink to={href('docs')}>{t.overview.allDocs}</ArrowLink>
         </div>
       </header>
@@ -567,9 +564,14 @@ function CategoryCatalog({ taxonomy, active, params }: { taxonomy: Taxonomy; act
         onPointerLeave={taxNode ? event => preview.leave(event.currentTarget) : undefined}
         onClick={() => preview.dismiss()}
       >
-        {n.cover && <ContactImage path={n.cover.path} kind="image" mtime={n.cover.mtime} w={128} eager />}
-        <span><strong>{n.label}</strong><span className="cat-count"><span aria-hidden="true">{number.format(n.count)}</span><span className="visually-hidden">{t.overview.fileCount(n.count)}</span>
-          {n.suggested > 0 && <b className="pending-ink" aria-label={t.overview.pendingItems(n.suggested)}>+{number.format(n.suggested)}</b>}</span></span>
+        <span className="cat-cover" aria-hidden="true">
+          {n.cover ? <ContactImage path={n.cover.path} kind="image" mtime={n.cover.mtime} w={128} eager /> : <Folder size={24} />}
+        </span>
+        <strong>{n.label}</strong>
+        <span className="cat-count">{scope === 'assets' ? t.overview.assetCount(n.count) : t.overview.fileCount(n.count)}
+          {n.suggested > 0 && <b className="pending-ink" aria-label={t.overview.pendingItems(n.suggested)}>+{number.format(n.suggested)}</b>}
+        </span>
+        <ChevronRight className="cat-arrow" size={16} aria-hidden="true" />
       </a>;
     })}</div> : <p className="muted">{t.overview.noCategoriesOrZones}</p>}
     {visuals && <CategoryPreviewPopover controller={preview} onSelect={entry => { window.location.hash = href('assets', { category: entry.id }); }} />}

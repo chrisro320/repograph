@@ -89,6 +89,8 @@ export const overview: Messages['overview'] = {
   healthy: "Healthy",
   noIssues: "No issues",
   coreWorkspace: "Core workspace",
+  organizeReview: "Classification and review",
+  sendToAI: "Classify with AI",
   undoPlacement: "Undo placement",
   deleteCreatedFolders: "Delete automatically created folders",
   placementsUndone: "Placed files retrieved",

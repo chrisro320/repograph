@@ -89,6 +89,8 @@ export const overview: Messages['overview'] = {
   healthy: "健康",
   noIssues: "无异常",
   coreWorkspace: "核心工作区",
+  organizeReview: "分类与审阅",
+  sendToAI: "交给 AI 分类",
   undoPlacement: "撤销放入",
   deleteCreatedFolders: "删除自动创建的文件夹",
   placementsUndone: "已收回放好的文件",

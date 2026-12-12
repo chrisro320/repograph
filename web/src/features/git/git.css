@@ -93,7 +93,7 @@
 .git-view .git-commit-body { max-inline-size: 46ch; color: var(--ink); font-size: var(--sm); line-height: 1.7; overflow-wrap: anywhere; }
 .git-view .git-summary-body > .git-ai-start { align-self: flex-start; }
 .git-view .git-ai-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-block-size: var(--space-6); color: var(--muted); font-size: var(--xs); }
-.git-view .git-ai-head > span { display: inline-flex; align-items: center; gap: var(--space-1); }
+.git-view .git-ai-head > span { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--assistant-ink); }
 .git-view .git-ai-head .button { min-block-size: var(--space-6); padding-block: 0; font-size: var(--xs); }
 .git-view .git-ai-status { color: var(--muted); font-size: var(--sm); }
 .git-view .git-ai-error { display: grid; justify-items: start; gap: var(--space-2); color: var(--pending); font-size: var(--sm); }

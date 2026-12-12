@@ -28,6 +28,10 @@
   --accent: #963623;
   --accent-wash: #f2e0d8;
   --accent-contrast: #fffbf6;
+  --assistant-ink: #564ab1;
+  --assistant-tint: color-mix(in srgb, var(--assistant-ink) 9%, var(--surface-solid));
+  --assistant-hover: color-mix(in srgb, var(--assistant-ink) 16%, var(--surface-solid));
+  --assistant-edge: color-mix(in srgb, var(--assistant-ink) 38%, var(--line));
   --torch: #b2621f;
   --pending: #914710;
   --ok: #456249;
@@ -138,6 +142,7 @@
   --accent: #e79a81;
   --accent-wash: #3b2d2c;
   --accent-contrast: #201510;
+  --assistant-ink: #a7adff;
   --selection-focus: #a4c9e6;
   --torch: #c4742c;
   --pending: #e9a363;

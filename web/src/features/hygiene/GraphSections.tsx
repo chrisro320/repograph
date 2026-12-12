@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { t } from '../../i18n';
-import { ArrowUpRight, Sparkles } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import type { BoundaryViolation, DriftFinding, DriftReport, ModuleGraph } from '@contract';
 import type { Resource } from '../../api/hooks';
 import { Button, Empty, Panel, PanelHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { openAssistant } from '../../shared/assistantStore';
+import { AssistantAction } from '../../shared/AssistantAction';
 import { driftKinds } from '../../shared/driftFindings';
 import { number } from '../../shared/format';
 import { Failure } from '../../shared/ui';
@@ -38,7 +39,7 @@ export function Boundaries({ resource, retry, askable }: { resource: Resource<Mo
         const rule = rules.find(rule => rule.id === id);
         const label = rule?.label ?? id;
         return <section className="radar-evidence-card" key={id}>
-          <header><h3>{label}</h3>{askable && <Button className="quiet" onClick={() => openAssistant([], { kind: 'rule', id }, label)}><Sparkles size={16} aria-hidden="true" />{t.hygiene.text.askAssistant}</Button>}</header>
+          <header><h3>{label}</h3>{askable && <AssistantAction onClick={() => openAssistant([], { kind: 'rule', id }, label)}>{t.hygiene.text.askAssistant}</AssistantAction>}</header>
           <ul className="phase-file-list">{rows.map((row, index) => <li key={index}>
             <a className="phase-file" href={href('tree', { path: row.from, line: row.line })}>{row.from}:{row.line}</a>
             <small>{t.hygiene.dynamic.referenceTarget(row.target)}</small>

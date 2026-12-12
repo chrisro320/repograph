@@ -2,13 +2,14 @@ import { number, t } from '../../i18n';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Film, Grid2X2, Image as ImageIcon, Scan, Sparkles, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Film, Grid2X2, Image as ImageIcon, Scan, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { AssetDetail } from '@contract';
 import { fileUrl } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { Button, Dialog, Empty, ResizeHandle, StatusDot } from '../../design/ui';
 import { switchIn, usePresenceMotion, useSwitchMotion } from '../../design/motion';
 import { openAssistant } from '../../shared/assistantStore';
+import { AssistantAction } from '../../shared/AssistantAction';
 import { indexRoles, memberCaptions, membersByRole } from '../../shared/assetSets';
 import { bytes, kinds } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
@@ -419,8 +420,8 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
           <div className="bench-views"><SlidingSelection className="atlas-switch bench-grounds" role="group" aria-label={t.review.previewBackground}>
             {(Object.keys(grounds) as Ground[]).map(key => <button key={key} type="button" aria-pressed={ground === key} onClick={() => setGround(key)}>
               <i data-swatch={key} />{grounds[key]}</button>)}</SlidingSelection>
-            {askable && asset && <Button className="bench-ask" disabled={locked} title={t.review.askTheAssistantAboutThisFile}
-              onClick={() => onClose(() => openAssistant([asset.path]))}><Sparkles size={16} />{t.review.askTheAssistant}</Button>}
+            {askable && asset && <AssistantAction className="bench-ask" disabled={locked} title={t.review.askTheAssistantAboutThisFile}
+              onClick={() => onClose(() => openAssistant([asset.path]))}>{t.review.askTheAssistant}</AssistantAction>}
           </div></header>
         <div className="bench-canvas" data-ground={ground}>
           <div className="bench-image-area" ref={imageArea} inert={showContact} onErrorCapture={() => setFailed(src ?? null)}

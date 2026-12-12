@@ -6,10 +6,11 @@ import { Window, type HTMLButtonElement, type HTMLDivElement, type HTMLInputElem
 import { act, createElement } from 'react';
 import type { createRoot as CreateRootFn, Root } from 'react-dom/client';
 import { timeoutManager } from '@tanstack/query-core';
-import type { JudgeBatch, JudgeBatchInput, JudgeDisputes, JudgePlan, JudgePlanInput, Meta, Taxonomy } from '@contract';
+import type { JudgeBatch, JudgeBatchInput, JudgeDisputes, JudgePlan, JudgePlanInput, Meta, Overview, Taxonomy } from '@contract';
+import { navigation } from '../src/app/registry';
 import type * as ApiModule from '../src/api';
 import type { DisputeReview as DisputeReviewComponent } from '../src/features/assets/DisputeReview';
-import type { JudgingModule as JudgingModuleComponent } from '../src/features/overview/OverviewBlocks';
+import type { CoreJumpStrip as CoreJumpStripComponent, JudgingModule as JudgingModuleComponent, InboxModule as InboxModuleComponent } from '../src/features/overview/OverviewBlocks';
 import type { JudgeEntryButton as JudgeEntryButtonComponent } from '../src/shared/JudgeEntryButton';
 
 const win = new Window({ url: 'http://127.0.0.1/' });
@@ -17,6 +18,8 @@ const doc = win.document;
 
 let createRootFn: typeof CreateRootFn;
 let JudgingModule: typeof JudgingModuleComponent;
+let CoreJumpStrip: typeof CoreJumpStripComponent;
+let InboxModule: typeof InboxModuleComponent;
 let JudgeEntryButton: typeof JudgeEntryButtonComponent;
 let DisputeReview: typeof DisputeReviewComponent;
 let apiMod: typeof ApiModule;
@@ -180,7 +183,7 @@ before(async () => {
   });
   createRootFn = (await import('react-dom/client')).createRoot;
   apiMod = await import('../src/api');
-  JudgingModule = (await import('../src/features/overview/OverviewBlocks')).JudgingModule;
+  ({ CoreJumpStrip, JudgingModule, InboxModule } = await import('../src/features/overview/OverviewBlocks'));
   JudgeEntryButton = (await import('../src/shared/JudgeEntryButton')).JudgeEntryButton;
   DisputeReview = (await import('../src/features/assets/DisputeReview')).DisputeReview;
 });
@@ -192,9 +195,82 @@ afterEach(async () => {
   doc.body.innerHTML = '';
 });
 
+test('overview combines the ECG, cleanup and nonempty issue links while Git stays in version management', async () => {
+  const data: Overview = {
+    project: { name: 'demo', description: '', key_docs: [] },
+    totals: { files: 0, bytes: 0, kinds: { image: 0, model: 0, video: 0, audio: 0, doc: 0, code: 0, data: 0, other: 0 } },
+    zones: [], ignored_dirs: [], ephemeral_hotspots: [], git: null,
+    health: { hygiene_state: 'ready', broken_refs: 4, format_mismatches: 1, duplicate_groups: 1, duplicate_wasted_bytes: 10,
+      orphan_assets: 0, naming_violations: 0, bloat: [] },
+    catalog: { planned: 0, planned_fulfilled: 0, by_status: { planned: 0, draft: 0, in_review: 0, approved: 0, rejected: 0, archived: 0, unreviewed: 0 } },
+  };
+  await render(createElement(CoreJumpStrip, { data, taxonomy: null }));
+  assert.equal(mount.querySelectorAll('.ov-jump-card').length, 4);
+  assert.equal(mount.querySelectorAll('.ov-jumps > :last-child .ov-ecg-sweep').length, 1);
+  assert.equal(mount.querySelector('.ov-health .ov-jump-metric')?.textContent, '6 項異常');
+  assert.deepEqual(Array.from(mount.querySelectorAll('.ov-health a'), link => link.getAttribute('href')), [
+    '#/hygiene', '#/cleanup', '#/hygiene?section=broken', '#/hygiene?section=formats', '#/hygiene?section=duplicates',
+  ]);
+  assert.equal(mount.querySelector('a a, .ov-health a[href*="git"]'), null);
+  for (const hygiene_state of ['pending', 'running', 'error', 'ready'] as const) {
+    const health = { ...data.health, hygiene_state, broken_refs: 0, format_mismatches: 0, duplicate_groups: hygiene_state === 'ready' ? 0 : null };
+    await render(createElement(CoreJumpStrip, { data: { ...data, health }, taxonomy: null }));
+    assert.equal(mount.querySelector('.ov-health-issues'), null);
+    assert.equal(mount.querySelector('.ov-health .ov-jump-metric')?.textContent,
+      hygiene_state === 'error' ? '健檢未完成' : hygiene_state === 'ready' ? '無異常' : '分析中');
+  }
+  for (const git of [true, false]) {
+    const { entries } = navigation([], { files: 0, media: 0, code: 0, docs: 0 }, git);
+    assert.equal(entries.some(entry => entry.view === 'git'), git);
+  }
+});
+
+const emptyQueues = { assets: 0, docs: 0, review: 0, total: 0 };
+const judgeProps = {
+  meta: baseMeta, taxonomy: baseTaxonomy, batch: null, batchError: '', canUndo: false, undone: null,
+  retry: () => {}, undoBatch: async () => {},
+  review: { counts: emptyQueues, failed: false },
+};
+
+test('overview exposes one action for 33 files and replaces it with progress while running', async () => {
+  const taxonomy = { ...baseTaxonomy, counts: {
+    assets: { ...baseTaxonomy.counts.assets, total: 25, none: 25, unjudged: 25, disputed: 0, suggested: 0 },
+    docs: { ...baseTaxonomy.counts.docs, total: 8, none: 8, unjudged: 8, disputed: 0, suggested: 0 },
+  } };
+  await render(createElement(JudgingModule, { ...judgeProps, taxonomy }));
+  assert.equal(mount.querySelector('h2')?.textContent, '分類與審閱');
+  assert.ok(mount.querySelector('h2 .lucide-scale'));
+  assert.ok(mount.querySelector('button .lucide-sparkles'));
+  assert.ok(mount.querySelector('.ov-flow .lucide-scale'));
+  assert.equal(mount.textContent?.match(/33/g)?.length, 1);
+  assert.equal(mount.querySelectorAll('a,button').length, 1);
+  assert.equal(mount.querySelector('button')?.textContent, '交給 AI 分類');
+  await render(createElement(JudgingModule, { ...judgeProps, taxonomy, batch: makeBatch({ state: 'running' }) }));
+  assert.ok(mount.querySelector('progress'));
+  assert.equal(mount.querySelector('.ov-judge-summary, .ov-judge-cta'), null);
+});
+
+test('review rows link directly to nonempty queues and remain available without AI', async () => {
+  const review = { counts: { ...emptyQueues, docs: 1, review: 2, total: 3 }, failed: false };
+  const expectQueues = (...queues: string[]) => {
+    const links = mount.querySelectorAll('a');
+    assert.deepEqual(Array.from(links, link => link.getAttribute('href')?.split('queue=')[1]), queues);
+  };
+  await render(createElement(JudgingModule, { ...judgeProps, review }));
+  expectQueues('disputes', 'docs', 'review');
+  assert.ok(mount.querySelector('[data-manual] .ov-judge-cta'));
+  for (const counts of [review.counts, emptyQueues]) {
+    await render(createElement(InboxModule, { counts, failed: false }));
+    if (counts.total) expectQueues('docs', 'review');
+    else expectQueues();
+  }
+  assert.equal(mount.childElementCount, 0);
+});
+
 test('JudgingModule uses native indeterminate progress for organizing/applying/cancelling, hides CTA while active, and distinguishes two-stage undo', async () => {
   for (const state of ['organizing', 'applying', 'cancelling'] as const) {
     await render(createElement(JudgingModule, {
+      review: judgeProps.review,
       meta: baseMeta,
       taxonomy: baseTaxonomy,
       batch: makeBatch({ state, done: 0, finished: null, undoable: false }),
@@ -217,6 +293,7 @@ test('JudgingModule uses native indeterminate progress for organizing/applying/c
   }
 
   await render(createElement(JudgingModule, {
+    review: judgeProps.review,
     meta: baseMeta,
     taxonomy: baseTaxonomy,
     batch: makeBatch({ state: 'running', done: 4, finished: null, undoable: false }),
@@ -236,6 +313,7 @@ test('JudgingModule uses native indeterminate progress for organizing/applying/c
   const undoCalls: string[] = [];
   const doneBatch = makeBatch({ state: 'done', placed: 6, disputed: 4, undoable: true });
   await render(createElement(JudgingModule, {
+    review: judgeProps.review,
     meta: baseMeta, taxonomy: baseTaxonomy, batch: doneBatch, batchError: '',
     canUndo: true, undone: null, retry: () => {}, undoBatch: async b => { undoCalls.push(b.id); },
   }));
@@ -245,6 +323,7 @@ test('JudgingModule uses native indeterminate progress for organizing/applying/c
   assert.deepEqual(undoCalls, ['batch-1']);
 
   await render(createElement(JudgingModule, {
+    review: judgeProps.review,
     meta: baseMeta, taxonomy: baseTaxonomy, batch: doneBatch, batchError: '',
     canUndo: true, undone: 'batch-1', retry: () => {}, undoBatch: async b => { undoCalls.push(b.id); },
   }));
@@ -255,6 +334,7 @@ test('JudgingModule uses native indeterminate progress for organizing/applying/c
   assert.deepEqual(undoCalls, ['batch-1', 'batch-1']);
 
   await render(createElement(JudgingModule, {
+    review: judgeProps.review,
     meta: baseMeta, taxonomy: baseTaxonomy, batch: makeBatch({ undoable: false }), batchError: '',
     canUndo: false, undone: 'batch-1', retry: () => {}, undoBatch: async () => {},
   }));
@@ -271,11 +351,12 @@ test('JudgingModule starts a paid plan in one click, disables duplicate starts, 
   t.mock.method(apiMod.api, 'startJudgeBatch', async input => { starts.push(input); return makeBatch({ state: 'running', finished: null }); });
 
   await render(createElement(JudgingModule, {
+    review: judgeProps.review,
     meta: baseMeta, taxonomy: baseTaxonomy, batch: null, batchError: '',
     canUndo: false, undone: null, retry: () => { refreshes++; }, undoBatch: async () => {},
   }));
   const button = mount.querySelector('.ov-judge-cta') as unknown as HTMLButtonElement;
-  assert.equal(button.textContent, '送去判讀 · 4');
+  assert.equal(button.textContent, '交給 AI 分類');
   await act(async () => { button.click(); await setImmediate(); });
   assert.equal(button.disabled, true);
   assert.equal(button.getAttribute('aria-busy'), 'true');
@@ -305,6 +386,7 @@ test('JudgingModule replans once after a start conflict and uses the new plan', 
     return makeBatch({ state: 'running', finished: null });
   });
   await render(createElement(JudgingModule, {
+    review: judgeProps.review,
     meta: baseMeta, taxonomy: baseTaxonomy, batch: null, batchError: '',
     canUndo: false, undone: null, retry: () => { refreshes++; }, undoBatch: async () => {},
   }));
@@ -331,6 +413,7 @@ test('JudgingModule reports a second conflict without retrying again', async t =
     throw new apiMod.RequestError(409, 'conflict', 'stale');
   });
   await render(createElement(JudgingModule, {
+    review: judgeProps.review,
     meta: baseMeta, taxonomy: baseTaxonomy, batch: null, batchError: '',
     canUndo: false, undone: null, retry: () => { refreshes++; }, undoBatch: async () => {},
   }));
@@ -349,6 +432,7 @@ test('JudgingModule shows the model settings link when no model is available', a
   t.mock.method(apiMod.api, 'planJudge', async () => makePlan({ free_models: [], paid: null }));
   t.mock.method(apiMod.api, 'startJudgeBatch', async () => { starts++; return makeBatch(); });
   await render(createElement(JudgingModule, {
+    review: judgeProps.review,
     meta: baseMeta, taxonomy: baseTaxonomy, batch: null, batchError: '',
     canUndo: false, undone: null, retry: () => {}, undoBatch: async () => {},
   }));
@@ -368,6 +452,7 @@ test('JudgingModule skips empty plans and refreshes without showing a model erro
   t.mock.method(apiMod.api, 'planJudge', async () => makePlan({ items: { assets: 0, docs: 0 }, free_models: [], paid: null }));
   t.mock.method(apiMod.api, 'startJudgeBatch', async () => { starts++; return makeBatch(); });
   await render(createElement(JudgingModule, {
+    review: judgeProps.review,
     meta: baseMeta, taxonomy: baseTaxonomy, batch: null, batchError: '',
     canUndo: false, undone: null, retry: () => { refreshes++; }, undoBatch: async () => {},
   }));
@@ -387,6 +472,7 @@ test('JudgingModule displays planning failures without retrying them', async t =
   });
   t.mock.method(apiMod.api, 'startJudgeBatch', async () => { starts++; return makeBatch(); });
   await render(createElement(JudgingModule, {
+    review: judgeProps.review,
     meta: baseMeta, taxonomy: baseTaxonomy, batch: null, batchError: '',
     canUndo: false, undone: null, retry: () => {}, undoBatch: async () => {},
   }));

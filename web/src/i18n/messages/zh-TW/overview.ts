@@ -88,6 +88,8 @@ export const overview = {
   healthy: "健康",
   noIssues: "無異常",
   coreWorkspace: "核心工作區",
+  organizeReview: "分類與審閱",
+  sendToAI: "交給 AI 分類",
   undoPlacement: "復原放入",
   deleteCreatedFolders: "刪除自動建立的資料夾",
   placementsUndone: "已收回放好的檔案",

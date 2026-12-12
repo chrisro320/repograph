@@ -10,16 +10,15 @@ export type OverviewModuleId =
   | 'core.catalog'
   | 'core.keyDocs'
   | 'core.inbox'
-  | 'core.pulse'
   | 'plugin.judging'
   | 'pack.units'
   | 'plugin.assistant'
   | 'plugin.panels'
   | 'plugin.extensions';
 
-export type OverviewCardId = 'judging' | 'inbox' | 'units' | 'pulse' | 'assistant' | 'keyDocs' | 'panels';
+export type OverviewCardId = 'judging' | 'inbox' | 'units' | 'assistant' | 'keyDocs' | 'panels';
 
-export const defaultCardOrder: readonly OverviewCardId[] = ['judging', 'inbox', 'units', 'pulse', 'assistant', 'keyDocs', 'panels'];
+export const defaultCardOrder: readonly OverviewCardId[] = ['judging', 'inbox', 'units', 'assistant', 'keyDocs', 'panels'];
 
 export function overviewPanels(meta: Meta): PanelPlugin[] {
   return meta.panels.filter(panel => panel.mounts.includes('overview'));
@@ -122,9 +121,8 @@ export function resolveOverviewModules(input: {
     { id: 'core.space', source: 'core', role: 'core', label: t.overview.contentMap, active: data.zones.length > 0 },
     { id: 'core.catalog', source: 'core', role: 'core', label: t.overview.categoryCatalog, active: true },
     { id: 'core.keyDocs', source: 'core', role: 'core', label: t.overview.keyDocs, active: true },
-    { id: 'core.inbox', source: 'core', role: 'core', label: t.overview.needsDecision, active: true },
-    { id: 'core.pulse', source: 'core', role: 'core', label: t.overview.healthChanges, active: true },
-    { id: 'plugin.judging', source: 'plugin', role: 'workbench', label: meta.judging.label ?? t.overview.fileClassification, active: hasJudging },
+    { id: 'core.inbox', source: 'core', role: 'core', label: t.overview.needsDecision, active: !hasJudging },
+    { id: 'plugin.judging', source: 'plugin', role: 'workbench', label: t.overview.organizeReview, active: hasJudging },
     { id: 'pack.units', source: 'pack', role: 'workbench', label: unitTypes[0]?.label ?? t.overview.projectUnits, active: hasUnits },
     { id: 'plugin.assistant', source: 'plugin', role: 'workbench', label: meta.assistants[0]?.label ?? t.overview.assistant, active: hasAssistant },
     { id: 'plugin.panels', source: 'plugin', role: 'widget', label: t.overview.pluginComponents, active: hasOverviewPanels },
@@ -192,7 +190,7 @@ export function stepCardInOrder(order: readonly OverviewCardId[], visibleIds: re
 }
 
 export interface CoreJumpItem {
-  id: 'assets' | 'docs' | 'tree' | 'hygiene' | 'git';
+  id: 'assets' | 'docs' | 'tree';
   label: string;
   metric: string;
   detail: string;
@@ -204,12 +202,6 @@ export function buildCoreJumps(data: OverviewData, taxonomy: Taxonomy | null): C
   const media = data.totals.kinds.image + data.totals.kinds.model + data.totals.kinds.video + data.totals.kinds.audio;
   const docs = data.totals.kinds.doc;
   const code = data.totals.kinds.code + data.totals.kinds.data;
-  const issues = data.health.broken_refs + data.health.format_mismatches + (data.health.duplicate_groups ?? 0);
-  const findings = [
-    data.health.broken_refs ? t.overview.brokenCount(data.health.broken_refs) : '',
-    data.health.format_mismatches ? t.overview.formatCountPlaces(data.health.format_mismatches) : '',
-    data.health.duplicate_groups ? t.overview.duplicateCount(data.health.duplicate_groups) : '',
-  ].filter(Boolean);
   const assetPending = taxonomy?.counts.assets.suggested ?? 0;
   const docUnjudged = taxonomy?.counts.docs.none ?? 0;
 
@@ -237,16 +229,8 @@ export function buildCoreJumps(data: OverviewData, taxonomy: Taxonomy | null): C
     detail: code > 0 ? t.overview.codeDataCount(code) : t.overview.fileCountFull(data.totals.files),
     to: href('tree'),
   };
-  const hygieneJump: CoreJumpItem = {
-    id: 'hygiene',
-    label: t.overview.healthCleanup,
-    metric: issues > 0 ? t.overview.issueCount(issues) : t.overview.statusGood,
-    detail: findings.join(' · ') || t.overview.noIssuesReported,
-    to: href('hygiene'),
-  };
-
   if (media >= 8 && media * 10 >= data.totals.files) {
-    return [assetsJump, docsJump, treeJump, hygieneJump];
+    return [assetsJump, docsJump, treeJump];
   }
-  return [treeJump, docsJump, assetsJump, hygieneJump];
+  return [treeJump, docsJump, assetsJump];
 }

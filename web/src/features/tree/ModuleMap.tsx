@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
-import { ArrowRight, ChevronRight, FolderTree, Network, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowRight, ChevronRight, FolderTree, Network, SlidersHorizontal } from 'lucide-react';
 import type { BoundaryRule, Meta, ModuleEdge, ModuleGraph, ModuleNode } from '@contract';
 import { api, UserFacingError } from '../../api';
 import { errorMessage, useHeld, useRead } from '../../api/hooks';
@@ -9,6 +9,7 @@ import { Button, Empty, PageHeading, Panel, PanelHeading, Skeleton } from '../..
 import { href } from '../../routes';
 import { AccessNote } from '../../shared/AccessNote';
 import { openAssistant } from '../../shared/assistantStore';
+import { AssistantAction } from '../../shared/AssistantAction';
 import { useBackgroundRead } from '../../shared/backgroundRead';
 import { number, t } from '../../i18n';
 import { PendingStatus, useDelayedPending } from '../../shared/PendingStatus';
@@ -242,7 +243,7 @@ function NodePanel({ graph, node, scope, docs, busy, edit, askable, close, selec
       {node.drill && !node.context && scope !== node.id && <a className="button primary" href={moduleHref(node.id, docs)}>{t.tree.expandModule}<ChevronRight size={16} aria-hidden="true" /></a>}
       {node.paths.length === 1 && <><a className="button quiet" href={href('tree', { path: pathOf(node.paths[0]) })}>{t.tree.showInTree}</a>
         {pathOf(node.paths[0]) && <a className="button quiet" href={href('tree', { path: node.paths[0], tab: 'impact' })}>{t.tree.impact}</a>}</>}
-      {askable && <Button className="quiet" onClick={() => openAssistant([], { kind: 'module', id: node.id }, moduleLabel(node))}><Sparkles size={16} aria-hidden="true" />{t.tree.askAssistant}</Button>}
+      {askable && <AssistantAction onClick={() => openAssistant([], { kind: 'module', id: node.id }, moduleLabel(node))}>{t.tree.askAssistant}</AssistantAction>}
     </div>
     {editable && <section className="module-panel-section">
       <h3>{t.tree.organizeModules}</h3>
@@ -313,7 +314,7 @@ function EdgePanel({ graph, edge, from, to, askable, busy, edit, close }: {
       <p>{rule ? t.tree.ruleStatus(rule.label, rule.enabled) : t.tree.noBoundaryRule}{edge.violations > 0 && <strong>{t.tree.violations(edge.violations)}</strong>}</p>
       <div className="phase-actions"><Button disabled={busy} onClick={() => save(rule)}>{rule ? rule.enabled ? t.tree.disableRule : t.tree.enableRule : t.tree.blockDirection}</Button>
         {rule?.source === 'project' && <Button className="quiet" disabled={busy} onClick={() => void edit(t.tree.removeBoundary, () => api.deleteBoundaryRule(rule.id))}>{t.tree.removeRule}</Button>}</div>
-      {askable && rule && edge.violations > 0 && <Button className="quiet" onClick={() => openAssistant([], { kind: 'rule', id: rule.id }, rule.label)}><Sparkles size={16} aria-hidden="true" />{t.tree.askAssistant}</Button>}
+      {askable && rule && edge.violations > 0 && <AssistantAction onClick={() => openAssistant([], { kind: 'rule', id: rule.id }, rule.label)}>{t.tree.askAssistant}</AssistantAction>}
     </section>
     <section className="module-panel-section"><h3>{t.tree.referenceLocations}</h3>
       {to.paths.map((path, index) => <EdgeExamples key={path} path={path} from={from} docs={graph.docs}

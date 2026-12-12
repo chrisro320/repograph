@@ -1,12 +1,13 @@
 import { t } from '../../i18n';
 import { useLayoutEffect, useState } from 'react';
-import { ArrowUpRight, CircleAlert, Sparkles } from 'lucide-react';
+import { ArrowUpRight, CircleAlert } from 'lucide-react';
 import type { DriftFinding } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useHeld, useRead } from '../../api/hooks';
 import { Button } from '../../design/ui';
 import { href } from '../../routes';
 import { openAssistant } from '../../shared/assistantStore';
+import { AssistantAction } from '../../shared/AssistantAction';
 import { useBackgroundRead } from '../../shared/backgroundRead';
 import { driftCopy } from '../../shared/driftFindings';
 import type { ManageNotice } from '../../shared/manageNotice';
@@ -72,7 +73,7 @@ export function DocDriftBanner({ path, writable, canDismiss, askable, undoing, o
       </li>;
     })}</ul>
     <div className="phase-actions">{canDismiss && <Button disabled={busy || pending || failed} onClick={() => void write()}>{t.docs.acknowledged}</Button>}
-      {askable && <Button className="quiet" onClick={() => openAssistant([], { kind: 'drift', path }, shown.title)}><Sparkles size={16} aria-hidden="true" />{t.docs.askAssistant}</Button>}</div>
+      {askable && <AssistantAction onClick={() => openAssistant([], { kind: 'drift', path }, shown.title)}>{t.docs.askAssistant}</AssistantAction>}</div>
       </aside>}</div>
     </div>
   </>;
