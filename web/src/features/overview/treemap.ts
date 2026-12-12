@@ -122,10 +122,10 @@ export function planOverviewSpace(zones: readonly ZoneSummary[], lens: SpaceLens
 
 export function compositionSegments({ files, kinds: k }: Overview['totals']) {
   if (!files) return [];
-  return [
+  return ([
     { kind: 'media', label: t.overview.mediaFiles, count: k.image + k.model + k.audio + k.video },
     { kind: 'doc', label: t.overview.doc, count: k.doc },
     { kind: 'code', label: t.overview.code, count: k.code },
     { kind: 'data', label: t.overview.dataOther, count: k.data + k.other },
-  ].filter(segment => segment.count > 0).map(segment => ({ ...segment, share: segment.count / files * 100 }));
+  ] as const).filter(segment => segment.count > 0).map(segment => ({ ...segment, share: segment.count / files * 100 }));
 }

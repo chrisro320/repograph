@@ -2,8 +2,8 @@ import { t, number, percent } from '../../i18n';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import {
-  ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, FileText, Folder,
-  GripVertical, List, Pencil, Plus, RefreshCw, RotateCcw, Search, X,
+  ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, CodeXml, Database, EyeOff, Files, FileText, Folder,
+  GripVertical, HardDrive, Images, List, Pencil, Plus, RefreshCw, RotateCcw, Search, X,
 } from 'lucide-react';
 import type { DocSummary, KeyDoc, Meta, Overview as OverviewData, SizeEntry, Taxonomy, ZoneSummary } from '@contract';
 import { api, loadRead, thumbUrl } from '../../api';
@@ -137,6 +137,27 @@ function EditableModuleArea({
   </>;
 }
 
+const compositionIcons = { media: Images, doc: FileText, code: CodeXml, data: Database };
+
+function FileComposition({ totals }: { totals: OverviewData['totals'] }) {
+  const segments = compositionSegments(totals);
+  return <div className="ov-composition" role="group" aria-label={t.overview.fileComposition}>
+    <div className="ov-totals">
+      <span><Files size={16} aria-hidden="true" />{t.overview.fileCount(totals.files)}</span>
+      <span><HardDrive size={16} aria-hidden="true" />{bytes(totals.bytes)}</span>
+    </div>
+    {segments.length > 0 && <div className="ov-breakdown">{segments.map(({ kind, label, count, share }) => {
+      const Icon = compositionIcons[kind];
+      return <div key={kind} className="ov-file-type" data-segment={kind}>
+        <span><Icon size={16} aria-hidden="true" />{label}</span>
+        <b>{number.format(count)}</b>
+        <span className="ov-meter" aria-hidden="true"><i style={{ width: `${share}%` }} /></span>
+        <span className="ov-percent">{percent.format(share / 100)}</span>
+      </div>;
+    })}</div>}
+  </div>;
+}
+
 export default function Overview({ meta, params }: { meta: Meta; params: URLSearchParams }) {
   const { rescan, rescanning } = useRescan();
   const { resource, retry } = useRead('overview', []);
@@ -174,7 +195,6 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
   const tax = classification.taxonomy;
   const eligible = tax ? tax.counts.assets.total + tax.counts.docs.total : 0;
   const classified = tax && eligible ? Math.round((eligible - tax.counts.assets.none - tax.counts.docs.none) / eligible * 100) : null;
-  const segments = compositionSegments(totals);
   const countsFailed = taxonomy.resource.state === 'error' || review.resource.state === 'error';
   const resolved = resolveOverviewModules({
     meta,
@@ -192,7 +212,9 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     setOrderState({ root: meta.repo_root, ids: resetCardOrder(meta.repo_root) });
   };
 
-  const summaryLine = t.overview.summaryLine(totals.files, bytes(totals.bytes), tax && !eligible ? t.overview.noClassifiable : tax && !tax.assets.length && !tax.docs.length ? t.overview.noCategories : t.overview.classified(classified === null ? '—' : percent.format(classified / 100)));
+  const status = tax && !eligible ? t.overview.noClassifiable
+    : tax && !tax.assets.length && !tax.docs.length ? t.overview.noCategories
+      : t.overview.classified(classified === null ? '—' : percent.format(classified / 100));
 
   const judgingProps = {
     meta,
@@ -268,7 +290,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
   const customOrdered = isCustomCardOrder(cardOrder);
 
   return <section className="work-main overview overview-bd2">
-    <PageHeading title={project.name} name={summaryLine} tools={<>
+    <PageHeading title={project.name} name={status} tools={<>
       <Button className="quiet" onClick={rescan} disabled={rescanning}>
         <RefreshCw size={16} className={rescanning ? 'spinning' : ''} aria-hidden="true" />{rescanning ? t.overview.rescanning : t.overview.rescan}
       </Button>
@@ -282,11 +304,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     </>} />
     <div className="ov-toolbar">
       <OverviewSearch zones={zones} keyDocs={project.key_docs} taxonomy={tax} />
-      {segments.length > 0 && <div className="bd2-spec-mini" aria-label={t.overview.fileComposition}>
-        <div className="spec-bar" aria-hidden="true">{segments.map(s => <span key={s.kind} data-segment={s.kind} style={{ flexGrow: s.count }} />)}</div>
-        <div className="spec-legend">{segments.map(s => <span key={s.kind} title={`${s.label} · ${t.overview.fileCount(s.count)}`}>
-          <i data-segment={s.kind} aria-hidden="true" />{s.label} <b>{percent.format(s.share / 100)}</b></span>)}</div>
-      </div>}
+      <FileComposition totals={totals} />
     </div>
 
     {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
@@ -307,26 +325,25 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
   </section>;
 }
 
-const lensLabels: Record<SpaceLens, { label: string; title: string; share: string }> = {
-  size: { label: t.overview.size, title: t.overview.sortSize, share: t.overview.shareSize },
-  structure: { label: t.overview.fileCountLabel, title: t.overview.sortCount, share: t.overview.shareFiles },
-  heat: { label: t.overview.recentChanges, title: t.overview.sortRecent, share: t.overview.shareRecent },
+const lensLabels: Record<SpaceLens, { label: string; title: string; share: string; total: string }> = {
+  size: { label: t.overview.size, title: t.overview.sortSize, share: t.overview.shareSize, total: t.overview.mappedSize },
+  structure: { label: t.overview.fileCountLabel, title: t.overview.sortCount, share: t.overview.shareFiles, total: t.overview.mappedFiles },
+  heat: { label: t.overview.recentChanges, title: t.overview.sortRecent, share: t.overview.shareRecent, total: t.overview.recentChanges },
 };
 
-function tileMetric(tile: SpaceTile, lens: SpaceLens) {
-  return lens === 'heat' ? t.overview.recentAndTotal(tile.recent, tile.files)
-    : t.overview.fileAndSize(tile.files, bytes(tile.bytes));
+function mapMetric({ bytes: size, files, recent }: Pick<SpaceTile, 'bytes' | 'files' | 'recent'>, lens: SpaceLens) {
+  return lens === 'size' ? bytes(size) : t.overview.fileCount(lens === 'heat' ? recent : files);
 }
 
 function tileDetails(tile: SpaceTile, lens: SpaceLens) {
-  return `${tile.label} · ${tile.role ? roles[tile.role] : t.overview.combinedZones} · ${tileMetric(tile, lens)} · ${lensLabels[lens].share} ${percent.format(tile.share / 100)}`;
+  const metric = lens === 'heat' ? t.overview.recentAndTotal(tile.recent, tile.files) : t.overview.fileAndSize(tile.files, bytes(tile.bytes));
+  return `${tile.label} · ${tile.role ? roles[tile.role] : t.overview.combinedZones} · ${metric} · ${lensLabels[lens].share} ${percent.format(tile.share / 100)}`;
 }
 
 function ActiveSpace({ data, space, meta, params, mode }: { data: OverviewData; space: OverviewSpace; meta: Meta; params: URLSearchParams; mode: string | null }) {
   const chart = useRef<HTMLDivElement>(null);
   const lensView = useRef<HTMLDivElement>(null);
   const [aspect, setAspect] = useState(0);
-  const [hovered, setHovered] = useState<number | null>(null), [focused, setFocused] = useState<number | null>(null);
   const { lens } = space;
   const hasZones = space.active.length > 0;
   useSwitchMotion(lensView, lens);
@@ -343,15 +360,11 @@ function ActiveSpace({ data, space, meta, params, mode }: { data: OverviewData; 
     return () => observer.disconnect();
   }, [hasZones]);
   const tiles = useMemo(() => aspect ? layoutTreemap(space.tiles, aspect) : [], [space.tiles, aspect]);
-  const highlighted = tiles[hovered ?? focused ?? -1];
   const listOpen = mode === 'all' || mode === 'rest';
   const overviewAt = (zones?: string) => withOverviewParams(params, { zones: zones ?? null, lens: lensParam(lens) ?? null });
   const choose = (next: SpaceLens) => { window.location.hash = withOverviewParams(params, { zones: mode ?? null, lens: lensParam(next) ?? null }); };
-  const summary = lens === 'heat'
-    ? t.overview.activeHeatSummary(space.ranked, space.activeRecent)
-    : t.overview.activeSummary(space.active.length, space.activeFiles, bytes(space.activeBytes));
+  const total = { files: space.activeFiles, bytes: space.activeBytes, recent: space.activeRecent };
   const rest = space.hiddenRemainder;
-  const restSlot = useMemo(() => spaceLenses.some(key => planOverviewSpace(data.zones, key).hiddenRemainder), [data.zones]);
   return <section className="treemap-wrap" aria-labelledby="overview-map">
     <div className="bd2-section-head tm-head">
       <h2 id="overview-map">{space.allHidden ? t.overview.projectMap : t.overview.contentMap}</h2>
@@ -359,35 +372,32 @@ function ActiveSpace({ data, space, meta, params, mode }: { data: OverviewData; 
         {spaceLenses.map(key => <button key={key} type="button" aria-pressed={lens === key} title={lensLabels[key].title}
           onClick={() => choose(key)}>{lensLabels[key].label}</button>)}
       </SlidingSelection>}
-      <span className="tm-readout" aria-live="polite">{highlighted ? tileDetails(highlighted, lens) : summary}</span>
       <button className="bd2-quiet" type="button" aria-expanded={listOpen} aria-controls="overview-zone-list"
         onClick={() => { window.location.hash = overviewAt(listOpen ? undefined : 'all'); }}>
         <List size={16} aria-hidden="true" />{t.overview.allZoneCount(data.zones.length)}<ChevronDown size={14} aria-hidden="true" />
       </button>
     </div>
     {hasZones ? <div ref={lensView}>
-      <div className="treemap" ref={chart}>{space.tiles.length ? tiles.map((tile, i) => {
+      <div className="tm-total" aria-live="polite">{lensLabels[lens].total} <b>{mapMetric(total, lens)}</b></div>
+      <div className="treemap" ref={chart}>{space.tiles.length ? tiles.map(tile => {
         const { x, y, w, h } = tile;
-        const details = tileDetails(tile, lens);
-        const rel = `${Math.max(2, Math.min(100, tile.share)).toFixed(1)}%`;
-        return <a key={tile.id === null ? 'rest' : `zone:${tile.id}`} className="tm-cell" href={tile.to} aria-label={details} title={details}
-          style={{ '--x': `${x}%`, '--y': `${y}%`, '--w': `${w}%`, '--h': `${h}%`, '--rel': rel } as CSSProperties}
-          onPointerEnter={() => setHovered(i)} onPointerLeave={() => setHovered(null)} onFocus={() => setFocused(i)} onBlur={() => setFocused(null)}>
-          <div className={`tm-face ${tile.kind === 'image' ? 'has-img' : tile.kind === 'muted' ? 'muted-tile' : tile.kind}${tile.share >= 15 ? ' big' : ''}`}>
+        return <a key={tile.id === null ? 'rest' : `zone:${tile.id}`} className="tm-cell" href={tile.to} aria-label={tileDetails(tile, lens)}
+          style={{ '--x': `${x}%`, '--y': `${y}%`, '--w': `${w}%`, '--h': `${h}%` } as CSSProperties}>
+          <div className={`tm-face ${tile.cover ? 'has-img' : tile.kind === 'muted' ? 'muted-tile' : tile.kind}`}>
             {tile.cover && <ContactImage path={tile.cover.path} kind="image" mtime={tile.cover.mtime} w={640} eager />}
-            <div className="tm-copy"><span className="tm-badge">{tile.role ? roles[tile.role] : t.overview.combinedZones}</span>
-              <strong className="tm-title">{tile.label}</strong><span className="tm-sub">{tileMetric(tile, lens)}</span>
+            <div className="tm-copy">
+              <span>{tile.role ? roles[tile.role] : t.overview.combinedZones}{lens === 'size' && ` · ${t.overview.fileCount(tile.files)}`}</span>
+              <strong title={tile.label}>{tile.label}</strong>
             </div>
-            <span className={`tm-share${tile.share < 15 ? ' mobile-only' : ''}`}>{percent.format(tile.share / 100)}</span>
-            <span className="tm-mobile-bar" aria-hidden="true"><i /></span>
+            <div className="tm-amount"><b>{mapMetric(tile, lens)}</b><span>{percent.format(tile.share / 100)}</span></div>
+            <ArrowRight className="tm-corner" size={20} aria-hidden="true" />
           </div>
         </a>;
       }) : <Empty title={t.overview.noRecentFiles} />}</div>
-      {rest ? <a className="tm-remainder-bar" href={overviewAt('rest')}>
-        <span>{t.overview.otherZoneSummary(<strong>{t.overview.otherZones(rest.count, lens === 'heat')}</strong>, lens === 'heat'
-          ? t.overview.recentFileCount(rest.recent) : t.overview.fileAndSize(rest.files, bytes(rest.bytes)), lensLabels[lens].share, percent.format(rest.share / 100))}</span>
-        <span className="tm-remainder-cta">{t.overview.viewAll}<ArrowRight size={14} aria-hidden="true" /></span>
-      </a> : restSlot && <div className="tm-remainder-bar tm-remainder-slot" aria-hidden="true"><span>&nbsp;</span></div>}
+      {rest && <a className="tm-remainder-bar" href={overviewAt('rest')}>
+        <Folder size={16} aria-hidden="true" />{t.overview.remainingZones(rest.count)}
+        <b>{mapMetric(rest, lens)}</b><span>{percent.format(rest.share / 100)}</span><ChevronRight size={16} aria-hidden="true" />
+      </a>}
     </div> : <Empty title={t.overview.noZones} />}
     <HiddenStrip zones={space.hidden} hotspots={data.ephemeral_hotspots} totalBytes={data.totals.bytes} allZones={overviewAt('all')} />
     <SkippedFolders dirs={data.ignored_dirs} meta={meta} />
@@ -410,15 +420,17 @@ function HiddenStrip({ zones, hotspots, totalBytes, allZones }: { zones: ZoneSum
   const shownFiles = folders.reduce((sum, f) => sum + f.files, 0);
   const shownBytes = folders.reduce((sum, f) => sum + f.bytes, 0);
   const partial = shownFiles < files || shownBytes < size;
+  const share = totalBytes ? size / totalBytes : 0;
   return <>
-    <div className="eph-strip">
-      <span className="eph-pill">{t.overview.hiddenFiles(bytes(size), percent.format(totalBytes ? size / totalBytes : 0))}</span>
-      <span className="eph-summary">{t.overview.hiddenSummary(files, largest && t.overview.largest(
-        <a href={largest.to}>{t.overview.labelSize(<bdi>{largest.label}</bdi>, bytes(largest.bytes))}</a>))}</span>
-      <button type="button" className="bd2-quiet" aria-expanded={open} aria-controls="overview-space-detail" onClick={() => setOpen(!open)}>
-        {open ? t.overview.collapseDetails : t.overview.expandDetails}</button>
-    </div>
+    <button type="button" className="tm-hidden" aria-expanded={open} aria-controls="overview-space-detail" onClick={() => setOpen(!open)}>
+      <EyeOff size={20} aria-hidden="true" /><strong>{t.overview.hiddenFiles}</strong>
+      <b>{t.overview.fileCount(files)}</b><b>{bytes(size)}</b>
+      <span className="ov-meter" aria-hidden="true"><i style={{ width: `${share * 100}%` }} /></span>
+      <span className="tm-hidden-share">{t.overview.projectShare} <b>{percent.format(share)}</b></span>
+      <ChevronDown size={16} aria-hidden="true" />
+    </button>
     {open && <div className="eph-drawer" id="overview-space-detail" ref={drawerExit}>
+      <strong>{t.overview.hiddenReason}</strong>
       <div className="eph-drawer-head">
         <span>{partial
           ? t.overview.largestLocations(folders.length, shownFiles, files, bytes(shownBytes), bytes(size))
@@ -426,7 +438,7 @@ function HiddenStrip({ zones, hotspots, totalBytes, allZones }: { zones: ZoneSum
         <a href={allZones}>{t.overview.viewAllZones}</a>
       </div>
       {folders.map((f, i) => <a key={`${i}:${f.path}`} href={f.to}>
-        <span title={f.label}>{f.label}</span><small>{t.overview.fileAndSize(f.files, bytes(f.bytes))}</small>
+        <span>{f.label}</span><small>{t.overview.fileAndSize(f.files, bytes(f.bytes))}</small>
         <i aria-hidden="true"><i style={{ width: `${largest.bytes ? f.bytes / largest.bytes * 100 : 0}%` }} /></i>
       </a>)}
     </div>}
