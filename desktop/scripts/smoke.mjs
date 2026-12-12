@@ -10,9 +10,9 @@ assert(executable && screenshots && process.argv.length === 4,
   'Usage: node desktop/scripts/smoke.mjs <packaged executable> <screenshot directory>');
 
 const labels = {
-  en: ['Key documents', 'Gallery', 'Document shelf'],
-  'zh-CN': ['核心文档', '资产画廊', '文档书架'],
-  'zh-TW': ['核心文件', '資產畫廊', '文件書架'],
+  en: ['Pinned documents', 'Gallery', 'Document shelf'],
+  'zh-CN': ['已置顶文档', '资产画廊', '文档书架'],
+  'zh-TW': ['已釘選文件', '資產畫廊', '文件書架'],
 };
 const projectName = 'Ternline Field Atlas';
 const appImage = process.platform === 'linux' && executable.endsWith('.AppImage');
