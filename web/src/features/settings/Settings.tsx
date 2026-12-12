@@ -142,7 +142,7 @@ function Appearance() {
       <div className="appearance-options">
         {(Object.keys(skinNames) as Skin[]).map(key => <label key={key} className="appearance-option">
           <input className="visually-hidden" type="radio" name="appearance-skin" value={key} checked={skin === key} onChange={() => chooseSkin(key)} />
-          <span className="appearance-sample appearance-material theme-scope" data-theme={theme} data-material={key} aria-hidden="true">
+          <span className="appearance-sample appearance-material theme-scope" data-theme={theme} data-skin={key} aria-hidden="true">
             <i />
           </span>
           <span>{skinNames[key]}</span>

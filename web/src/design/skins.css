@@ -1,15 +1,15 @@
-:root[data-skin='satin'][data-theme='paper'] {
+:is(:root, .theme-scope)[data-skin='satin'][data-theme='paper'] {
   --sheen: linear-gradient(180deg, #ffffffc7, #ffffff00 48%, #6b4a2a0d);
-  --ambient: radial-gradient(130% 80% at 50% -18%, #fffaf1, transparent 62%);
+  --ambient: linear-gradient(124deg, #e7dfd1, #faf6ec 24%, #f3ede2 43%, #e8dfd3 68%, #f6f1e7 94%);
   --bevel: inset 0 1px 0 #ffffffeb, inset 0 -1px 0 #32231014;
   --press: #3223102e;
   --elevation-1: 0 1px 1px #3223101c, 0 4px 10px #32231014;
   --elevation-2: 0 1px 2px #32231021, 0 10px 24px #3223101a;
   --elevation-3: 0 2px 4px #32231024, 0 22px 48px #3223102b;
 }
-:root[data-skin='satin'][data-theme='stone'] {
+:is(:root, .theme-scope)[data-skin='satin'][data-theme='stone'] {
   --sheen: linear-gradient(180deg, #ffffff17, #ffffff00 48%, #0000001f);
-  --ambient: radial-gradient(130% 80% at 50% -18%, #272b35, transparent 62%);
+  --ambient: linear-gradient(124deg, #121419, #292d35 24%, #191c22 43%, #121419 68%, #20242b 94%);
   --bevel: inset 0 1px 0 #ffffff1a, inset 0 -1px 0 #00000059;
   --press: #00000073;
   --elevation-1: 0 1px 1px #0000004d, 0 4px 12px #0000003d;
@@ -29,8 +29,8 @@
 :root[data-skin='satin'] .atlas-switch > .sliding-capsule { background: var(--sheen), var(--raised-solid); box-shadow: var(--card-shadow); }
 :root[data-skin='satin'] .sliding-selection:not([data-look], .atlas-switch) > .sliding-capsule { background-image: var(--sheen); box-shadow: inset var(--selection-marker-size) 0 var(--selection-marker), var(--card-shadow); }
 
-:root[data-translucent] {
-  --glass-blur: blur(20px) saturate(1.5);
+:root[data-translucent], .theme-scope:is([data-skin='glass'], [data-skin='smoked'], [data-skin='crystal']) {
+  --glass-blur: blur(20px) saturate(1.15);
   --glass-pane: var(--surface-solid);
   --glass-side-pane: var(--side-solid);
   --glass-raised-pane: var(--raised-solid);
@@ -50,7 +50,7 @@
   --glass-control-hover: color-mix(in srgb, var(--glass-raised-pane) var(--glass-hover-alpha), transparent);
   --glass-ring: color-mix(in srgb, var(--accent) 48%, transparent);
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
-  --grain-strength: .35;
+  --grain-strength: .22;
   --wash: color-mix(in srgb, var(--ink) 7%, transparent);
   --line: color-mix(in srgb, var(--ink) 12%, transparent);
   --line-strong: color-mix(in srgb, var(--ink) 22%, transparent);
@@ -76,22 +76,16 @@
   --backdrop: #07080b8c;
 }
 
-:root[data-skin='glass'][data-theme='paper'] {
+:is(:root, .theme-scope)[data-skin='glass'][data-theme='paper'] {
   --bevel: inset 0 1px 0 #ffffffb3;
-  --ambient:
-    radial-gradient(1100px 760px at 6% -8%, #f1cbb5 0, transparent 62%),
-    radial-gradient(980px 720px at 104% 4%, #cddcea 0, transparent 58%),
-    radial-gradient(1200px 900px at 58% 112%, #d6e3cc 0, transparent 60%);
+  --ambient: url('./backdrops/frost-paper.webp') center / 100% 100% no-repeat;
 }
-:root[data-skin='glass'][data-theme='stone'] {
+:is(:root, .theme-scope)[data-skin='glass'][data-theme='stone'] {
   --bevel: inset 0 1px 0 #ffffff17;
-  --ambient:
-    radial-gradient(1100px 760px at 4% -10%, #4a2b26 0, transparent 60%),
-    radial-gradient(1000px 760px at 104% 0%, #1c3245 0, transparent 58%),
-    radial-gradient(1200px 900px at 56% 114%, #1d3226 0, transparent 60%);
+  --ambient: url('./backdrops/frost-stone.webp') center / 100% 100% no-repeat;
 }
 
-:root[data-skin='smoked'][data-theme='paper'] {
+:is(:root, .theme-scope)[data-skin='smoked'][data-theme='paper'] {
   --glass-blur: blur(14px) saturate(1.2) brightness(.94);
   --glass-pane: color-mix(in srgb, var(--surface-solid) 84%, #5a4433);
   --glass-side-pane: color-mix(in srgb, var(--side-solid) 82%, #5a4433);
@@ -103,14 +97,11 @@
   --glass-float-alpha: 84%;
   --glass-control-alpha: 46%;
   --glass-hover-alpha: 72%;
-  --grain-strength: .5;
+  --grain-strength: .17;
   --bevel: inset 0 1px 0 #ffffffa6, inset 0 0 0 1px #ffffff2e, inset 0 -1px 0 #3a28181a;
-  --ambient:
-    radial-gradient(1100px 760px at 6% -8%, #e4a982 0, transparent 62%),
-    radial-gradient(980px 720px at 104% 4%, #b1c2d1 0, transparent 58%),
-    radial-gradient(1200px 900px at 58% 112%, #c8bd92 0, transparent 60%);
+  --ambient: url('./backdrops/smoke-paper.webp') center / 100% 100% no-repeat;
 }
-:root[data-skin='smoked'][data-theme='stone'] {
+:is(:root, .theme-scope)[data-skin='smoked'][data-theme='stone'] {
   --glass-blur: blur(16px) saturate(1.35) brightness(.8);
   --glass-pane: #0c0d11;
   --glass-side-pane: #0a0b0e;
@@ -122,16 +113,13 @@
   --glass-float-alpha: 80%;
   --glass-control: color-mix(in srgb, #fff 4%, transparent);
   --glass-control-hover: color-mix(in srgb, #fff 9%, transparent);
-  --grain-strength: .55;
+  --grain-strength: .21;
   --bevel: inset 0 1px 0 #ffffff29, inset 0 0 0 1px #ffffff0f, inset 0 -1px 0 #00000080;
-  --ambient:
-    radial-gradient(1100px 780px at 4% -10%, #772b20 0, transparent 60%),
-    radial-gradient(1000px 760px at 104% 0%, #1a3652 0, transparent 58%),
-    radial-gradient(1200px 900px at 60% 114%, #5c3514 0, transparent 60%);
+  --ambient: url('./backdrops/smoke-stone.webp') center / 100% 100% no-repeat;
 }
 
-:root[data-skin='crystal'][data-theme='paper'] {
-  --glass-blur: blur(10px) saturate(1.8) brightness(1.04);
+:is(:root, .theme-scope)[data-skin='crystal'][data-theme='paper'] {
+  --glass-blur: blur(10px) saturate(1.18) brightness(1.04);
   --glass-pane: #fff;
   --glass-side-pane: #fff;
   --glass-raised-pane: #fff;
@@ -142,17 +130,13 @@
   --glass-float-alpha: 70%;
   --glass-control-alpha: 34%;
   --glass-hover-alpha: 60%;
-  --grain-strength: .2;
+  --grain-strength: .09;
   --line: color-mix(in srgb, var(--ink) 10%, transparent);
-  --bevel: inset 1px 1px 0 #ffffffeb, inset -1px -1px 0 #7d8fb033, inset 0 2px 0 #8fd6ee5c, inset 0 -2px 0 #e7a3cf40, inset 0 0 0 1px #ffffff80, inset 0 0 18px #ffffff6b;
-  --ambient:
-    radial-gradient(1100px 760px at 6% -8%, #f3c9b2 0, transparent 60%),
-    radial-gradient(980px 720px at 104% 4%, #b8d9f0 0, transparent 58%),
-    radial-gradient(1200px 900px at 58% 112%, #d9c8f0 0, transparent 60%),
-    radial-gradient(760px 520px at 40% 42%, #fff7ea 0, transparent 70%);
+  --bevel: inset 1px 1px 0 #ffffffeb, inset -1px -1px 0 #7d8fb033, inset 0 2px 0 #b9d9ec40, inset 0 0 18px #ffffff6b;
+  --ambient: url('./backdrops/crystal-paper.webp') center / 100% 100% no-repeat;
 }
-:root[data-skin='crystal'][data-theme='stone'] {
-  --glass-blur: blur(10px) saturate(1.7) brightness(1.12);
+:is(:root, .theme-scope)[data-skin='crystal'][data-theme='stone'] {
+  --glass-blur: blur(10px) saturate(1.12) brightness(1.06);
   --glass-pane: #34405a;
   --glass-side-pane: #2a3346;
   --glass-raised-pane: #3c4964;
@@ -163,12 +147,9 @@
   --glass-float-alpha: 72%;
   --glass-control: color-mix(in srgb, #fff 6%, transparent);
   --glass-control-hover: color-mix(in srgb, #fff 12%, transparent);
-  --grain-strength: .3;
-  --bevel: inset 1px 1px 0 #ffffff4d, inset -1px -1px 0 #00000066, inset 0 2px 0 #6fd3f038, inset 0 -2px 0 #e57fc229, inset 0 0 0 1px #ffffff1a, inset 0 0 22px #9fc4ff1f;
-  --ambient:
-    radial-gradient(1100px 780px at 4% -10%, #24406e 0, transparent 60%),
-    radial-gradient(1000px 760px at 104% 0%, #4a2150 0, transparent 58%),
-    radial-gradient(1200px 900px at 56% 114%, #11454b 0, transparent 60%);
+  --grain-strength: .12;
+  --bevel: inset 1px 1px 0 #ffffff42, inset -1px -1px 0 #00000066, inset 0 2px 0 #a8ceef29, inset 0 0 22px #9fc4ff1a;
+  --ambient: url('./backdrops/crystal-stone.webp') center / 100% 100% no-repeat;
 }
 
 :root:is([data-translucent], [data-skin='satin']) body::before { content: ''; position: fixed; inset: 0; z-index: var(--z-behind); pointer-events: none; background: var(--ambient), var(--paper); }
