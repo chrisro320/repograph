@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { number } from '../../locale';
 
 export const app = {
-  hoverTrial: { title: '比較懸浮預覽', A: '原地放大', B: '兩段放大', C: '上下對照' },
   documentTitle: 'Repograph — 專案典藏',
   metaDescription: 'Repograph 本機專案典藏圖錄',
   windowTitle: (section: string, repo: string) => `${section} · ${repo} — Repograph`,

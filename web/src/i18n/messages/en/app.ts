@@ -3,7 +3,6 @@ import { conjunction, count, plural } from '../../locale';
 import type { Messages } from '../../types';
 
 export const app: Messages['app'] = {
-  hoverTrial: { title: 'Compare hover previews', A: 'Center', B: 'Two-stage', C: 'Compare' },
   documentTitle: 'Repograph',
   metaDescription: 'Repograph local project catalog',
   windowTitle: (section: string, repo: string) => `${section} · ${repo} — Repograph`,

@@ -12,13 +12,6 @@ test('centered previews enlarge around the thumbnail rather than the viewport', 
   assert.ok(frame.width > box.width && frame.height > box.height);
 });
 
-test('comparison keeps the thumbnail visible and flips near the top edge', () => {
-  const top = mediaFrame(box, 1200, 900, 'above', 1);
-  assert.equal(top.y + top.height, box.top - 8);
-  const low = mediaFrame({ ...box, top: 12 }, 1200, 900, 'above', 1);
-  assert.equal(low.y, 12 + box.height + 8);
-});
-
 test('search hugs the thumbnail and flips left only when needed', () => {
   const thumb = { left: 32, top: 210, width: 36, height: 36 };
   const right = mediaFrame(thumb, 320, 600, 'beside', 1);
@@ -29,7 +22,7 @@ test('search hugs the thumbnail and flips left only when needed', () => {
 });
 
 test('frames stay within viewport gutters for wide, tall and clipped sources', () => {
-  for (const placement of ['center', 'above', 'beside'] as const) {
+  for (const placement of ['center', 'beside'] as const) {
     for (const ratio of [.1, .75, 1, 1.78, 6]) {
       for (const left of [-40, 85, 275]) for (const top of [-45, 120, 330]) {
         const frame = mediaFrame({ ...box, top, left }, 340, 390, placement, ratio);

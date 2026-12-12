@@ -1,10 +1,9 @@
-import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent, ReactNode, RefObject } from 'react';
 import { AudioLines, Box, FileText } from 'lucide-react';
 import type { MediaKind } from '@contract';
 import { ModelThumbnail } from './ModelThumbnail';
 import { ContactImage } from './previews';
-import { HoverModeContext } from './HoverTrial';
 import { dockFrame, mediaFrame } from './hoverGeometry';
 import type { Placement } from './hoverGeometry';
 import './hoverPreview.css';
@@ -139,7 +138,6 @@ function position(node: HTMLDivElement, anchor: HTMLElement, placement: Placemen
     node.style.left = `${frame.x}px`;
     node.style.top = `${frame.y}px`;
     node.style.setProperty('--zoom-start', `${start}`);
-    node.style.setProperty('--zoom-lift', `${Math.min(.98, start * 1.24)}`);
     node.style.setProperty('--zoom-x', `${box.left + box.width / 2 - frame.x - frame.width / 2}px`);
     node.style.setProperty('--zoom-y', `${box.top + box.height / 2 - frame.y - frame.height / 2}px`);
     return;
@@ -162,9 +160,7 @@ export function HoverPreview({ anchor, open = true, surface, onPointerLeave, med
   const local = useRef<HTMLDivElement>(null);
   const ref = surface ?? local;
   const expanded = !media;
-  const mode = useContext(HoverModeContext);
-  const placement = expanded ? 'set' : beside ? 'beside' : dock ? 'dock' : mode === 'C' ? 'above' : 'center';
-  const staged = placement === 'center' && mode === 'B';
+  const placement = expanded ? 'set' : beside ? 'beside' : dock ? 'dock' : 'center';
   const [present, setPresent] = useState(open);
   useLayoutEffect(() => {
     const node = ref.current;
@@ -177,8 +173,6 @@ export function HoverPreview({ anchor, open = true, surface, onPointerLeave, med
       void Promise.allSettled(animations.map(animation => animation.finished)).then(() => { if (active) setPresent(false); });
       return () => { active = false; };
     }
-    node.toggleAttribute('data-lift', staged);
-    const timer = staged ? window.setTimeout(() => node.removeAttribute('data-lift'), 380) : undefined;
     const place = () => position(node, anchor, placement);
     if (placement !== 'set') place();
     if (!node.matches(':popover-open')) node.showPopover();
@@ -190,15 +184,14 @@ export function HoverPreview({ anchor, open = true, surface, onPointerLeave, med
     if (group) observer.observe(group);
     window.addEventListener('resize', place);
     return () => {
-      clearTimeout(timer);
       observer.disconnect();
       window.removeEventListener('resize', place);
     };
-  }, [anchor, placement, staged, open, present, ref]);
+  }, [anchor, placement, open, present, ref]);
   if (open && !present) setPresent(true);
   if (!present) return null;
   const thumbnail = placement === 'dock' ? anchor.querySelector<HTMLImageElement>('img')?.currentSrc : undefined;
-  return <div ref={ref} key={staged ? 'staged' : placement} className="hover-preview" popover="manual" data-expanded={expanded || undefined} data-placement={placement}
+  return <div ref={ref} key={placement} className="hover-preview" popover="manual" data-expanded={expanded || undefined} data-placement={placement}
     aria-hidden={!expanded || undefined} aria-label={label} role={expanded ? 'region' : undefined} inert={!open} onPointerLeave={onPointerLeave}>
     {media ? <HoverPreviewMedia media={media} thumbnail={thumbnail} /> : <div className="hover-preview-content">{children}</div>}
     {beside && media && <span className="hover-preview-caption">{label ?? media.path.split('/').at(-1)}</span>}

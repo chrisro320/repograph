@@ -1,13 +1,12 @@
 import { t } from '../../i18n';
 import type { KeyboardEventHandler, MouseEvent, MouseEventHandler } from 'react';
-import { useContext, useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { Check, ShoppingBasket } from 'lucide-react';
 import type { AssetItem, SetRef } from '@contract';
 import { useRead } from '../../api/hooks';
 import { StatusDot } from '../../design/ui';
 import { cardContext } from '../../shared/contextMenuSupport';
 import { HoverPreview, useHoverPreview } from '../../shared/HoverPreview';
-import { HoverModeContext } from '../../shared/HoverTrial';
 import { Failure } from '../../shared/ui';
 import { basketCount } from '../../shared/objectBasket';
 import { SetThumb } from '../../shared/SetThumb';
@@ -120,8 +119,7 @@ function ExpandedSet({ set, cover, origin, memberHref, rememberOrigin, open, hol
   rememberOrigin: PlateProps['rememberOrigin']; open: boolean; hold: () => (() => void) | undefined;
 }) {
   const { resource, retry } = useRead('set', [set.id]);
-  const dockMode = useContext(HoverModeContext) === 'A';
-  const member = useHoverPreview<HTMLSpanElement>(open, 160, dockMode);
+  const member = useHoverPreview<HTMLSpanElement>(open, 160, true);
   const handoff = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => handoff.current?.abort(), []);
   const matching = set.matching_members ? new Set(set.matching_members) : null;
@@ -164,7 +162,7 @@ function ExpandedSet({ set, cover, origin, memberHref, rememberOrigin, open, hol
       {resource.state === 'loading' && <p className="set-hover-status" role="status">{t.assets.sets.loadingMembers}</p>}
       {resource.state === 'error' && <Failure error={resource.error} retry={retry} />}
     </div>
-    {open && member.preview && aimed && <HoverPreview {...member.preview} media={aimed} dock={dockMode} />}
+    {open && member.preview && aimed && <HoverPreview {...member.preview} media={aimed} dock />}
   </div>;
 }
 

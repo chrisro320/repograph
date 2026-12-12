@@ -22,7 +22,6 @@
 }
 .hover-preview[data-placement='center'] { --rest-scale: var(--zoom-start); --rest-offset: var(--zoom-x) var(--zoom-y); }
 .hover-preview:not([data-expanded]):popover-open { scale: 1; translate: 0 0; transition-duration: 200ms, 300ms, 300ms, 300ms, 300ms; }
-.hover-preview[data-lift]:popover-open { scale: var(--zoom-lift); translate: var(--zoom-x) var(--zoom-y); }
 @starting-style {
   .hover-preview:not([data-expanded]):popover-open { scale: var(--rest-scale); translate: var(--rest-offset); }
 }
