@@ -2,7 +2,7 @@
   "name": "repograph-desktop",
   "productName": "Repograph",
   "desktopName": "Repograph.desktop",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "Local project overview and organizer",
   "author": "Repograph contributors",
