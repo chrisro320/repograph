@@ -1,4 +1,5 @@
 import { useEffect, useId } from 'react';
+import { pointerTooltip } from './tooltipGeometry';
 import './tooltip.css';
 
 const keyHint = /\s*[（(](?:(?:快捷鍵|快捷键|shortcut)\s*)?((?:(?:Ctrl|Control|Alt|Shift|Meta)\s*\+\s*|⌘)*(?:[A-Z0-9↑↓←→＋−/?]|Enter|Space|Esc(?:ape)?|Tab|Delete|Backspace|Home|End|F\d{1,2}))[）)]$/i;
@@ -33,7 +34,22 @@ function redundant(anchor: HTMLElement, title: string) {
 
 const restDelay = 500, graceDelay = 80, warmWindow = 300;
 
-function place(tip: HTMLElement, anchor: HTMLElement) {
+function place(tip: HTMLElement, anchor: HTMLElement, pointer: { x: number; y: number } | null) {
+  tip.toggleAttribute('data-pointer', !!pointer);
+  if (pointer) {
+    const width = tip.offsetWidth;
+    const height = Math.max(tip.offsetHeight, tip.scrollHeight + tip.offsetHeight - tip.clientHeight);
+    const frame = pointerTooltip(pointer, { width, height }, {
+      width: document.documentElement.clientWidth, height: document.documentElement.clientHeight,
+    });
+    tip.style.visibility = frame.maxHeight < 12 ? 'hidden' : '';
+    tip.style.maxBlockSize = `${frame.maxHeight}px`;
+    tip.style.left = `${frame.x}px`;
+    tip.style.top = `${frame.y}px`;
+    return;
+  }
+  tip.style.removeProperty('max-block-size');
+  tip.style.removeProperty('visibility');
   const rect = anchor.getBoundingClientRect();
   const gap = 8, width = tip.offsetWidth, height = tip.offsetHeight;
   const maxX = document.documentElement.clientWidth - gap - width, maxY = window.innerHeight - gap - height;
@@ -56,11 +72,12 @@ export function AnchorTooltip() {
     let anchor: HTMLElement | null = null, pending: HTMLElement | null = null, timer = 0, warmUntil = 0;
     let title = '', previousDescription: string | null = null;
     let fallbackName: string | null = null, quiet = false;
+    let pointer: { x: number; y: number } | null = null;
     const observer = new MutationObserver(changed);
     const sizes = new ResizeObserver(() => {
       if (!anchor) return;
       if (!anchor.getClientRects().length) hide();
-      else if (!quiet) place(tip, anchor);
+      else if (!quiet) place(tip, anchor, pointer);
     });
     const watch = () => {
       if (!anchor) return;
@@ -94,7 +111,7 @@ export function AnchorTooltip() {
       if (!quiet) {
         describe(tip, anchor, title);
         linkDescription();
-        place(tip, anchor);
+        place(tip, anchor, pointer);
       }
       watch();
     }
@@ -116,6 +133,7 @@ export function AnchorTooltip() {
     }
     function hide() {
       release();
+      pointer = null;
       if (tip.matches(':popover-open')) tip.hidePopover();
     }
     function show(next: HTMLElement) {
@@ -142,7 +160,7 @@ export function AnchorTooltip() {
       if (tip.parentElement !== host) host.append(tip);
       tip.toggleAttribute('data-moving', moving);
       if (!tip.matches(':popover-open')) tip.showPopover();
-      place(tip, next);
+      place(tip, next, pointer);
       sizes.observe(tip);
     }
     const titled = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>('[title]') : null;
@@ -163,9 +181,16 @@ export function AnchorTooltip() {
       if (event.pointerType === 'touch' || event.buttons) return;
       const next = titled(event.target);
       if (next && (next === anchor || next.title && next !== titled(event.relatedTarget))) {
+        pointer = { x: event.clientX, y: event.clientY };
         aim(next, false);
+        if (anchor === next && !quiet) place(tip, next, pointer);
       }
     }, options);
+    window.addEventListener('pointermove', event => {
+      if (!pointer || event.pointerType === 'touch' || event.buttons || !(anchor || pending)) return;
+      pointer = { x: event.clientX, y: event.clientY };
+      if (anchor && !quiet) place(tip, anchor, pointer);
+    }, { ...options, passive: true });
     window.addEventListener('pointerout', event => {
       const previous = anchor ?? pending;
       if (event.pointerType === 'touch' || !previous || titled(event.target) !== previous) return;
@@ -177,7 +202,9 @@ export function AnchorTooltip() {
       } else hide();
     }, options);
     window.addEventListener('focusin', event => {
+      pointer = null;
       aim(event.target instanceof Element && event.target.matches(':focus-visible') ? titled(event.target) : null, true);
+      if (anchor && !quiet) place(tip, anchor, null);
     }, options);
     window.addEventListener('focusout', hide, options);
     window.addEventListener('pointerdown', hide, options);

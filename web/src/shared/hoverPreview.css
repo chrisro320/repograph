@@ -26,6 +26,18 @@
 @starting-style {
   .hover-preview:not([data-expanded]):popover-open { scale: var(--rest-scale); translate: var(--rest-offset); }
 }
+.hover-preview[data-placement='dock'], .hover-preview[data-placement='dock']:popover-open {
+  scale: 1;
+  translate: none;
+  transition: opacity 140ms var(--spring-snappy), display 140ms allow-discrete, overlay 140ms allow-discrete;
+}
+@starting-style {
+  .hover-preview[data-placement='dock']:popover-open { scale: 1; translate: none; }
+}
+.hover-preview[data-placement='dock'] .hover-preview-media > * { grid-area: 1 / 1; }
+.hover-preview[data-placement='dock'] .hover-preview-media > img[hidden] { display: none; }
+.hover-preview[data-placement='dock'] .hover-preview-thumbnail ~ .contact-missing[aria-busy] { display: none; }
+.hover-preview[data-placement='dock'] .hover-preview-media:has(> img:not(.hover-preview-thumbnail):not([hidden])) > .hover-preview-thumbnail { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .hover-preview:not([data-expanded]) { transition: none; }
 }

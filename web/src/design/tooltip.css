@@ -17,7 +17,8 @@
   pointer-events: none;
   user-select: none;
 }
-.anchor-tooltip[data-moving] { transition: opacity var(--motion-snappy), translate var(--motion-snappy), scale var(--motion-snappy), left var(--motion-snappy), top var(--motion-snappy), display var(--motion-snappy) allow-discrete, overlay var(--motion-snappy) allow-discrete; }
+.anchor-tooltip[data-pointer] { overflow: hidden; }
+.anchor-tooltip[data-moving] { transition: opacity var(--motion-snappy), translate var(--motion-snappy), scale var(--motion-snappy), display var(--motion-snappy) allow-discrete, overlay var(--motion-snappy) allow-discrete; }
 .anchor-tooltip kbd {
   display: inline-block;
   padding: 1px 4px;

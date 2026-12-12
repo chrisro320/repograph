@@ -1,12 +1,13 @@
 import { t } from '../../i18n';
 import type { KeyboardEventHandler, MouseEvent, MouseEventHandler } from 'react';
-import { useLayoutEffect, useRef } from 'react';
+import { useContext, useLayoutEffect, useRef } from 'react';
 import { Check, ShoppingBasket } from 'lucide-react';
 import type { AssetItem, SetRef } from '@contract';
 import { useRead } from '../../api/hooks';
 import { StatusDot } from '../../design/ui';
 import { cardContext } from '../../shared/contextMenuSupport';
 import { HoverPreview, useHoverPreview } from '../../shared/HoverPreview';
+import { HoverModeContext } from '../../shared/HoverTrial';
 import { Failure } from '../../shared/ui';
 import { basketCount } from '../../shared/objectBasket';
 import { SetThumb } from '../../shared/SetThumb';
@@ -115,31 +116,19 @@ function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, d
   </StackPlate>;
 }
 
-function HoverMember({ item, href, open, onClick }: {
-  item: AssetItem; href: string; open: boolean; onClick: MouseEventHandler<HTMLAnchorElement>;
-}) {
-  const hover = useHoverPreview(open, 160);
-  return <li>
-    <a href={href} tabIndex={-1} data-set-hover-member={item.path} data-aimed={hover.preview?.open || undefined} onClick={onClick}>
-      <span className="set-hover-thumb" data-shared-media={item.path} data-shared-role="card"
-        onPointerMove={hover.trigger} onPointerLeave={hover.leave}>
-        <SetThumb item={item} kind={item.kind} width={240} />
-      </span>
-      <span className="set-hover-name" title={item.name}>{item.name}</span>
-    </a>
-    {open && hover.preview && <HoverPreview {...hover.preview} media={item} />}
-  </li>;
-}
-
 function ExpandedSet({ set, cover, origin, memberHref, rememberOrigin, open, hold }: {
   set: SetRef; cover: AssetItem; origin: HTMLAnchorElement; memberHref: (path: string) => string;
   rememberOrigin: PlateProps['rememberOrigin']; open: boolean; hold: () => (() => void) | undefined;
 }) {
   const { resource, retry } = useRead('set', [set.id]);
+  const dockMode = useContext(HoverModeContext) === 'A';
+  const member = useHoverPreview<HTMLSpanElement>(open, 160, dockMode);
   const handoff = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => handoff.current?.abort(), []);
   const matching = set.matching_members ? new Set(set.matching_members) : null;
   const items = resource.state === 'ready' ? resource.data.items.filter(item => !matching || matching.has(item.path)) : [cover];
+  const path = member.preview?.anchor.dataset.sharedMedia;
+  const aimed = path && items.find(item => item.path === path);
   function follow(event: MouseEvent<HTMLAnchorElement>, path: string, source: HTMLAnchorElement) {
     if (!isPlainNavigationClick(event) || handoff.current) return;
     const release = hold();
@@ -161,12 +150,22 @@ function ExpandedSet({ set, cover, origin, memberHref, rememberOrigin, open, hol
     </header>
     <div className="set-hover-scroll" data-hover-preview-scroll>
       <ul className="set-hover-members">
-        {items.map(item => <HoverMember key={item.path} item={item} open={open} href={memberHref(item.path)}
-          onClick={event => follow(event, item.path, event.currentTarget)} />)}
+        {items.map(item => <li key={item.path}>
+          <a href={memberHref(item.path)} tabIndex={-1} data-set-hover-member={item.path}
+            data-aimed={member.preview?.open && path === item.path || undefined}
+            onClick={event => follow(event, item.path, event.currentTarget)}>
+            <span className="set-hover-thumb" data-shared-media={item.path} data-shared-role="card"
+              onPointerMove={member.trigger} onPointerLeave={member.leave}>
+              <SetThumb item={item} kind={item.kind} width={240} />
+            </span>
+            <span className="set-hover-name" title={item.name}>{item.name}</span>
+          </a>
+        </li>)}
       </ul>
       {resource.state === 'loading' && <p className="set-hover-status" role="status">{t.assets.sets.loadingMembers}</p>}
       {resource.state === 'error' && <Failure error={resource.error} retry={retry} />}
     </div>
+    {open && member.preview && aimed && <HoverPreview {...member.preview} media={aimed} dock={dockMode} />}
   </div>;
 }
 

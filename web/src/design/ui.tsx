@@ -149,7 +149,7 @@ export function ResizeHandle({ label, property, storageKey, min, max, reserve, e
     commit(keys[event.key]);
   };
   return <div ref={ref} className={`resize-handle ${className}`} data-edge={edge} role="separator" aria-orientation="vertical" aria-label={label}
-    aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} tabIndex={0} title={t.design.resizeHint(label)}
+    aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} tabIndex={0} aria-description={t.design.resizeHint(label)}
     onPointerDown={drag} onKeyDown={key} />;
 }
 
