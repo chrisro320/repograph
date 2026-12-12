@@ -3,6 +3,7 @@ import { number } from '../../locale';
 import type { Messages } from '../../types';
 
 export const app: Messages['app'] = {
+  hoverTrial: { title: '比较悬浮预览', A: '原地放大', B: '两段放大', C: '上下对照' },
   documentTitle: 'Repograph — 项目典藏',
   metaDescription: 'Repograph 本地项目典藏图录',
   windowTitle: (section: string, repo: string) => `${section} · ${repo} — Repograph`,

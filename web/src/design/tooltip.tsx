@@ -33,39 +33,13 @@ function redundant(anchor: HTMLElement, title: string) {
 
 const restDelay = 500, graceDelay = 80, warmWindow = 300;
 
-function revealsTruncated(anchor: HTMLElement, title: string) {
-  const text = anchor.textContent?.trim() ?? '';
-  return !!text && title.trim().endsWith(text) && anchor.scrollWidth > anchor.clientWidth + 1;
-}
-
-function lane(anchor: HTMLElement, rect: DOMRect) {
-  for (let element = anchor.parentElement; element; element = element.parentElement) {
-    const { overflowY } = getComputedStyle(element);
-    if (overflowY !== 'auto' && overflowY !== 'scroll') continue;
-    const box = element.getBoundingClientRect();
-    return { left: Math.min(rect.left, box.left), right: Math.max(rect.right, box.right) };
-  }
-  return rect;
-}
-
-function place(tip: HTMLElement, anchor: HTMLElement, title: string, pointer: PointerEvent | null) {
+function place(tip: HTMLElement, anchor: HTMLElement) {
   const rect = anchor.getBoundingClientRect();
   const gap = 8, width = tip.offsetWidth, height = tip.offsetHeight;
   const maxX = document.documentElement.clientWidth - gap - width, maxY = window.innerHeight - gap - height;
-  const sideways = rect.width >= 120 && rect.width >= 5 * rect.height;
-  const side = sideways ? lane(anchor, rect) : rect;
-  const fit = (left: number, right: number, top: number, bottom: number, outer = { left, right }): [number, number] | undefined => {
-    const x = (left + right - width) / 2, y = (top + bottom - height) / 2;
-    const vertical: [boolean, number, number][] = [[top - gap - height >= gap, x, top - gap - height], [bottom + gap <= maxY, x, bottom + gap]];
-    const horizontal: [boolean, number, number][] = [[outer.right + gap <= maxX, outer.right + gap, y], [outer.left - gap - width >= gap, outer.left - gap - width, y]];
-    const spot = (sideways ? [...horizontal, ...vertical] : [...vertical, ...horizontal]).find(([fits]) => fits);
-    return spot && [spot[1], spot[2]];
-  };
-  const inset = parseFloat(getComputedStyle(tip).paddingInlineStart) + tip.clientLeft;
-  const px = pointer?.clientX ?? (rect.left + rect.right) / 2, py = pointer?.clientY ?? (rect.top + rect.bottom) / 2;
-  const [x, y] = revealsTruncated(anchor, title)
-    ? [rect.left + parseFloat(getComputedStyle(anchor).paddingInlineStart) - inset, (rect.top + rect.bottom - height) / 2]
-    : fit(rect.left, rect.right, rect.top, rect.bottom, side) ?? fit(px, px, py, py) ?? [gap, gap];
+  const x = (rect.left + rect.right - width) / 2;
+  const above = rect.top - gap - height, below = rect.bottom + gap;
+  const y = above >= gap || (below > maxY && rect.top > window.innerHeight - rect.bottom) ? above : below;
   const snap = (value: number, max: number) => `${Math.round(Math.max(gap, Math.min(value, max)) * devicePixelRatio) / devicePixelRatio}px`;
   tip.style.left = snap(x, maxX);
   tip.style.top = snap(y, maxY);
@@ -80,13 +54,13 @@ export function AnchorTooltip() {
     tip.popover = 'manual';
     tip.setAttribute('role', 'tooltip');
     let anchor: HTMLElement | null = null, pending: HTMLElement | null = null, timer = 0, warmUntil = 0;
-    let title = '', previousDescription: string | null = null, pointer: PointerEvent | null = null;
+    let title = '', previousDescription: string | null = null;
     let fallbackName: string | null = null, quiet = false;
     const observer = new MutationObserver(changed);
     const sizes = new ResizeObserver(() => {
       if (!anchor) return;
       if (!anchor.getClientRects().length) hide();
-      else if (!quiet) place(tip, anchor, title, pointer);
+      else if (!quiet) place(tip, anchor);
     });
     const watch = () => {
       if (!anchor) return;
@@ -120,7 +94,7 @@ export function AnchorTooltip() {
       if (!quiet) {
         describe(tip, anchor, title);
         linkDescription();
-        place(tip, anchor, title, pointer);
+        place(tip, anchor);
       }
       watch();
     }
@@ -142,7 +116,6 @@ export function AnchorTooltip() {
     }
     function hide() {
       release();
-      pointer = null;
       if (tip.matches(':popover-open')) tip.hidePopover();
     }
     function show(next: HTMLElement) {
@@ -169,7 +142,7 @@ export function AnchorTooltip() {
       if (tip.parentElement !== host) host.append(tip);
       tip.toggleAttribute('data-moving', moving);
       if (!tip.matches(':popover-open')) tip.showPopover();
-      place(tip, next, title, pointer);
+      place(tip, next);
       sizes.observe(tip);
     }
     const titled = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>('[title]') : null;
@@ -190,7 +163,6 @@ export function AnchorTooltip() {
       if (event.pointerType === 'touch' || event.buttons) return;
       const next = titled(event.target);
       if (next && (next === anchor || next.title && next !== titled(event.relatedTarget))) {
-        pointer = event;
         aim(next, false);
       }
     }, options);
@@ -205,7 +177,6 @@ export function AnchorTooltip() {
       } else hide();
     }, options);
     window.addEventListener('focusin', event => {
-      pointer = null;
       aim(event.target instanceof Element && event.target.matches(':focus-visible') ? titled(event.target) : null, true);
     }, options);
     window.addEventListener('focusout', hide, options);

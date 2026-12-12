@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import { ArrowRight, FileImage, FileSearch, FileText, FolderTree, Layers3, Search as SearchIcon, Sparkles, Tags, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { errorMessage, useMeta, useRead } from '../api/hooks';
@@ -38,23 +37,17 @@ const animatedRows = '[data-flip]';
 const imagePath = /\.(png|jpe?g|webp|gif|avif|bmp|ico|svg)$/i;
 const modelPath = /\.(glb|gltf|fbx|obj|blend)$/i;
 
-function SearchLeading({ src, media, icon: Icon }: { src?: string; media?: HoverMedia; icon: LucideIcon }) {
+function SearchLeading({ src, media, enabled, name, icon: Icon }: { src?: string; media?: HoverMedia; enabled?: boolean; name?: string; icon: LucideIcon }) {
   const [broken, setBroken] = useState(false);
-  if (media?.kind === 'model') return <span className="project-search-thumb">
-    <ModelThumbnail path={media.path} mtime={media.mtime} size={media.size ?? 0} fallback={<Icon size={20} aria-hidden="true" />} eager />
-  </span>;
-  if (!src || broken) return <span className="project-search-icon"><Icon size={20} aria-hidden="true" /></span>;
-  return <span className="project-search-thumb"><img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} /></span>;
-}
-
-function SearchResultLink({ id, to, flip, selected, media, enabled, onClose, children }: {
-  id: string; to: string; flip?: string; selected: boolean; media?: HoverMedia; enabled: boolean; onClose: () => void; children: ReactNode;
-}) {
-  const hover = useHoverPreview(enabled && !!media);
+  const hover = useHoverPreview(!!enabled && !!media && !broken, 260);
+  if (!media || (media.kind !== 'model' && (!src || broken))) return <span className="project-search-icon"><Icon size={20} aria-hidden="true" /></span>;
   return <>
-    <a className="project-search-hit select-row" data-flip={flip} id={id} href={to} role="option" aria-selected={selected} tabIndex={-1}
-      onClick={onClose} onPointerEnter={hover.trigger} onPointerLeave={hover.leave}>{children}</a>
-    {media && hover.preview && <HoverPreview {...hover.preview} media={media} />}
+    <span className="project-search-thumb" onPointerEnter={hover.trigger} onPointerLeave={hover.leave}>
+      {media.kind === 'model'
+        ? <ModelThumbnail path={media.path} mtime={media.mtime} size={media.size ?? 0} fallback={<Icon size={20} aria-hidden="true" />} eager />
+        : <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />}
+    </span>
+    {hover.preview && <HoverPreview {...hover.preview} media={media} beside label={name} />}
   </>;
 }
 
@@ -356,7 +349,7 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
               <span key={start}>{hit.detail.slice(i ? ranges[i - 1][1] : 0, start)}<mark>{hit.detail.slice(start, end)}</mark></span>)}{hit.detail.slice(hit.ranges.at(-1)![1])}</> : hit.detail;
             const reason = hit.reason || departing?.get(flip);
             const phase = reason ? hit.reason ? 'enter' : 'exit' : undefined;
-            const body = <><SearchLeading key={src ?? path} src={src} media={media} icon={Icon} /><span><strong>{hit.name}</strong>
+            const body = <><SearchLeading key={src ?? path} src={src} media={media} enabled={open && !pending} name={hit.name} icon={Icon} /><span><strong>{hit.name}</strong>
               <span className="project-search-detail" data-reason={phase}>
                 <small aria-hidden={phase === 'enter' || undefined} style={phase === 'exit' ? detailStyle : undefined} title={hit.detail}>{detail}</small>
                 {reason && <small className="project-search-reason" aria-hidden={phase === 'exit' || undefined}
@@ -364,8 +357,8 @@ export function Search({ open, onClose, repoRoot }: { open: boolean; onClose: ()
               </span></span>
               <span className="project-search-action">{hit.action ?? action}<ArrowRight size={16} aria-hidden="true" /></span></>;
             return 'to' in hit
-              ? <SearchResultLink key={flip ?? `${hit.to}:${index}`} flip={flip} id={resultId(index)} to={hit.to} selected={selected === index}
-                media={media} enabled={open && !pending} onClose={onClose}>{body}</SearchResultLink>
+              ? <a key={flip ?? `${hit.to}:${index}`} className="project-search-hit select-row" data-flip={flip} id={resultId(index)} href={hit.to}
+                role="option" aria-selected={selected === index} tabIndex={-1} onClick={onClose}>{body}</a>
               : <div className="project-search-hit select-row" key={hit.name} id={resultId(index)} role="option"
                 aria-selected={selected === index} tabIndex={-1} onClick={() => { onClose(); hit.run(); }}>{body}</div>;
           })}

@@ -1,0 +1,11 @@
+.hover-trial { position: fixed; z-index: var(--z-notice); inset-block-end: 14px; inset-inline-start: 50%; translate: -50% 0; display: flex; gap: 2px; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--card-radius); background: var(--surface-solid); box-shadow: var(--float-shadow); }
+#root:has(.gallery-selection-bar) .hover-trial { display: none; }
+.hover-trial button { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); font-size: var(--sm); white-space: nowrap; }
+.hover-trial button:hover { background: var(--wash); color: var(--ink); }
+.hover-trial [aria-pressed='true'] { background: var(--accent-wash); color: var(--accent); font-weight: 600; }
+.hover-trial kbd { display: grid; place-items: center; inline-size: 19px; block-size: 19px; border: 1px solid var(--line-strong); border-radius: var(--radius-xs); font: 600 var(--xs) var(--font-code); }
+.hover-trial [aria-pressed='true'] kbd { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+@media (max-width: 480px) {
+  .hover-trial button { padding: 4px; gap: 3px; font-size: var(--xs); }
+  .hover-trial button[aria-pressed='false'] { font-size: 0; gap: 0; }
+}

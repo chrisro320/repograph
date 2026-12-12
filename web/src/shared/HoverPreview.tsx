@@ -1,16 +1,19 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent, ReactNode, RefObject } from 'react';
 import { AudioLines, Box, FileText } from 'lucide-react';
 import type { MediaKind } from '@contract';
 import { ModelThumbnail } from './ModelThumbnail';
 import { ContactImage } from './previews';
+import { HoverModeContext } from './HoverTrial';
+import { mediaFrame } from './hoverGeometry';
+import type { Placement } from './hoverGeometry';
 import './hoverPreview.css';
 
 export const hoverPreviewDelay = 1000;
 
 export type HoverMedia = { path: string; kind: MediaKind | 'doc'; mtime: string; size?: number };
 
-export function useHoverPreview<T extends HTMLElement = HTMLElement>(enabled = true) {
+export function useHoverPreview<T extends HTMLElement = HTMLElement>(enabled = true, delay = hoverPreviewDelay) {
   const surface = useRef<HTMLDivElement>(null);
   const blocked = useRef<T | null>(null);
   const session = useRef<{ anchor: T; stop: () => void; open: boolean; held?: boolean } | null>(null);
@@ -50,7 +53,7 @@ export function useHoverPreview<T extends HTMLElement = HTMLElement>(enabled = t
       if (!anchor.isConnected) { dismiss(); return; }
       running.open = true;
       setPreview({ anchor, open: true });
-    }, hoverPreviewDelay);
+    }, delay);
     const running = { anchor, open: false, stop: () => { clearTimeout(clock); controller.abort(); } };
     session.current = running;
     const dismissHeld = () => {
@@ -94,45 +97,47 @@ export function useHoverPreview<T extends HTMLElement = HTMLElement>(enabled = t
   return { preview, surface, trigger: aim, leave, hold };
 }
 
-function position(node: HTMLDivElement, anchor: HTMLElement, expanded: boolean) {
-  const gutter = 12, gap = 8, narrowest = 240;
+function position(node: HTMLDivElement, anchor: HTMLElement, placement: Placement | 'set') {
+  const gutter = 12;
   const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
   const clamp = (value: number, lo: number, hi: number) => Math.max(lo, Math.min(value, hi));
   const box = anchor.getBoundingClientRect();
-  const frame = anchor.closest('dialog[open]')?.getBoundingClientRect() ?? box;
+  if (placement !== 'set') {
+    const img = anchor.querySelector('img');
+    const ratio = img?.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 4 / 3;
+    const frame = mediaFrame(box, vw, vh, placement, ratio);
+    const start = Math.min(box.width / frame.width, box.height / frame.height, .94);
+    node.style.width = `${frame.width}px`;
+    node.style.height = `${frame.height}px`;
+    node.style.left = `${frame.x}px`;
+    node.style.top = `${frame.y}px`;
+    node.style.setProperty('--zoom-start', `${start}`);
+    node.style.setProperty('--zoom-lift', `${Math.min(.98, start * 1.24)}`);
+    node.style.setProperty('--zoom-x', `${box.left + box.width / 2 - frame.x - frame.width / 2}px`);
+    node.style.setProperty('--zoom-y', `${box.top + box.height / 2 - frame.y - frame.height / 2}px`);
+    return;
+  }
   node.style.setProperty('--hover-anchor-height', `${box.height}px`);
   node.style.setProperty('--hover-anchor-width', `${box.width}px`);
-  node.style.removeProperty('--hover-room');
-  let { offsetWidth: width, offsetHeight: height } = node;
-  let x = box.left + (box.width - width) / 2, y = box.top + (box.height - height) / 2;
-  if (!expanded) {
-    const roomRight = vw - gutter - frame.right - gap, roomLeft = frame.left - gap - gutter;
-    const side = roomRight >= width || roomRight >= roomLeft ? 'right' : 'left';
-    const room = side === 'right' ? roomRight : roomLeft;
-    if (room < width && room >= narrowest) {
-      node.style.setProperty('--hover-room', `${Math.floor(room)}px`);
-      ({ offsetWidth: width, offsetHeight: height } = node);
-    }
-    if (room >= width) [x, y] = [side === 'right' ? frame.right + gap : frame.left - gap - width, box.top];
-    else if (box.bottom + gap + height <= vh - gutter) y = box.bottom + gap;
-    else if (box.top - gap - height >= gutter) y = box.top - gap - height;
-    else [x, y] = [side === 'right' ? frame.right + gap : frame.left - gap - width, box.top];
-  }
-  x = clamp(x, gutter, vw - width - gutter);
-  y = clamp(y, gutter, vh - height - gutter);
+  const { offsetWidth: width, offsetHeight: height } = node;
+  const x = clamp(box.left + (box.width - width) / 2, gutter, vw - width - gutter);
+  const y = clamp(box.top + (box.height - height) / 2, gutter, vh - height - gutter);
   node.style.left = `${x}px`;
   node.style.top = `${y}px`;
   node.style.setProperty('--hover-origin', `${clamp(box.left + box.width / 2 - x, 0, width)}px ${clamp(box.top + box.height / 2 - y, 0, height)}px`);
 }
 
-export function HoverPreview({ anchor, open = true, surface, onPointerLeave, media, children, instant = false, label }: {
+export function HoverPreview({ anchor, open = true, surface, onPointerLeave, media, children, beside = false, label }: {
   anchor: HTMLElement; open?: boolean; surface?: RefObject<HTMLDivElement | null>;
   onPointerLeave?: (event: PointerEvent<HTMLElement>) => void;
-  media?: HoverMedia; children?: ReactNode; instant?: boolean; label?: string;
+  media?: HoverMedia; children?: ReactNode; beside?: boolean; label?: string;
 }) {
   const local = useRef<HTMLDivElement>(null);
   const ref = surface ?? local;
   const expanded = !media;
+  const mode = useContext(HoverModeContext);
+  const placement = expanded ? 'set' : beside ? 'beside' : mode === 'C' ? 'above' : 'center';
+  const staged = placement === 'center' && mode === 'B';
   const [present, setPresent] = useState(open);
   useLayoutEffect(() => {
     const node = ref.current;
@@ -145,23 +150,28 @@ export function HoverPreview({ anchor, open = true, surface, onPointerLeave, med
       void Promise.allSettled(animations.map(animation => animation.finished)).then(() => { if (active) setPresent(false); });
       return () => { active = false; };
     }
+    node.toggleAttribute('data-lift', staged);
+    const timer = staged ? window.setTimeout(() => node.removeAttribute('data-lift'), 380) : undefined;
+    const place = () => position(node, anchor, placement);
+    if (placement !== 'set') place();
     if (!node.matches(':popover-open')) node.showPopover();
-    const place = () => position(node, anchor, expanded);
-    place();
+    if (placement === 'set') place();
     const observer = new ResizeObserver(place);
     observer.observe(node);
     observer.observe(anchor);
     window.addEventListener('resize', place);
     return () => {
+      clearTimeout(timer);
       observer.disconnect();
       window.removeEventListener('resize', place);
     };
-  }, [anchor, expanded, open, present, ref]);
+  }, [anchor, placement, staged, open, present, ref]);
   if (open && !present) setPresent(true);
   if (!present) return null;
-  return <div ref={ref} className="hover-preview" popover="manual" data-expanded={expanded || undefined} data-instant={instant || undefined}
+  return <div ref={ref} key={staged ? 'staged' : placement} className="hover-preview" popover="manual" data-expanded={expanded || undefined} data-placement={placement}
     aria-hidden={!expanded || undefined} aria-label={label} role={expanded ? 'region' : undefined} inert={!open} onPointerLeave={onPointerLeave}>
     {media ? <HoverPreviewMedia media={media} /> : <div className="hover-preview-content">{children}</div>}
+    {beside && media && <span className="hover-preview-caption">{label ?? media.path.split('/').at(-1)}</span>}
   </div>;
 }
 

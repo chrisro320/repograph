@@ -1,6 +1,6 @@
 import { t } from '../../i18n';
 import type { KeyboardEventHandler, MouseEvent, MouseEventHandler } from 'react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { Check, ShoppingBasket } from 'lucide-react';
 import type { AssetItem, SetRef } from '@contract';
 import { useRead } from '../../api/hooks';
@@ -98,7 +98,7 @@ function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, d
       data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
       onPointerEnter={hover.trigger} onPointerLeave={hover.leave}>
       <span className="plate-image set-mosaic" data-thumbs={1 + previews.length} data-shared-media={cover.path} data-shared-role="card"
-        title={drag ? t.assets.shared.dragToACategoryOrAnotherAssetCard : undefined}>
+        aria-description={drag ? t.assets.shared.dragToACategoryOrAnotherAssetCard : undefined}>
         <SetThumb item={cover} kind={cover.kind} width={320} eager />
         {previews.map((item, i) => <SetThumb key={set.previews[i]} item={item} kind={item?.kind ?? 'image'} eager />)}
         {!!basket && <span className="set-plate-basket"><ShoppingBasket size={14} aria-hidden="true" />{t.assets.sets.basketCount(basket)}</span>}
@@ -115,12 +115,27 @@ function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, d
   </StackPlate>;
 }
 
+function HoverMember({ item, href, open, onClick }: {
+  item: AssetItem; href: string; open: boolean; onClick: MouseEventHandler<HTMLAnchorElement>;
+}) {
+  const hover = useHoverPreview(open, 160);
+  return <li>
+    <a href={href} tabIndex={-1} data-set-hover-member={item.path} data-aimed={hover.preview?.open || undefined} onClick={onClick}>
+      <span className="set-hover-thumb" data-shared-media={item.path} data-shared-role="card"
+        onPointerMove={hover.trigger} onPointerLeave={hover.leave}>
+        <SetThumb item={item} kind={item.kind} width={240} />
+      </span>
+      <span className="set-hover-name" title={item.name}>{item.name}</span>
+    </a>
+    {open && hover.preview && <HoverPreview {...hover.preview} media={item} />}
+  </li>;
+}
+
 function ExpandedSet({ set, cover, origin, memberHref, rememberOrigin, open, hold }: {
   set: SetRef; cover: AssetItem; origin: HTMLAnchorElement; memberHref: (path: string) => string;
   rememberOrigin: PlateProps['rememberOrigin']; open: boolean; hold: () => (() => void) | undefined;
 }) {
   const { resource, retry } = useRead('set', [set.id]);
-  const [aimed, setAimed] = useState<{ item: AssetItem; anchor: HTMLAnchorElement } | null>(null);
   const handoff = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => handoff.current?.abort(), []);
   const matching = set.matching_members ? new Set(set.matching_members) : null;
@@ -144,26 +159,14 @@ function ExpandedSet({ set, cover, origin, memberHref, rememberOrigin, open, hol
         origin.parentElement?.querySelector<HTMLButtonElement>('.plate-actions > button')?.click();
       }} /></div>
     </header>
-    <div className="set-hover-scroll" data-hover-preview-scroll onScroll={() => { if (!handoff.current) setAimed(null); }}>
+    <div className="set-hover-scroll" data-hover-preview-scroll>
       <ul className="set-hover-members">
-        {items.map(item => <li key={item.path}>
-          <a href={memberHref(item.path)} tabIndex={-1} data-set-hover-member={item.path} data-aimed={aimed?.item.path === item.path || undefined}
-            onPointerEnter={event => {
-              if (!handoff.current && event.pointerType !== 'touch' && !event.buttons) setAimed({ item, anchor: event.currentTarget });
-            }}
-            onPointerLeave={() => { if (!handoff.current) setAimed(null); }}
-            onClick={event => follow(event, item.path, event.currentTarget)}>
-            <span className="set-hover-thumb" data-shared-media={item.path} data-shared-role="card">
-              <SetThumb item={item} kind={item.kind} width={240} />
-            </span>
-            <span className="set-hover-name">{item.name}</span>
-          </a>
-        </li>)}
+        {items.map(item => <HoverMember key={item.path} item={item} open={open} href={memberHref(item.path)}
+          onClick={event => follow(event, item.path, event.currentTarget)} />)}
       </ul>
       {resource.state === 'loading' && <p className="set-hover-status" role="status">{t.assets.sets.loadingMembers}</p>}
       {resource.state === 'error' && <Failure error={resource.error} retry={retry} />}
     </div>
-    {open && aimed && <HoverPreview media={aimed.item} anchor={aimed.anchor} instant />}
   </div>;
 }
 

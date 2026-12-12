@@ -26,14 +26,14 @@ export function AssetPlate({ asset, stamp, navigation, choice, reviewFields, dra
   onContextMenu?: MouseEventHandler<HTMLElement>; onContextKeyDown?: KeyboardEventHandler<HTMLElement>;
 }) {
   const id = useId();
-  const hover = useHoverPreview(hoverEnabled && !choice && !drag?.dragging);
+  const hover = useHoverPreview(hoverEnabled && !choice && !drag?.dragging, 380);
   const tab = tabbable === false ? -1 : undefined;
   const reason = asset.protect.length ? t.assets.plates.protected(protectionText(asset.protect, reviewFields)) : null;
   const description = reason ? id : undefined;
   const status = asset.content_changed ? changedContentLabel : statusOptions[asset.status];
   const body = <>
     <span className={`plate-image${asset.kind === 'image' ? ' plate-still' : ''}`} data-shared-media={asset.path} data-shared-role="card"
-      title={drag && !choice ? t.assets.shared.dragToACategoryOrAnotherAssetCard : undefined}>
+      onPointerEnter={hover.trigger} onPointerLeave={hover.leave}>
       {asset.kind === 'image' || asset.kind === 'video' ? <ContactImage path={asset.path} kind={asset.kind} mtime={asset.mtime} eager />
         : asset.kind === 'model' ? <ModelThumbnail path={asset.path} mtime={asset.mtime} size={asset.size} eager
           fallback={<span className="media-token"><Box size={32} strokeWidth={1.5} aria-hidden="true" /><span>{kindOptions.model}</span></span>} />
@@ -63,7 +63,8 @@ export function AssetPlate({ asset, stamp, navigation, choice, reviewFields, dra
           navigation.rememberOrigin(event);
         }} aria-current={navigation.current ? 'true' : undefined}
         data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
-        onPointerEnter={hover.trigger} onPointerLeave={hover.leave} aria-label={t.assets.plates.reviewWithStatus(asset.name, status)} aria-describedby={description}>{body}</a>}
+        aria-description={drag ? t.assets.shared.dragToACategoryOrAnotherAssetCard : undefined}
+        aria-label={t.assets.plates.reviewWithStatus(asset.name, status)} aria-describedby={description}>{body}</a>}
     {!choice && <div className="plate-actions"><PlateCommands name={asset.name} menu={menu} tabIndex={tab} /></div>}
     {hover.preview && <HoverPreview {...hover.preview} media={asset} />}
   </StackPlate>;
