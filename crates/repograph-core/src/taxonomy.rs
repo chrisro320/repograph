@@ -60,19 +60,21 @@ impl Index {
         })
     }
     pub fn taxonomy<'a>(&'a self, c: &'a CatalogFile) -> Taxonomy<'a> {
-        self.taxonomy_for(c, |f| Scope::of(f.kind))
+        self.taxonomy_for(c, |f| Scope::of(f.kind), true)
     }
     pub fn ticket_status<'a>(&'a self, c: &'a CatalogFile) -> Status<'a> {
-        self.taxonomy_for(c, |f| f.scope).status()
+        self.taxonomy_for(c, |f| f.scope, false).status()
     }
     fn taxonomy_for<'a>(
         &'a self,
         c: &'a CatalogFile,
         scope_for: impl Fn(&FileEntry) -> Option<Scope>,
+        include_previews: bool,
     ) -> Taxonomy<'a> {
         let settings = &self.repo.settings;
         let cfg = &settings.config.taxonomy;
         let mut counts = Counts::default();
+        let mut unjudged_previews = UnjudgedPreviews::default();
         let mut assets: HashMap<&str, NodeStats<'_>> = HashMap::new();
         let mut docs: HashMap<&str, NodeStats<'_>> = HashMap::new();
         let owners = crate::sets::ownership(c);
@@ -89,6 +91,27 @@ impl Index {
             if entry.category.is_none() && !f.private_key {
                 coverage.unjudged += usize::from(entry.suggestion.is_none());
                 coverage.disputed += usize::from(entry.suggestion.is_some_and(|s| s.disputed(c.opinion(scope, &f.path, s, ||self.repo.hash(f)))));
+                if include_previews && entry.suggestion.is_none() {
+                    match scope {
+                        Scope::Assets if unjudged_previews.assets.len() < UNJUDGED_PREVIEW_LIMIT => {
+                            unjudged_previews.assets.push(UnjudgedAssetPreview {
+                                path: &f.path,
+                                kind: f.kind,
+                                mtime: timestamp(f.mtime),
+                            });
+                        }
+                        Scope::Docs if unjudged_previews.docs.len() < UNJUDGED_PREVIEW_LIMIT => {
+                            if let Some(doc) = self.docs.get(&f.path) {
+                                unjudged_previews.docs.push(UnjudgedDocPreview {
+                                    path: &f.path,
+                                    title: &doc.title,
+                                    excerpt: &doc.excerpt,
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
             }
             match entry.category_source {
                 Some("human") => coverage.human += 1,
@@ -158,6 +181,7 @@ impl Index {
             guide: settings.guide.is_some(),
             max_leaf: cfg.max_leaf,
             counts,
+            unjudged_previews,
         }
     }
 }
@@ -184,6 +208,7 @@ pub(crate) fn tag_counts<'a>(repo: &'a crate::scan::Repo, c: &CatalogFile) -> Ve
 }
 
 const CATEGORY_PREVIEW_LIMIT: usize = 4;
+const UNJUDGED_PREVIEW_LIMIT: usize = 4;
 
 #[derive(Default)]
 struct PreviewPool<'a> {

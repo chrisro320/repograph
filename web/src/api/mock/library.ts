@@ -99,7 +99,17 @@ export const libraryMethods: Pick<Client, 'taxonomy' | 'docs' | 'docShelves' | '
       for (const id of new Set(entry.tags)) tagCounts.set(id, (tagCounts.get(id) ?? 0) + 1);
     }
     return { ...settings, tags: settings.tags.map(tag => ({ ...tag, count: tagCounts.get(tag.id) ?? 0 })),
-      assets: media.tree, docs: documents.tree, counts: { assets: media.counts, docs: documents.counts } };
+      assets: media.tree, docs: documents.tree, counts: { assets: media.counts, docs: documents.counts },
+      unjudged_previews: {
+        assets: media.unjudged.map(path => {
+          const asset = assets.get(path)!;
+          return { path, kind: asset.kind, mtime: assets.get(sourceOf(path) ?? path)?.mtime ?? asset.mtime };
+        }),
+        docs: documents.unjudged.map(path => {
+          const { title, excerpt } = docIndex.get(path)!;
+          return { path, title, excerpt };
+        }),
+      } };
   },
   docs: async signal => { await waitForScan(signal); return { docs: docs.filter(doc => nodes.has(doc.path)).map(docSummary) }; },
   docShelves: async signal => { await waitForScan(signal); return docShelves(); },

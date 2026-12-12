@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ClassifyScope } from '@contract';
 import { createApiState } from '../src/api/cache';
+import { comparePath } from '../src/api/mock/order';
 
 const location = Object.getOwnPropertyDescriptor(globalThis, 'location');
 Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://mock/?mockScenario=judge-paused&mockReadOnly=0') });
@@ -14,8 +15,12 @@ test('a capped single-model batch resumes, applies once, and can undo placements
   await api.rescan();
   t.mock.timers.tick(1050);
   const kinds: ClassifyScope[] = ['assets'];
-  assert.deepEqual((await api.taxonomy()).assets, []);
-  const before = (await api.taxonomy()).counts.assets;
+  const initialTaxonomy = await api.taxonomy();
+  assert.deepEqual(initialTaxonomy.assets, []);
+  const before = initialTaxonomy.counts.assets;
+  const beforePreviews = initialTaxonomy.unjudged_previews!;
+  assert.equal(beforePreviews.assets.length, 4);
+  assert.equal(beforePreviews.docs.length, 4);
 
   const plan = await api.planJudge({ work: 'classify', kinds });
   assert.deepEqual(plan.bootstrap, ['assets']);
@@ -25,6 +30,7 @@ test('a capped single-model batch resumes, applies once, and can undo placements
   t.mock.timers.tick(1800);
   assert.equal((await api.judgeBatch())?.state, 'running');
   assert.equal((await api.taxonomy()).assets.length, 3);
+  assert.deepEqual((await api.taxonomy()).unjudged_previews, beforePreviews);
   t.mock.timers.tick(900);
   const paused = (await api.judgeBatch())!;
   assert.equal(paused.state, 'paused');
@@ -43,13 +49,17 @@ test('a capped single-model batch resumes, applies once, and can undo placements
   assert.equal(completed.placed + completed.disputed, plan.items.assets);
   assert.equal(completed.max_usd, plan.paid!.max_usd);
   assert.ok(completed.cost_usd >= paused.cost_usd && completed.cost_usd <= plan.paid!.max_usd);
-  const applied = (await api.taxonomy()).counts.assets;
+  const completedTaxonomy = await api.taxonomy();
+  const applied = completedTaxonomy.counts.assets;
+  assert.deepEqual(completedTaxonomy.unjudged_previews, { assets: [], docs: beforePreviews.docs });
   assert.equal(applied.agent - before.agent, completed.placed);
   assert.equal(applied.disputed - before.disputed, completed.disputed);
   assert.equal(applied.unjudged, 0);
   assert.equal(completed.undoable, true);
   await api.undo();
-  assert.deepEqual((await api.taxonomy()).counts.assets, before);
+  const restoredTaxonomy = await api.taxonomy();
+  assert.deepEqual(restoredTaxonomy.counts.assets, before);
+  assert.deepEqual(restoredTaxonomy.unjudged_previews, beforePreviews);
   assert.equal((await api.judgeBatch())?.undoable, true);
   assert.equal((await api.taxonomy()).assets.length, 3);
   await api.undo();
@@ -82,6 +92,13 @@ test('a cancelled batch preserves placed files and single-answer disputes that c
   assert.ok(queue.items.every(item => item.second === null && item.first.confidence < 0.8 && item.first.model.includes('免費')));
   assert.ok(queue.items.some(item => item.first.category !== null));
   assert.ok(queue.items.some(item => item.first.category === null));
+  const afterCancel = await api.taxonomy();
+  const remaining = (await api.docs()).docs.filter(doc => (!doc.category || doc.category_unknown) && !doc.suggestion)
+    .sort((a, b) => comparePath(a.path, b.path));
+  assert.equal(afterCancel.counts.docs.unjudged, remaining.length);
+  assert.deepEqual(afterCancel.unjudged_previews!.docs,
+    remaining.slice(0, 4).map(({ path, title, excerpt }) => ({ path, title, excerpt })));
+  assert.ok(queue.items.every(item => !afterCancel.unjudged_previews!.docs.some(doc => doc.path === item.path)));
   const folder = await api.createDocCategory({ label: '人工分類', parent: null });
   const targets = queue.items.slice(0, 2).map(({ kind, path, sha256 }) => ({ kind, path, sha256, category: folder.item.id }));
   const { revision } = folder;
@@ -89,6 +106,7 @@ test('a cancelled batch preserves placed files and single-answer disputes that c
   assert.deepEqual(await api.judgeDisputes({ kind: 'docs' }), queue);
   assert.equal((await api.resolveDisputes({ items: targets }, revision)).item.placed, 2);
   assert.equal((await api.judgeDisputes({ kind: 'docs' })).total, queue.total - 2);
+  assert.deepEqual((await api.taxonomy()).unjudged_previews, afterCancel.unjudged_previews);
   for (const target of targets) {
     const doc = await api.doc(target.path);
     assert.equal(doc.category_source, 'human');

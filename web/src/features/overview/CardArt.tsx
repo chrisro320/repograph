@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { FileText, Folder, Image, Scale, Tags } from 'lucide-react';
+import { Folder } from 'lucide-react';
 import type { CoverPreview, Overview, Taxonomy } from '@contract';
 import { thumbUrl } from '../../api';
 import { number } from '../../i18n';
@@ -9,14 +9,6 @@ export function UnitDistribution({ amounts }: { amounts: number[] }) {
   return amounts.some(Boolean) ? <span className="ov-split" aria-hidden="true">
     {amounts.map((value, index) => <i key={index} style={{ flexGrow: value }} hidden={!value} />)}
   </span> : null;
-}
-
-export function SortingArt({ assets, docs }: { assets: number; docs: number }) {
-  if (!assets && !docs) return null;
-  return <div className="ov-flow" aria-hidden="true">
-    <span>{assets > 0 && <Image size={20} />}{docs > 0 && <FileText size={20} />}</span>
-    <i /><Scale size={24} /><i /><Tags size={24} />
-  </div>;
 }
 
 function album(data: Overview, taxonomy: Taxonomy | null, count: number) {

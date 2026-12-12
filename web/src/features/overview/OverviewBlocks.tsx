@@ -10,13 +10,14 @@ import { errorMessage } from '../../api/hooks';
 import { ArrowLink, Button } from '../../design/ui';
 import { href } from '../../routes';
 import { newTopic, openAssistant, selectTopic, useAssistant } from '../../shared/assistantStore';
-import { judgeKinds, useJudgeStart } from '../../shared/judgeStart';
+import { useJudgeStart } from '../../shared/judgeStart';
 import { usePageUndo } from '../../shared/pageUndo';
 import { PluginPanels } from '../../shared/PluginPanels';
 import { buildCoreJumps, overviewPanels } from './modules';
 import type { CoreJumpItem, ExtensionSurfaceInfo } from './modules';
 import '../../shared/judge.css';
-import { CardIllustration, DestinationArt, SortingArt, UnitDistribution } from './CardArt';
+import { CardIllustration, DestinationArt, UnitDistribution } from './CardArt';
+import { ClassificationFlow } from './ClassificationFlow';
 
 export type PendingCounts = { assets: number; docs: number; review: number; total: number };
 export type HealthVitalState = 'fine' | 'caution' | 'danger' | 'scanning';
@@ -179,10 +180,6 @@ export function JudgingModule({
     }
   }
 
-  const breakdown = scopes.filter(kind => (kind === 'assets' ? assetUnjudged : docUnjudged) > 0)
-    .map(kind => `${judgeKinds[kind]} ${number.format(kind === 'assets' ? assetUnjudged : docUnjudged)}`)
-    .join(' · ');
-
   const batchHeading = !batch ? ''
     : active || batch.state === 'error' ? batchLabels[batch.state]
       : batchUndone
@@ -192,7 +189,7 @@ export function JudgingModule({
           ? (canUndo ? t.overview.foldersCreatedCancelled : t.overview.classificationCancelled)
           : t.overview.placedFiles(batch.placed, batch.state === 'cancelled');
 
-  const batchStatus = batch && <div className="ov-judge-batch">
+  const batchStatus = batch && <div className={`ov-judge-batch${active ? ' ov-flow' : ''}`}>
     <div className="ov-judge-batch-head">
       <strong role="status">{batchHeading}</strong>
       <div className="ov-judge-batch-actions">
@@ -215,24 +212,21 @@ export function JudgingModule({
   const actionable = batchKinds.reduce((sum, kind) => sum + (taxonomy?.counts[kind].unjudged ?? 0), 0);
   const manual = disputed > 0 || !!review.counts?.total;
   const showSummary = !active && (unjudged > 0 || (!manual && review.counts && !batch));
-  const showArt = !manual && !active && unjudged > 0;
+  const figure = showSummary && unjudged > 0 && <div className="ov-judge-figure">
+    {t.overview.unclassifiedFigure(unjudged, <strong key="total">{number.format(unjudged)}</strong>, text => <span key="detail">{text}</span>)}
+  </div>;
 
   return <section className="ov-mod" aria-labelledby="ov-judge-title" data-manual={manual || undefined}>
     <header className="ov-mod-head">
       <h2 id="ov-judge-title"><Scale size={16} aria-hidden="true" />{t.overview.organizeReview}</h2>
+      {manual && figure}
     </header>
     <ReviewRows {...review} disputed={disputed} />
-    {showArt && <SortingArt assets={assetUnjudged} docs={docUnjudged} />}
-    {showSummary && <div className="ov-judge-summary">
-      {unjudged > 0 ? <div className="ov-judge-figure">
-        {t.overview.unclassifiedFigure(unjudged, <strong key="total">{number.format(unjudged)}</strong>, text => <span key="detail">{text}</span>, breakdown)}
-      </div> : <p className="ov-mod-calm"><CheckCircle2 size={14} aria-hidden="true" />{t.overview.noUnclassified}</p>}
-    </div>}
-    {!active && actionable > 0 && <div className="ov-judge-controls">
-      <Button className="ov-judge-cta" disabled={starting} aria-busy={starting}
-        onClick={() => { setMessage(''); void start({ work: 'classify', kinds: batchKinds }); }}>
-        <Sparkles size={14} aria-hidden="true" />{actionable === unjudged ? t.overview.sendToAI : t.overview.classifyCount(actionable)}
-      </Button>
+    {!active && taxonomy && unjudged > 0 && <ClassificationFlow key={meta.project_session} taxonomy={taxonomy}
+      actionable={actionable} starting={starting}
+      onStart={() => { setMessage(''); void start({ work: 'classify', kinds: batchKinds }); }} />}
+    {showSummary && !manual && <div className="ov-judge-summary">
+      {figure || <p className="ov-mod-calm"><CheckCircle2 size={14} aria-hidden="true" />{t.overview.noUnclassified}</p>}
     </div>}
     {batchStatus}
     {batchError && <div className="ov-inline-error"><p className="judge-warning">{batchError}</p><Button className="quiet" onClick={retry}>{t.common.retry}</Button></div>}

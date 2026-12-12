@@ -17,7 +17,7 @@ pub struct Doc {
     markdown: String,
     invalid_utf8: Option<(usize, ContentHash)>,
     pub title: String,
-    excerpt: String,
+    pub(crate) excerpt: String,
     pub headings: Vec<Heading>,
 }
 impl Doc {

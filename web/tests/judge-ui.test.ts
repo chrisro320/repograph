@@ -157,6 +157,7 @@ before(async () => {
     MouseEvent: win.MouseEvent,
     KeyboardEvent: win.KeyboardEvent,
     ResizeObserver: win.ResizeObserver,
+    devicePixelRatio: 1,
     MutationObserver: win.MutationObserver,
     getComputedStyle: win.getComputedStyle.bind(win),
     CSS: win.CSS,
@@ -232,22 +233,66 @@ const judgeProps = {
   review: { counts: emptyQueues, failed: false },
 };
 
-test('overview exposes one action for 33 files and replaces it with progress while running', async () => {
-  const taxonomy = { ...baseTaxonomy, counts: {
+test('overview integrates one scale action and two sample controls into the dot field, replaced by progress', async () => {
+  const taxonomy: Taxonomy = { ...baseTaxonomy, unjudged_previews: {
+    assets: [{ path: 'art/card.png', kind: 'image', mtime: '1' }],
+    docs: [{ path: 'docs/rules.md', title: '規則', excerpt: '內容' }],
+  }, counts: {
     assets: { ...baseTaxonomy.counts.assets, total: 25, none: 25, unjudged: 25, disputed: 0, suggested: 0 },
     docs: { ...baseTaxonomy.counts.docs, total: 8, none: 8, unjudged: 8, disputed: 0, suggested: 0 },
   } };
   await render(createElement(JudgingModule, { ...judgeProps, taxonomy }));
   assert.equal(mount.querySelector('h2')?.textContent, '分類與審閱');
   assert.ok(mount.querySelector('h2 .lucide-scale'));
-  assert.ok(mount.querySelector('button .lucide-sparkles'));
-  assert.ok(mount.querySelector('.ov-flow .lucide-scale'));
+  assert.ok(mount.querySelector('.ov-flow .ov-judge-cta .lucide-scale'));
+  assert.equal(mount.querySelectorAll('.ov-flow button[data-scope]').length, 2);
   assert.equal(mount.textContent?.match(/33/g)?.length, 1);
-  assert.equal(mount.querySelectorAll('a,button').length, 1);
-  assert.equal(mount.querySelector('button')?.textContent, '交給 AI 分類');
+  assert.equal(mount.querySelectorAll('.ov-judge-cta').length, 1);
+  assert.equal(mount.querySelector('.ov-judge-cta')?.textContent, '交給 AI 分類');
+  assert.equal(mount.querySelector('.ov-flow img, .ov-flow a'), null);
   await render(createElement(JudgingModule, { ...judgeProps, taxonomy, batch: makeBatch({ state: 'running' }) }));
-  assert.ok(mount.querySelector('progress'));
+  assert.ok(mount.querySelector('.ov-flow progress'));
+  assert.equal(mount.querySelector('.ov-flow-input'), null);
   assert.equal(mount.querySelector('.ov-judge-summary, .ov-judge-cta'), null);
+});
+
+test('scope previews are bounded links, not AI requests, even when manual work exists', async t => {
+  const plan = t.mock.method(apiMod.api, 'planJudge', async () => makePlan());
+  const taxonomy: Taxonomy = { ...baseTaxonomy, unjudged_previews: {
+    assets: Array.from({ length: 5 }, (_, i) => ({ path: `sounds/track ${i}.ogg`, kind: 'audio', mtime: '1' })),
+    docs: [{ path: 'guide.md', title: '使用說明', excerpt: '開始工作' }],
+  }, counts: { ...baseTaxonomy.counts, assets: { ...baseTaxonomy.counts.assets, unjudged: 5 } } };
+  await render(createElement(JudgingModule, { ...judgeProps, taxonomy }));
+  const trigger = (scope: string) => mount.querySelector(`button[data-scope=${scope}]`) as unknown as HTMLButtonElement;
+  const links = () => Array.from(mount.querySelectorAll('.ov-samples a'), a => a.getAttribute('href'));
+  for (const scope of ['assets', 'docs']) {
+    t.mock.method(trigger(scope), 'getClientRects', () => [trigger(scope).getBoundingClientRect()]);
+  }
+  await act(async () => { trigger('assets').click(); });
+  assert.equal(trigger('assets').getAttribute('aria-expanded'), 'true');
+  assert.equal(links().length, 4);
+  assert.equal(decodeURIComponent(links()[0]!), '#/assets?path=sounds/track+0.ogg&preview=1');
+  await act(async () => { trigger('docs').click(); });
+  assert.equal(trigger('assets').getAttribute('aria-expanded'), 'false');
+  assert.equal(links().length, 1);
+  assert.equal(links()[0], '#/docs?path=guide.md');
+  assert.match(mount.querySelector('.ov-samples a')!.textContent!, /使用說明開始工作/);
+  await act(async () => { win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' })); });
+  assert.equal(links().length, 0);
+  assert.equal(plan.mock.callCount(), 0);
+});
+
+test('empty and ineligible queues never expose a false action', async () => {
+  const meta = { ...baseMeta, judging: { ...baseMeta.judging, draft_taxonomy: false } };
+  const taxonomy = { ...baseTaxonomy, docs: [] };
+  await render(createElement(JudgingModule, { ...judgeProps, meta, taxonomy }));
+  assert.equal(mount.querySelector('.ov-judge-cta')?.textContent, '交給 AI 分類 · 3');
+  await render(createElement(JudgingModule, { ...judgeProps, meta, taxonomy: { ...taxonomy, assets: [] } }));
+  assert.equal(mount.querySelector('.ov-judge-cta, button.ov-flow-input'), null);
+  const empty = { ...baseTaxonomy.counts.assets, unjudged: 0, disputed: 0 };
+  await render(createElement(JudgingModule, { ...judgeProps, taxonomy: { ...taxonomy, counts: { assets: empty, docs: empty } } }));
+  assert.equal(mount.querySelector('.ov-flow'), null);
+  assert.match(mount.textContent!, /無未分類檔案/);
 });
 
 test('review rows link directly to nonempty queues and remain available without AI', async () => {

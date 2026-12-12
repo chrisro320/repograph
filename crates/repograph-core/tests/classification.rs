@@ -462,3 +462,218 @@ fn second_opinion_preserves_evidence_checks_content_and_version_and_undoes_the_b
     store.undo(None, |_| Ok(())).unwrap();
     assert_eq!(fs::read(&store.path).unwrap(), before);
 }
+
+#[test]
+fn unjudged_previews_are_bounded_stable_and_use_indexed_metadata() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    put(r, "repograph.toml", "");
+    let empty = index(r);
+    let c = CatalogFile::default();
+    let taxonomy = serde_json::to_value(empty.taxonomy(&c)).unwrap();
+    assert_eq!(taxonomy["counts"]["assets"]["unjudged"], 0);
+    assert_eq!(taxonomy["counts"]["docs"]["unjudged"], 0);
+    assert_eq!(taxonomy["unjudged_previews"], json!({"assets": [], "docs": []}));
+
+    let assets = [
+        ("media/e.png", "image"),
+        ("media/c.mp4", "video"),
+        ("media/a.png", "image"),
+        ("media/d.wav", "audio"),
+        ("media/b.glb", "model"),
+    ];
+    for (path, _) in assets {
+        put(r, path, "");
+    }
+    for (path, text) in [
+        ("docs/e.md", "# Fifth\n\nLast paragraph."),
+        ("docs/c.md", "# Third\n\nThird paragraph."),
+        ("docs/a.md", "# First title\n\nA **bold** introduction."),
+        ("docs/d.md", "# Fourth\n\nFourth paragraph."),
+        ("docs/b.md", "No heading, but a paragraph."),
+    ] {
+        put(r, path, text);
+    }
+    let i = index(r);
+    let taxonomy = serde_json::to_value(i.taxonomy(&c)).unwrap();
+    assert_eq!(taxonomy["counts"]["assets"]["unjudged"], 5);
+    assert_eq!(taxonomy["counts"]["docs"]["unjudged"], 5);
+    let previews = &taxonomy["unjudged_previews"];
+    let expected_assets: Vec<_> = [
+        ("media/a.png", "image"),
+        ("media/b.glb", "model"),
+        ("media/c.mp4", "video"),
+        ("media/d.wav", "audio"),
+    ]
+    .into_iter()
+    .map(|(path, kind)| {
+        json!({"path":path, "kind":kind, "mtime":timestamp(i.repo.file(path).unwrap().mtime)})
+    })
+    .collect();
+    assert_eq!(previews["assets"], json!(expected_assets));
+    assert_eq!(
+        previews["docs"],
+        json!([
+            {"path":"docs/a.md", "title":"First title", "excerpt":"A bold introduction."},
+            {"path":"docs/b.md", "title":"b.md", "excerpt":"No heading, but a paragraph."},
+            {"path":"docs/c.md", "title":"Third", "excerpt":"Third paragraph."},
+            {"path":"docs/d.md", "title":"Fourth", "excerpt":"Fourth paragraph."}
+        ])
+    );
+    let status = serde_json::to_value(i.ticket_status(&c)).unwrap();
+    assert!(status.get("unjudged_previews").is_none());
+    assert_eq!(status["assets"]["unjudged"], 5);
+    assert_eq!(status["docs"]["unjudged"], 5);
+
+    for (path, _) in assets {
+        fs::remove_file(r.join(path)).unwrap();
+    }
+    for path in ["docs/a.md", "docs/b.md", "docs/c.md", "docs/d.md", "docs/e.md"] {
+        fs::remove_file(r.join(path)).unwrap();
+    }
+    assert_eq!(
+        serde_json::to_value(i.taxonomy(&c)).unwrap()["unjudged_previews"],
+        *previews
+    );
+}
+
+#[test]
+fn unjudged_previews_follow_coverage_eligibility_and_exclude_private_files() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    put(r, "repograph.toml", r#"
+[[classification]]
+glob='status-only.txt'
+scope='docs'
+[scan]
+noise_files=['noise.png']
+exclude=['excluded']
+[taxonomy]
+assets=[{id='art',label='Art'}]
+docs=[{id='spec',label='Spec'}]
+rules=[
+    {scope='assets',glob='rules/**',category='art'},
+    {scope='docs',glob='rules/**',category='spec'},
+]
+"#);
+    for path in [
+        "a-unjudged.png", "b-stale.png", "classified/human.png", "classified/agent.png",
+        "classified/set.png", "rules/ruled.png", "pending/suggested.png",
+        "pending/disputed.png", "noise.png", "excluded/asset.png",
+    ] {
+        put(r, path, "");
+    }
+    for path in [
+        "a-unjudged.md", "b-stale.md", "classified/human.md", "classified/agent.md",
+        "rules/ruled.md", "pending/suggested.md", "pending/disputed.md", "excluded/doc.md",
+    ] {
+        put(r, path, "# Document\n\nIndexed content.");
+    }
+    put(r, "status-only.txt", "This is a ticket, not an indexed document.");
+    put(r, "private.md", "-----BEGIN PRIVATE KEY-----\nsecret\n");
+    put(
+        r,
+        "private-container.md",
+        &format!("-----BEGIN CERTIFICATE-----\n{}\n-----BEGIN PRIVATE KEY-----\nsecret\n", "x".repeat(9000)),
+    );
+    let i = index(r);
+    assert!(i.repo.file("noise.png").unwrap().noise);
+    assert!(i.repo.file("excluded/asset.png").is_none());
+    assert!(i.repo.file("excluded/doc.md").is_none());
+    assert!(i.repo.file("private.md").unwrap().private_key);
+    assert!(!i.repo.file("private-container.md").unwrap().private_key);
+    assert!(i.docs.get("private-container.md").is_none());
+
+    let mut c = CatalogFile::default();
+    for (path, source) in [
+        ("classified/human.png", CatalogSource::Human),
+        ("classified/agent.png", CatalogSource::Agent),
+    ] {
+        c.assets.insert(path.into(), AssetMeta {
+            category: Some("art".into()),
+            category_source: Some(source),
+            ..Default::default()
+        });
+    }
+    for (path, source) in [
+        ("classified/human.md", CatalogSource::Human),
+        ("classified/agent.md", CatalogSource::Agent),
+    ] {
+        c.docs.insert(path.into(), DocMeta {
+            category: Some("spec".into()),
+            category_source: Some(source),
+            ..Default::default()
+        });
+    }
+    c.sets.insert("confirmed".into(), AssetSet {
+        info: SetInfo {
+            id: "confirmed".into(),
+            title: "Confirmed".into(),
+            state: SetState::Confirmed,
+            category: Some("art".into()),
+            note: String::new(),
+            reason: String::new(),
+            confidence: None,
+            by: "human".into(),
+            created_at: String::new(),
+            updated_at: String::new(),
+        },
+        members: vec!["classified/set.png".into()],
+        cover: None,
+        roles: Default::default(),
+    });
+    let suggestion = |category: &str, by: &str, hash: Option<String>| -> Suggestion {
+        serde_json::from_value(json!({
+            "sha256":hash, "category":category, "maturity":null, "tags":[],
+            "needs_vision":false, "reason":"review", "confidence":0.9, "by":by, "at":"now"
+        })).unwrap()
+    };
+    for (path, category, by, hash) in [
+        ("pending/suggested.png", "art", "agent", None),
+        ("pending/disputed.png", "art", "batch:agent", None),
+        ("b-stale.png", "art", "agent", Some(sha256("obsolete"))),
+    ] {
+        c.assets.entry(path.into()).or_default().suggestion = Some(suggestion(category, by, hash));
+    }
+    for (path, category, by, hash) in [
+        ("pending/suggested.md", "spec", "agent", None),
+        ("pending/disputed.md", "spec", "batch:agent", None),
+        ("b-stale.md", "spec", "agent", Some(sha256("obsolete"))),
+    ] {
+        c.docs.entry(path.into()).or_default().suggestion = Some(suggestion(category, by, hash));
+    }
+
+    let taxonomy = serde_json::to_value(i.taxonomy(&c)).unwrap();
+    assert_eq!(
+        taxonomy["counts"]["assets"],
+        json!({"total":8,"human":1,"agent":1,"set":1,"rule":1,"none":4,
+            "suggested":2,"suggested_sets":2,"unjudged":2,"disputed":1,"needs_vision":0})
+    );
+    assert_eq!(
+        taxonomy["counts"]["docs"],
+        json!({"total":8,"human":1,"agent":1,"set":0,"rule":1,"none":5,
+            "suggested":2,"suggested_sets":2,"unjudged":2,"disputed":1,"needs_vision":0})
+    );
+    let status = serde_json::to_value(i.ticket_status(&c)).unwrap();
+    assert_eq!(status["docs"]["unjudged"], 3);
+    assert!(status.get("unjudged_previews").is_none());
+    let previews = &taxonomy["unjudged_previews"];
+    assert_eq!(
+        previews["assets"],
+        json!([
+            {"path":"a-unjudged.png","kind":"image","mtime":timestamp(i.repo.file("a-unjudged.png").unwrap().mtime)},
+            {"path":"b-stale.png","kind":"image","mtime":timestamp(i.repo.file("b-stale.png").unwrap().mtime)}
+        ])
+    );
+    assert_eq!(
+        previews["docs"],
+        json!([
+            {"path":"a-unjudged.md","title":"Document","excerpt":"Indexed content."},
+            {"path":"b-stale.md","title":"Document","excerpt":"Indexed content."}
+        ])
+    );
+    assert_eq!(
+        serde_json::to_value(i.taxonomy(&c)).unwrap()["unjudged_previews"],
+        *previews
+    );
+}

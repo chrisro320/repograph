@@ -552,6 +552,10 @@ export interface Taxonomy {
   guide: boolean; // a guide is configured and readable
   max_leaf: number | null; // configured leaf count limit; null disables the check
   counts: { assets: CoverageCounts; docs: CoverageCounts };
+  unjudged_previews?: {
+    assets: Pick<AssetItem, "path" | "kind" | "mtime">[];
+    docs: Pick<DocSummary, "path" | "title" | "excerpt">[];
+  };
 }
 
 export interface TaxNode {

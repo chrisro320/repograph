@@ -129,7 +129,7 @@ function EditableModuleArea({
               onClick={() => onStep(card.id, 1)}><ChevronRight size={14} aria-hidden="true" /></button>
           </div>}
           {editing && <div className="ov-drop-pill" data-pointer-feedback="">{pointerDropLabel({ action: 'position', target: index + 1 })}</div>}
-          <div className="ov-edit-card-body">{card.node}</div>
+          <div className="ov-edit-card-body" inert={editing}>{card.node}</div>
         </div>;
       })}
     </div>

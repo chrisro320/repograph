@@ -149,3 +149,57 @@ fn gallery_suggestion_subtree_matches_taxonomy_counts_and_combines_with_filters(
             server.abort();
         });
 }
+
+#[test]
+fn taxonomy_unjudged_previews_follow_live_classification_changes() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    fs::write(
+        r.join("repograph.toml"),
+        "[taxonomy]\nassets=[{id='art',label='Art'}]\ndocs=[{id='spec',label='Spec'}]",
+    ).unwrap();
+    fs::write(r.join("a.png"), "").unwrap();
+    fs::write(r.join("a.md"), "# Sample title\n\nA useful excerpt.").unwrap();
+    let ext = tempfile::tempdir().unwrap();
+    let catalog = ext.path().join("catalog.json");
+    fs::write(
+        &catalog,
+        serde_json::to_vec(&repograph_core::api::CatalogFile::default()).unwrap(),
+    ).unwrap();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let router = repograph_server::router(r.into(), None, Some(&catalog), addr.port(), false, None).unwrap();
+            let server = tokio::spawn(repograph_server::listen(listener, router));
+            let get = |url| async move { send(addr, "GET", url, "", "").await.json() };
+            let taxonomy = get("/api/taxonomy").await;
+            assert_eq!(taxonomy["counts"]["assets"]["unjudged"], 1);
+            assert_eq!(taxonomy["counts"]["docs"]["unjudged"], 1);
+            let listed_assets = get("/api/assets").await;
+            assert_eq!(
+                taxonomy["unjudged_previews"]["assets"],
+                json!([{"path":"a.png","kind":"image","mtime":listed_assets["items"][0]["mtime"]}])
+            );
+            assert_eq!(
+                taxonomy["unjudged_previews"]["docs"],
+                json!([{"path":"a.md","title":"Sample title","excerpt":"A useful excerpt."}])
+            );
+            let asset = send(addr, "PATCH", "/api/catalog/asset?path=a.png", "", r#"{"category":"art"}"#).await;
+            assert_eq!(asset.status, 200);
+            let taxonomy = get("/api/taxonomy").await;
+            assert_eq!(taxonomy["counts"]["assets"]["unjudged"], 0);
+            assert_eq!(taxonomy["unjudged_previews"]["assets"], json!([]));
+            assert_eq!(taxonomy["counts"]["docs"]["unjudged"], 1);
+            assert_eq!(taxonomy["unjudged_previews"]["docs"].as_array().unwrap().len(), 1);
+            let doc = send(addr, "PATCH", "/api/catalog/doc?path=a.md", "", r#"{"category":"spec"}"#).await;
+            assert_eq!(doc.status, 200);
+            let taxonomy = get("/api/taxonomy").await;
+            assert_eq!(taxonomy["counts"]["docs"]["unjudged"], 0);
+            assert_eq!(taxonomy["unjudged_previews"], json!({"assets":[],"docs":[]}));
+            server.abort();
+        });
+}

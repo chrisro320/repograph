@@ -151,6 +151,26 @@ pub struct TagCount<'a> {
     pub tag: &'a Label,
     pub count: usize,
 }
+
+#[derive(Debug, Serialize)]
+pub struct UnjudgedAssetPreview<'a> {
+    pub path: &'a str,
+    pub kind: FileKind,
+    pub mtime: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UnjudgedDocPreview<'a> {
+    pub path: &'a str,
+    pub title: &'a str,
+    pub excerpt: &'a str,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct UnjudgedPreviews<'a> {
+    pub assets: Vec<UnjudgedAssetPreview<'a>>,
+    pub docs: Vec<UnjudgedDocPreview<'a>>,
+}
 #[derive(Debug, Serialize)]
 pub struct Taxonomy<'a> {
     pub assets: Vec<TaxNode<'a>>,
@@ -159,6 +179,7 @@ pub struct Taxonomy<'a> {
     pub guide: bool,
     pub max_leaf: Option<usize>,
     pub counts: Counts,
+    pub unjudged_previews: UnjudgedPreviews<'a>,
 }
 #[derive(Debug, Serialize)]
 pub struct UnitRef {

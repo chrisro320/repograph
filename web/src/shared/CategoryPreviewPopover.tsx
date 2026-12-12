@@ -130,17 +130,21 @@ function placePopover(
   popover: HTMLElement,
   anchor: HTMLElement,
   container: HTMLElement | null | undefined,
-  preferSide: 'left' | 'right' | 'auto',
+  preferSide: 'left' | 'right' | 'auto' | 'vertical',
 ) {
   const { rect, left: laneLeft, right: laneRight } = laneBounds(anchor, container);
   const width = popover.offsetWidth || 304;
-  const height = popover.offsetHeight || 220;
   const vw = document.documentElement.clientWidth;
   const vh = window.innerHeight;
+  if (preferSide === 'vertical') {
+    const space = Math.max(rect.top, vh - rect.bottom) - margin - gap;
+    popover.style.maxBlockSize = `${Math.max(0, Math.floor(space))}px`;
+  }
+  const height = popover.offsetHeight || 220;
   const maxX = Math.max(margin, vw - margin - width);
   const maxY = Math.max(margin, vh - margin - height);
-  const fitsRight = laneRight + gap + width <= vw - margin;
-  const fitsLeft = laneLeft - gap - width >= margin;
+  const fitsRight = preferSide !== 'vertical' && laneRight + gap + width <= vw - margin;
+  const fitsLeft = preferSide !== 'vertical' && laneLeft - gap - width >= margin;
 
   let side: 'left' | 'right' | 'vertical' = 'vertical';
   if (preferSide === 'right' && fitsRight) side = 'right';
@@ -173,7 +177,7 @@ export function useCategoryPreviewLayer(
   anchor: HTMLElement | null,
   dismiss: () => void,
   containerRef: RefObject<HTMLElement | null> | undefined,
-  preferSide: 'left' | 'right' | 'auto',
+  preferSide: 'left' | 'right' | 'auto' | 'vertical',
 ) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -196,6 +200,13 @@ export function useCategoryPreviewLayer(
       if (!anchor.isConnected || !anchor.getClientRects().length) {
         dismiss();
         return;
+      }
+      if (preferSide === 'vertical' && event?.type === 'scroll') {
+        const rect = anchor.getBoundingClientRect();
+        if (rect.bottom <= 0 || rect.top >= window.innerHeight) {
+          dismiss();
+          return;
+        }
       }
       if (!popup.matches(':popover-open')) popup.showPopover();
       placePopover(popup, anchor, containerRef?.current, preferSide);

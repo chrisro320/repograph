@@ -2,6 +2,7 @@ import type { AssetMeta, ClassifyScope, CoverPreview, CoverageCounts, TaxNode } 
 import { assetNodes, docNodes, settings } from '../../../mock/snapshot/taxonomy';
 import { pendingSuggestion, secondOpinion } from './content';
 import { nodes, rasterCover } from './files';
+import { comparePath } from './order';
 import { judgeDemo } from './scenario';
 import { setOf } from './setFacts';
 import { registerUndoSource } from './undo';
@@ -63,6 +64,7 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
   const counts: CoverageCounts = { total: 0, human: 0, agent: 0, rule: 0, set: 0, none: 0, suggested: 0, suggested_sets: 0, needs_vision: 0, unjudged: 0, disputed: 0 };
   const tree: TaxNode[] = [], byId = new Map<string, TaxNode>();
   const suggestions = new Set<string>();
+  const unjudged: string[] = [];
   const suggestionsByCategory = new Map<string, Set<string>>();
   const directPreviewSets = new Map<string, Set<string>>();
   const directPreviewExtras = new Map<string, CoverPreview[]>();
@@ -126,7 +128,12 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
       counts.suggested++;
       if (suggestion.needs_vision) counts.needs_vision++;
       if (needsDecision(scope, row.path, category, catalog.get(row.path))) counts.disputed++;
-    } else if (!category || !knownCategory(scope, category)) counts.unjudged++;
+    } else if (!category || !knownCategory(scope, category)) {
+      counts.unjudged++;
+      unjudged.push(row.path);
+      unjudged.sort(comparePath);
+      if (unjudged.length > 4) unjudged.pop();
+    }
     const key = set?.id ?? `file:${row.path}`;
     if (set?.state === 'proposed') {
       suggestions.add(key);
@@ -149,5 +156,5 @@ export function coverage(scope: ClassifyScope, rows: Iterable<{ path: string; ca
   if (settings.max_leaf !== null) {
     for (const node of byId.values()) node.oversized = !node.children.length && node.count > settings.max_leaf;
   }
-  return { tree, counts };
+  return { tree, counts, unjudged };
 }
