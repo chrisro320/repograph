@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Box, FileText, Image, Music, Scale, Tags } from 'lucide-react';
+import { Box, FileText, Image, Music, Tags } from 'lucide-react';
 import type { ClassifyScope, Taxonomy } from '@contract';
 import { number, t } from '../../i18n';
 import { href } from '../../routes';
 import { useCategoryPreviewLayer } from '../../shared/CategoryPreviewPopover';
 import { previewFilename } from '../../shared/categoryPreview';
+import { ClassificationIcon } from '../../shared/ClassificationIcon';
 import { judgeKinds } from '../../shared/judgeStart';
 import { ContactImage } from '../../shared/previews';
 import './classificationFlow.css';
@@ -111,9 +112,10 @@ export function ClassificationFlow({ taxonomy, actionable, starting, onStart }: 
       <SampleInput scope="docs" taxonomy={taxonomy} active={active === 'docs'} select={select} />
     </div>
     {actionable > 0 ? <button type="button" className="ov-judge-cta" disabled={starting} aria-busy={starting} onClick={onStart}>
-      <Scale size={24} aria-hidden="true" />
-      {starting ? t.overview.classifying : actionable === total ? t.overview.sendToAI : t.overview.classifyCount(actionable)}
-    </button> : <Scale size={24} aria-hidden="true" />}
+      <ClassificationIcon size={24} />
+      {starting ? t.overview.classifying : t.shared.judgeEntryButton.classifyWithAI}
+      {!starting && actionable !== total && ` · ${number.format(actionable)}`}
+    </button> : <ClassificationIcon size={24} />}
     <span className="ov-flow-output" aria-hidden="true"><Tags size={20} />{t.overview.classificationResult}</span>
   </div>;
 }

@@ -3,9 +3,10 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import type { CSSProperties, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { SlidingSelection } from '../../shared/SlidingSelection';
-import { ArrowUpToLine, FolderInput, GripVertical, LoaderCircle, MoreHorizontal, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowUpToLine, FolderInput, GripVertical, LoaderCircle, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { JudgeJob, Taxonomy, TaxNode } from '@contract';
 import { AtlasDirectory, AtlasDirectoryCount, AtlasDirectoryDisclosure, AtlasDirectorySearch } from '../../shared/AtlasDirectory';
+import { ClassificationIcon } from '../../shared/ClassificationIcon';
 import { CategoryCounts, TreePicker } from '../../shared/TreePicker';
 import { categoryRows, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
@@ -478,7 +479,7 @@ export function GalleryCategoryRail({
           ...(canJudge ? [{
             id: 'rehome',
             label: t.assets.taxonomy.askTheModelToRehomeAssets,
-            icon: <Sparkles size={14} aria-hidden="true" />,
+            icon: <ClassificationIcon />,
             onSelect: () => onOpenRehome(contextMenu.node),
           }] : []),
           {

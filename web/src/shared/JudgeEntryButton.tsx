@@ -1,9 +1,10 @@
 import { t } from '../i18n';
-import { LoaderCircle, Sparkles } from 'lucide-react';
+import { LoaderCircle } from 'lucide-react';
 import type { ClassifyScope, JudgeBatch, Meta, Taxonomy } from '@contract';
 import { useRead } from '../api/hooks';
 import { href } from '../routes';
 import { useBackgroundRead } from './backgroundRead';
+import { ClassificationIcon } from './ClassificationIcon';
 import { number } from './format';
 import { useJudgeStart } from './judgeStart';
 import './judge.css';
@@ -29,7 +30,7 @@ export function JudgeEntryButton({ meta, scope, taxonomy }: { meta: Meta; scope:
     const label = batch.state === 'paused' ? t.shared.judgeEntryButton.classificationPaused
       : batch.state === 'organizing' ? t.shared.judgeEntryButton.creatingFolder : t.shared.judgeEntryButton.classificationProgress(batch.done, batch.total);
     return <a className="button judge-entry-btn is-active" href={href('overview')} title={t.shared.judgeEntryButton.viewClassificationProgress}>
-      {batch.state === 'paused' ? <Sparkles size={14} aria-hidden="true" /> : <LoaderCircle size={14} className="spinning" aria-hidden="true" />}
+      {batch.state === 'paused' ? <ClassificationIcon /> : <LoaderCircle size={14} className="spinning" aria-hidden="true" />}
       <span>{label}</span>
     </a>;
   }
@@ -41,7 +42,7 @@ export function JudgeEntryButton({ meta, scope, taxonomy }: { meta: Meta; scope:
     {canRun && <button type="button" className="button judge-entry-btn" disabled={starting} aria-busy={starting}
       title={t.shared.judgeEntryButton.classifyUnsorted(unjudged, scope)}
       onClick={() => void start({ work: 'classify', kinds: [scope] })}>
-      <Sparkles size={14} aria-hidden="true" />
+      <ClassificationIcon />
       <span>{t.shared.judgeEntryButton.classifyWithAI}</span>
       <b className="judge-entry-count">{number.format(unjudged)}</b>
     </button>}

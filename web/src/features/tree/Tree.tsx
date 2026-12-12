@@ -188,14 +188,13 @@ function ProjectTree({ params, meta, root, overview }: {
         </nav>}
       </div>}
       {zoneMeta?.files === 0 ? <Empty title={t.tree.emptyZone}><ArrowLink to={href('overview', { zones: 'all' })}>{t.tree.otherZones}</ArrowLink></Empty> :
-        <SlidingSelection className="tree-frame atlas-directory-surface atlas-directory-scroll" options=".tree-row" reflow=".tree-row"><ul ref={tree} className="atlas-directory-list" role="tree" aria-label={t.tree.projectDirectory} aria-describedby="tree-keys" onKeyDown={moveInTree} onFocus={event => {
+        <SlidingSelection className="tree-frame atlas-directory-surface atlas-directory-scroll" options=".tree-row" reflow=".tree-row"><ul ref={tree} className="atlas-directory-list" role="tree" aria-label={t.tree.projectDirectory} onKeyDown={moveInTree} onFocus={event => {
           if (event.target instanceof HTMLElement && event.target.matches('[role="treeitem"]')) setFocusPath(event.target.dataset.path ?? '');
         }}>
           <TreeItem {...branch} name={meta.repo_name} path="" level={1} folder expandable>
             <TreeChildren {...branch} nodes={root} level={2} parentZone={null} unzoned={zone === UNZONED} />
           </TreeItem>
         </ul></SlidingSelection>}
-      <p className="tree-keys" id="tree-keys">{t.tree.keyHelp(<kbd key="up">↑</kbd>, <kbd key="down">↓</kbd>, <kbd key="left">←</kbd>, <kbd key="right">→</kbd>, <kbd key="enter">Enter</kbd>)}{importer && t.tree.keyImport(<kbd key="import">I</kbd>)}</p>
     </section>
     <Panel label={t.tree.fileDetails} className="tree-panel"><div ref={panelBody}>
       {selected ? <TreeSelection path={selected} labels={annotations.labels} line={line} excerpt={excerpt} heading={heading} node={node} declarationHref={declarationHref}

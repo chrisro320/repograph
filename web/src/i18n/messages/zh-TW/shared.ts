@@ -201,10 +201,10 @@ export const shared = {
     classificationPaused: "判讀已暫停",
     creatingFolder: "正在建立資料夾",
     viewClassificationProgress: "前往專案總覽查看判讀進度",
-    classifyWithAI: "送去判讀",
+    classifyWithAI: "交給 AI 分類",
     needsDecision: "待決定",
     classificationProgress: (done: number, total: number) => `判讀中 ${number.format(done)}／${number.format(total)}`,
-    classifyUnsorted: (n: number, scope: 'assets' | 'docs') => `把 ${number.format(n)} 個未分類${scope === 'assets' ? '素材' : '文件'}送去判讀`,
+    classifyUnsorted: (n: number, scope: 'assets' | 'docs') => `將 ${number.format(n)} 個未分類${scope === 'assets' ? '素材' : '文件'}交給 AI 分類`,
   },
   judgeStart: {
     noImageModel: "沒有能讀圖片的模型。",

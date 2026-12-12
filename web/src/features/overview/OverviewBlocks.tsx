@@ -2,7 +2,7 @@ import { t, number, shortDate, locale, conjunction } from '../../i18n';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity, ArrowRight, BookOpen, Bot, CheckCircle2, FileText,
-  Folders, FolderTree, Images, Inbox, Layers, List, MessageSquare, Plus, Puzzle, Scale, Sparkles,
+  Folders, FolderTree, Images, Inbox, Layers, List, MessageSquare, Plus, Puzzle, Sparkles,
 } from 'lucide-react';
 import type { AssistantTopic, ClassifyScope, JudgeBatch, Meta, Overview as OverviewData, Taxonomy, UnitType } from '@contract';
 import { api } from '../../api';
@@ -10,6 +10,7 @@ import { errorMessage } from '../../api/hooks';
 import { ArrowLink, Button } from '../../design/ui';
 import { href } from '../../routes';
 import { newTopic, openAssistant, selectTopic, useAssistant } from '../../shared/assistantStore';
+import { ClassificationIcon } from '../../shared/ClassificationIcon';
 import { useJudgeStart } from '../../shared/judgeStart';
 import { usePageUndo } from '../../shared/pageUndo';
 import { PluginPanels } from '../../shared/PluginPanels';
@@ -218,7 +219,7 @@ export function JudgingModule({
 
   return <section className="ov-mod" aria-labelledby="ov-judge-title" data-manual={manual || undefined}>
     <header className="ov-mod-head">
-      <h2 id="ov-judge-title"><Scale size={16} aria-hidden="true" />{t.overview.organizeReview}</h2>
+      <h2 id="ov-judge-title"><ClassificationIcon size={16} />{t.overview.organizeReview}</h2>
       {manual && figure}
     </header>
     <ReviewRows {...review} disputed={disputed} />
@@ -357,7 +358,7 @@ function ReviewRows({ counts, failed, disputed = 0 }: ReviewState & { disputed?:
     {!counts && <p className="ov-mod-calm">{failed ? t.overview.countsFailed : t.overview.loadingCounts}</p>}
     {(disputed > 0 || queues.length > 0) && <ul className="ov-row-list">
       {disputed > 0 && <li><a href={href('inbox', { queue: 'disputes' })}>
-        <Scale size={14} aria-hidden="true" /><strong>{t.overview.needsDecisionCount(disputed)}</strong><ArrowRight size={14} aria-hidden="true" />
+        <ClassificationIcon /><strong>{t.overview.needsDecisionCount(disputed)}</strong><ArrowRight size={14} aria-hidden="true" />
       </a></li>}
       {counts && queues.map(({ key, title, icon: Icon }) => <li key={key}>
         <a href={href('inbox', { queue: key })} data-pending="true">

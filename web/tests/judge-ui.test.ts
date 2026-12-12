@@ -530,10 +530,11 @@ test('JudgingModule displays planning failures without retrying them', async t =
   assert.match(mount.querySelector('.judge-warning')?.textContent ?? '', /資料已在別處變更/);
 });
 
-test('JudgeEntryButton renders both 送去判讀 and 待決定 side by side when both counts are positive', async t => {
+test('JudgeEntryButton keeps the overview scale and label beside the separate decision queue', async t => {
   t.mock.method(globalThis, 'fetch', async () => Response.json(null));
   await render(createElement(JudgeEntryButton, { meta: baseMeta, scope: 'assets', taxonomy: baseTaxonomy }));
-  assert.match(mount.textContent ?? '', /送去判讀3/);
+  assert.ok(mount.querySelector('button.judge-entry-btn .lucide-scale'));
+  assert.match(mount.textContent ?? '', /交給 AI 分類3/);
   assert.match(mount.textContent ?? '', /待決定2/);
 });
 
@@ -588,6 +589,8 @@ test('JudgeEntryButton starts a free-only plan on one click and reloads the acti
   await render(createElement(JudgeEntryButton, { meta: baseMeta, scope: 'docs', taxonomy: baseTaxonomy }));
   const readsBefore = reads;
   const button = mount.querySelector('button.judge-entry-btn') as unknown as HTMLButtonElement;
+  assert.ok(button.querySelector('.lucide-scale'));
+  assert.equal(button.textContent, '交給 AI 分類1');
   await act(async () => { button.click(); });
   await flush();
   assert.deepEqual(trace, [
@@ -596,6 +599,7 @@ test('JudgeEntryButton starts a free-only plan on one click and reloads the acti
   ]);
   assert.ok(reads > readsBefore);
   assert.match(mount.querySelector('.judge-entry-btn.is-active')?.textContent ?? '', /判讀已暫停/);
+  assert.ok(mount.querySelector('.judge-entry-btn.is-active .lucide-scale'));
   assert.equal(mount.querySelector('.judge-entry-btn.is-active')?.getAttribute('href'), '#/overview');
   assert.doesNotMatch(mount.textContent ?? '', /上限|已花|US\$|最多/);
   assert.equal(doc.body.querySelector('dialog'), null);

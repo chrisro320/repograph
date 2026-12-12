@@ -1,10 +1,10 @@
 import { t, number } from '../../i18n';
 import { useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Sparkles } from 'lucide-react';
 import type { Meta, TaxNode } from '@contract';
 import { Button, Dialog } from '../../design/ui';
 import { AccessNote } from '../../shared/AccessNote';
+import { ClassificationIcon } from '../../shared/ClassificationIcon';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { defaultRehomeSources, rehomeSourceOptions } from './taxonomyManage';
 import { CategoryPreviewPopover, useCategoryPreview } from '../../shared/CategoryPreviewPopover';
@@ -119,7 +119,7 @@ export function RehomePopover({
           <Button className="quiet" disabled={busy} onClick={onClose}>{t.common.cancel}</Button>
           {sourceError && <span id={sourceErrorId} className="rehome-error" role="alert">{t.assets.taxonomy.selectAtLeastOneSource}</span>}
           <Button type="submit" className="primary" disabled={busy} aria-describedby={sourceError ? sourceErrorId : undefined} data-rehome-start="true">
-            <Sparkles size={16} aria-hidden="true" />
+            <ClassificationIcon size={16} />
             {busy ? t.assets.taxonomy.starting : t.assets.taxonomy.start}
           </Button>
         </div>

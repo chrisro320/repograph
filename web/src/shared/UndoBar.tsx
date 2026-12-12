@@ -2,7 +2,8 @@ import { t } from '../i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { usePresenceMotion } from '../design/motion';
-import { ArrowRight, CircleAlert, Sparkles, Undo2, X } from 'lucide-react';
+import { ArrowRight, CircleAlert, Undo2, X } from 'lucide-react';
+import { ClassificationIcon } from './ClassificationIcon';
 import type { ManageNotice } from './manageNotice';
 import { useReflow } from './listMotion';
 import { shortcutLabel } from './shortcuts';
@@ -64,7 +65,7 @@ export function UndoBar({
             disabled={undoing}
             onClick={() => onRehome(notice.rehomeTarget!)}
           >
-            <Sparkles size={14} aria-hidden="true" />
+            <ClassificationIcon />
             {t.shared.undoBar.askModelReset}
           </button>
         )}

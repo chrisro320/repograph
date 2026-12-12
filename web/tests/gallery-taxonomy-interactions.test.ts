@@ -268,6 +268,7 @@ test('rehome preselects hinted sources and validates an empty selection beside t
   const boxes = [...mount.querySelectorAll('input[type="checkbox"]')] as unknown as HTMLInputElement[];
   assert.deepEqual(boxes.map(box => box.checked), [true, false]);
   const submit = mount.querySelector('[data-rehome-start]') as unknown as HTMLButtonElement;
+  assert.ok(submit.querySelector('.lucide-scale'));
   await act(async () => { boxes[0].click(); });
   assert.equal(submit.disabled, false);
   await act(async () => { submit.click(); });
