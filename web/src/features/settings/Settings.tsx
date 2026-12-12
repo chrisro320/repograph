@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { JudgeModels, JudgeToolConfig, JudgeToolDescription, Meta, ToolAssistantSettings } from '@contract';
-import { Boxes, Info, Monitor, Palette, ScanLine, SlidersHorizontal } from 'lucide-react';
+import { Boxes, Check, Info, Monitor, Palette, RotateCcw, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { judgeTools } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Empty, PageHeading, Skeleton, Tag } from '../../design/ui';
 import { useSwitchMotion } from '../../design/motion';
-import { chooseSkin, chooseTheme, skinNames, themeNames, useAppearance } from '../../design/theme';
+import { accents, chooseAccent, chooseSkin, chooseTheme, defaultAccent, skinNames, themeNames, useAppearance } from '../../design/theme';
 import type { Skin, Theme } from '../../design/theme';
 import { Failure } from '../../shared/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -108,7 +108,7 @@ function PluginSettings({ meta, params, view }: SettingsProps & { view: 'plugins
 }
 
 function Appearance() {
-  const { theme, skin } = useAppearance();
+  const { theme, skin, accent } = useAppearance();
   return <div className="settings-card settings-appearance">
     <fieldset role="radiogroup" aria-labelledby="appearance-theme-label">
       <legend id="appearance-theme-label">{t.settings.theme}</legend>
@@ -121,6 +121,21 @@ function Appearance() {
           <span>{themeNames[key]}</span>
         </label>)}
       </div>
+    </fieldset>
+    <fieldset className="appearance-palette">
+      <legend id="appearance-accent-label">{t.settings.accent}</legend>
+      <div className="appearance-options" role="radiogroup" aria-labelledby="appearance-accent-label">
+        {accents.map(key => <label key={key} className="appearance-option">
+          <input className="visually-hidden" type="radio" name="appearance-accent" value={key} checked={accent === key} onChange={() => chooseAccent(key)} />
+          <span className="appearance-sample appearance-swatch" data-accent={key} aria-hidden="true">
+            {accent === key && <Check size={20} />}
+          </span>
+          <span>{t.settings.accents[key]}</span>
+        </label>)}
+      </div>
+      <button type="button" className="appearance-reset" disabled={accent === defaultAccent} onClick={() => chooseAccent(defaultAccent)}>
+        <RotateCcw size={14} aria-hidden="true" />{t.settings.resetAccent}
+      </button>
     </fieldset>
     <fieldset role="radiogroup" aria-labelledby="appearance-skin-label">
       <legend id="appearance-skin-label">{t.settings.material}</legend>

@@ -4,9 +4,13 @@ import { t } from '../i18n';
 
 export type Theme = 'paper' | 'stone';
 export type Skin = 'solid' | 'satin' | 'glass' | 'smoked' | 'crystal';
+export type Accent = keyof typeof t.settings.accents;
+export const defaultAccent: Accent = 'coral';
+export const accents = Object.keys(t.settings.accents) as Accent[];
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const themeKey = 'repograph.theme';
 const skinKey = 'repograph.skin';
+const accentKey = 'repograph.accent';
 export const themeNames: Record<Theme, string> = t.design.themes;
 export const skinNames: Record<Skin, string> = t.design.skins;
 const skins = Object.keys(skinNames) as Skin[];
@@ -19,7 +23,12 @@ function stored<T extends string>(key: string, values: readonly T[]): T | null {
   } catch { return null; }
 }
 
-let appearance = { choice: stored<Theme>(themeKey, ['paper', 'stone']), dark: media.matches, skin: stored<Skin>(skinKey, skins) ?? 'solid' };
+let appearance = {
+  choice: stored<Theme>(themeKey, ['paper', 'stone']),
+  dark: media.matches,
+  skin: stored<Skin>(skinKey, skins) ?? 'solid',
+  accent: stored(accentKey, accents) ?? defaultAccent,
+};
 const listeners = new Set<() => void>();
 function update(next: Partial<typeof appearance>) {
   appearance = { ...appearance, ...next };
@@ -44,27 +53,32 @@ export function chooseSkin(next: Skin) {
   persist(skinKey, next);
   transition(() => update({ skin: next }));
 }
+export function chooseAccent(accent: Accent) {
+  persist(accentKey, accent);
+  update({ accent });
+}
 
 export function useAppearance() {
-  const { choice, dark, skin } = useSyncExternalStore(subscribe, snapshot);
+  const { choice, dark, skin, accent } = useSyncExternalStore(subscribe, snapshot);
   const theme: Theme = choice ?? (dark ? 'stone' : 'paper');
-  return { theme, skin };
+  return { theme, skin, accent };
 }
 
 export function useTheme() {
-  const { theme, skin } = useAppearance();
+  const { theme, skin, accent } = useAppearance();
   useLayoutEffect(() => {
     const root = document.documentElement;
-    if (root.dataset.theme === theme && root.dataset.skin === skin) return;
+    if (root.dataset.theme === theme && root.dataset.skin === skin && root.dataset.accent === accent) return;
     root.setAttribute('data-theme-switching', '');
     root.dataset.theme = theme;
     root.dataset.skin = skin;
+    root.dataset.accent = accent;
     root.toggleAttribute('data-translucent', translucent.has(skin));
     let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => root.removeAttribute('data-theme-switching')); });
     return () => {
       cancelAnimationFrame(frame);
       root.removeAttribute('data-theme-switching');
     };
-  }, [theme, skin]);
+  }, [theme, skin, accent]);
   return { theme, skin, toggle: () => chooseTheme(theme === 'paper' ? 'stone' : 'paper') };
 }

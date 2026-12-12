@@ -12,7 +12,7 @@
 .inbox-scope select { min-width: 0; max-width: min(26ch, 54vw); min-height: 32px; background: var(--surface); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius); padding-inline: 6px; }
 .inbox-feedback:not(:empty) { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-block-start: var(--space-3); padding: 7px 10px; background: var(--wash); border-radius: var(--radius); font-size: var(--sm); }
 .inbox-feedback > span { display: inline-flex; align-items: center; gap: var(--space-2); }
-.inbox-feedback [role='alert'] { color: var(--accent); }
+.inbox-feedback [role='alert'] { color: var(--alert-ink); }
 .inbox-list-column { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto auto; }
 .inbox-list-controls { display: flex; align-items: center; gap: var(--space-1); }
 .inbox-list-controls .button { min-block-size: 32px; min-inline-size: 32px; padding: 3px; }

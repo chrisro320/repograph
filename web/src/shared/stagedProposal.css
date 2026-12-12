@@ -6,9 +6,9 @@
 .change-file small { flex: none; color: var(--muted); font: var(--xs)/1.4 var(--font-code); font-variant-numeric: tabular-nums; }
 .change-op { flex: none; padding: 0 var(--space-2); border-radius: var(--radius); background: var(--wash); color: var(--ink); font-size: var(--xs); font-weight: 600; line-height: 1.7; }
 .change-op[data-op='create'] { background: var(--ok-wash); }
-.change-op[data-op='delete_to_trash'] { background: var(--accent-wash); }
+.change-op[data-op='delete_to_trash'] { background: var(--alert-wash); }
 .change-origin, .change-note { color: var(--muted); font-size: var(--sm); }
-.change-error { color: var(--accent); font-size: var(--sm); }
+.change-error { color: var(--alert-ink); font-size: var(--sm); }
 .change-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 .change-body { block-size: min(44dvh, 380px); overflow: auto; scrollbar-gutter: stable; scrollbar-width: thin; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: var(--space-3); }
 .change-body > .message { block-size: 100%; display: grid; place-content: center; text-align: center; }

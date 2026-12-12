@@ -10,6 +10,6 @@
 .patch-table [data-line='hunk'] { background: var(--wash); }
 .patch-table [data-line='hunk'] code { color: var(--muted); }
 .patch-table [data-line='add'] { background: var(--ok-wash); }
-.patch-table [data-line='remove'] { background: var(--accent-wash); }
-.patch-table [data-line='remove'] td:last-child { box-shadow: inset 2px 0 var(--accent); }
+.patch-table [data-line='remove'] { background: var(--alert-wash); }
+.patch-table [data-line='remove'] td:last-child { box-shadow: inset 2px 0 var(--alert-ink); }
 .patch-table [data-line='add'] td:last-child { box-shadow: inset 2px 0 var(--ok); }

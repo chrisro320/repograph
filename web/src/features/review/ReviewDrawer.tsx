@@ -407,7 +407,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
         agreement.judged_at ? <time key="time" dateTime={agreement.judged_at}>{fullDate.format(new Date(agreement.judged_at))}</time> : null)}</p>}
       <section className="review-states" aria-label={t.review.reviewStatus}>
         <div className="review-section-head"><h3>{t.review.reviewStatus}</h3>
-          <Tag className={status === 'approved' ? 'tag-good' : status === 'rejected' ? 'tag-accent' : 'tag-warm'}>{changed ? changedContentLabel : statuses[copy.status]}</Tag>
+          <Tag className={status === 'approved' ? 'tag-good' : status === 'rejected' ? 'tag-alert' : 'tag-warm'}>{changed ? changedContentLabel : statuses[copy.status]}</Tag>
         </div>
         <SlidingSelection look="chip" className="review-status-actions" role="group" aria-label={t.review.changeReviewStatus}>
           {stampActions.filter(action => !showDecisions || (action !== 'approved' && action !== 'rejected')).map(action => {

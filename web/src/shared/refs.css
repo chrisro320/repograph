@@ -10,4 +10,4 @@
 .ref-section .ref-detail :is(a, code) { min-inline-size: 0; overflow-wrap: anywhere; }
 .ref-section .ref-empty { margin-block-start: var(--space-1); }
 .ref-section .match-label { color: var(--ink); }
-.ref-section .broken { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); font-weight: 600; }
+.ref-section .broken { display: inline-flex; align-items: center; gap: 3px; color: var(--alert-ink); font-weight: 600; }

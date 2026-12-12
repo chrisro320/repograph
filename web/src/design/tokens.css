@@ -8,6 +8,42 @@
   --cjk-sans: 'Noto Sans SC', 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei';
   --cjk-serif: 'Noto Serif SC', 'Noto Serif CJK SC', 'Songti SC', 'SimSun';
 }
+:root, [data-accent='coral'] {
+  --accent-paper: #963623;
+  --accent-stone: #e79a81;
+  --wash-paper: #f2e0d8;
+  --wash-stone: #3b2d2c;
+}
+[data-accent='glacier'] {
+  --accent-paper: #18558d;
+  --accent-stone: #82b7f5;
+  --wash-paper: #dce8f3;
+  --wash-stone: #23354c;
+}
+[data-accent='emerald'] {
+  --accent-paper: #06604c;
+  --accent-stone: #61cead;
+  --wash-paper: #d7ebe1;
+  --wash-stone: #1c3b35;
+}
+[data-accent='lavender'] {
+  --accent-paper: #694195;
+  --accent-stone: #bb9af7;
+  --wash-paper: #ebe1f3;
+  --wash-stone: #352c49;
+}
+[data-accent='amber'] {
+  --accent-paper: #805009;
+  --accent-stone: #e5bc72;
+  --wash-paper: #f5e6c9;
+  --wash-stone: #3c3224;
+}
+[data-accent='silver'] {
+  --accent-paper: #49596b;
+  --accent-stone: #b9c5d5;
+  --wash-paper: #e2e7ec;
+  --wash-stone: #303944;
+}
 :root, .theme-scope {
   color-scheme: light;
   --paper: #f3ede2;
@@ -25,8 +61,10 @@
   --line: #ddd3c2;
   --line-strong: #bdaf99;
   --control-border: #8a7d6b;
-  --accent: #963623;
-  --accent-wash: #f2e0d8;
+  --alert-ink: #963623;
+  --alert-wash: #f2e0d8;
+  --accent: var(--accent-paper);
+  --accent-wash: var(--wash-paper);
   --accent-contrast: #fffbf6;
   --assistant-ink: #564ab1;
   --assistant-tint: color-mix(in srgb, var(--assistant-ink) 9%, var(--surface-solid));
@@ -85,7 +123,7 @@
   --selection-marker: var(--accent);
   --selection-ink: var(--ink);
   --selection-hover: color-mix(in srgb, var(--ink) 6%, transparent);
-  --selection-focus: #285d77;
+  --selection-focus: var(--accent);
   --selection-marker-size: 3px;
   --card-radius: 10px;
   --radius-pill: 999px;
@@ -139,11 +177,12 @@
   --line: #383e49;
   --line-strong: #565e6b;
   --control-border: #737c8a;
-  --accent: #e79a81;
-  --accent-wash: #3b2d2c;
+  --alert-ink: #e79a81;
+  --alert-wash: #3b2d2c;
+  --accent: var(--accent-stone);
+  --accent-wash: var(--wash-stone);
   --accent-contrast: #201510;
   --assistant-ink: #a7adff;
-  --selection-focus: #a4c9e6;
   --torch: #c4742c;
   --pending: #e9a363;
   --ok: #a5c5a3;

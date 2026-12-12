@@ -47,7 +47,7 @@ export function WatchDetails({ meta: { scan, watch }, rescan, rescanning, error 
         {localClock.format(new Date(scan.completed_at))}</time>)}</small> : <small>{t.app.scan.never}</small>}
       <button type="button" className="button" onClick={rescan} disabled={rescanning}>{rescanning ? t.app.scan.inProgress : t.app.scan.now}</button>
     </div>
-    {error != null && <p className="accent-ink" role="alert">{errorMessage(error)}</p>}
+    {error != null && <p className="alert-ink" role="alert">{errorMessage(error)}</p>}
   </div>;
 }
 

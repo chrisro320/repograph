@@ -29,7 +29,7 @@ body { padding-inline-start: var(--sidebar); }
 }
 .project-signal { position: absolute; inset: auto -2px -2px auto; inline-size: 9px; block-size: 9px; border: 2px solid var(--surface-solid); border-radius: 50%; background: var(--torch); }
 .project-signal[data-state='ready'] { background: var(--ok); }
-.project-signal[data-state='error'] { background: var(--accent); }
+.project-signal[data-state='error'] { background: var(--alert-ink); }
 .project-signal:is([data-watch='paused'], [data-watch='recovering']) { background: var(--torch); }
 .project-name { display: grid; min-inline-size: 0; }
 .project-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font: 650 var(--sm)/1.35 var(--font-ui); }

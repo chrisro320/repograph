@@ -49,7 +49,7 @@
 .asset-review .review-status-actions { display: flex; align-items: stretch; flex-wrap: wrap; gap: 6px; margin-block-start: var(--space-2); }
 .asset-review .review-action { min-inline-size: 58px; gap: var(--space-1); padding: var(--space-1) var(--space-2); font-size: var(--sm); }
 .asset-review .action-approved { color: var(--ok); border-color: currentColor; }
-.asset-review .action-rejected { color: var(--accent); }
+.asset-review .action-rejected { color: var(--alert-ink); }
 .asset-review .review-action[aria-pressed='true'] { background: transparent; border-color: transparent; }
 .asset-review .review-form { padding-block-start: var(--space-4); border-top: 1px solid var(--line); }
 .asset-review .review-form fieldset { display: grid; gap: var(--space-3); min-inline-size: 0; padding: 0; border: 0; margin: 0; }
@@ -83,8 +83,8 @@
 .asset-review .review-feedback h3 { display: flex; align-items: center; gap: var(--space-2); }
 .asset-review .review-feedback :is(p, .button, .review-compare) { margin-block-start: var(--space-2); }
 .asset-review .review-feedback .button + .button { margin-inline-start: var(--space-2); }
-.asset-review .review-warning { border-color: var(--accent); }
-.asset-review .review-warning h3 { color: var(--accent); }
+.asset-review .review-warning { border-color: var(--alert-ink); }
+.asset-review .review-warning h3 { color: var(--alert-ink); }
 .asset-review .review-success { background: var(--ok-wash); color: var(--ok); border-color: var(--ok); }
 .asset-review .review-compare { padding: var(--space-2); border: 1px solid var(--line-strong); background: var(--panel); }
 .asset-review .review-compare h4 { margin: 0; }
@@ -96,7 +96,7 @@
 .asset-review .dossier-cover { display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; background: var(--wash); cursor: zoom-in; container-type: size; }
 .asset-review .dossier-cover > .media-preview { inline-size: var(--still-inline, 100%); block-size: var(--still-block, 100%); background: var(--still-ground, none); }
 .asset-review .review-stage { border-radius: var(--card-radius); }
-.asset-review .review-step-error { font-size: var(--sm); color: var(--accent); }
+.asset-review .review-step-error { font-size: var(--sm); color: var(--alert-ink); }
 .asset-review .dossier-tags { margin-block: var(--space-2); }
 .asset-review .review-access {
   margin-block-start: var(--space-3);
@@ -116,7 +116,7 @@
 .asset-review .suggestion-byline span:last-child { border-inline-start: 1px solid var(--line-strong); padding-inline-start: var(--space-2); }
 .asset-review .review-vision { color: var(--pending); border: 1px solid currentColor; border-radius: var(--radius); padding-inline: 5px; font-size: var(--xs); }
 .asset-review .suggestion-actions kbd { font: var(--xs) var(--font-code); }
-.asset-review .review-classification .review-warning { color: var(--accent); }
+.asset-review .review-classification .review-warning { color: var(--alert-ink); }
 .bench-opinion-rail:not(:empty) { margin-block-end: var(--space-3); }
 .review-disagreement { display: grid; gap: var(--space-2); min-inline-size: 0; }
 .review-disagreement-heading { display: grid; gap: 2px; }
