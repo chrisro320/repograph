@@ -68,10 +68,9 @@
 .docs-page .doc-field .taxonomy-picker-trigger { min-inline-size: 0; }
 .docs-page .doc-field-label { color: var(--muted); font-size: var(--sm); white-space: nowrap; }
 .docs-page .doc-field select { min-block-size: 34px; padding: 0 var(--space-2); background: var(--raised); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius); font-size: var(--sm); }
-.docs-page .doc-source { color: var(--muted); font-size: var(--xs); }
-.docs-page .doc-source, .docs-page p.doc-warning { display: flex; align-items: center; gap: var(--space-1); }
+.docs-page p.doc-warning { display: flex; align-items: center; gap: var(--space-1); }
 .docs-page .doc-warning { color: var(--pending); font-size: var(--sm); overflow-wrap: anywhere; }
-.docs-page .doc-classification > :is(.doc-source, .doc-warning) { flex-basis: 100%; }
+.docs-page .doc-classification > .doc-warning { flex-basis: 100%; }
 .docs-page .doc-suggestion { display: grid; flex-basis: 100%; gap: var(--space-1); padding: var(--space-3); border-inline-start: 2px solid var(--pending); background: var(--wash); font-size: var(--sm); overflow-wrap: anywhere; }
 .docs-page .doc-suggestion-title, .docs-page .doc-suggestion-footer, .docs-page .doc-suggestion-footer > div { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .docs-page .doc-suggestion-title, .docs-page .doc-suggestion-footer small { color: var(--pending); }

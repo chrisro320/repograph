@@ -53,7 +53,7 @@ export function ModelEditor({ tool, models, orderState, readOnly, canTest, catal
       <header className="settings-card-head"><div><h2>{t.settings.classificationOrder}</h2><p>{t.settings.tryFallbackModelsInOrderWhen}</p></div>
         {!hasSources && <ModelPicker models={models} order={draft} disabled={locked || !catalogReady} onAdd={id => edit(order => order.includes(id) ? order : [...order, id])} />}
       </header>
-      <AccessNote meta={meta && readOnly && !meta.read_only ? { ...meta, read_only: true } : meta} className="settings-help" />
+      <AccessNote meta={meta && readOnly && !meta.read_only ? { ...meta, read_only: true } : meta} />
       <ol ref={list} className="settings-order" aria-label={t.settings.primaryAndFallbackModels} data-pointer-zone>{draft.map((id, i) => {
         const m = modelMap.get(id), label = m?.label ?? id, rank = i === 0 ? t.settings.primary : t.settings.fallbackRank(i);
         const source = dragFrom === i, destination = sortable && dragFrom !== -1 && !source;

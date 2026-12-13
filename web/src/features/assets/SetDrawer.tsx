@@ -221,7 +221,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
         </div>
         <div className="set-group-actions"><ObjectActions target={{ kind: 'set', set }} revision={set.revision} writable={writable} onNotice={onManageAction}
           onBusy={changeBusy} blocked={blocked} shortcuts={!moveShortcutBlocked && !selecting} beforeWrite={beforeWrite} beforeChange={afterChange} detach={detach} /></div>
-        <AccessNote meta={meta} className="review-access" />
+        <AccessNote meta={meta} />
         {error && <p className="review-warning" role="alert">{error}</p>}
         <SlidingSelection look="underline" className="set-drawer-tabs" role="tablist" aria-label={t.assets.sets.assetSetContents}>
           <button type="button" role="tab" aria-selected={section === 'members'} tabIndex={section === 'members' ? 0 : -1} onClick={() => setSection('members')}>{t.assets.sets.setMembers}</button>

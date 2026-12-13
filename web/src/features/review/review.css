@@ -98,14 +98,6 @@
 .asset-review .review-stage { border-radius: var(--card-radius); }
 .asset-review .review-step-error { font-size: var(--sm); color: var(--alert-ink); }
 .asset-review .dossier-tags { margin-block: var(--space-2); }
-.asset-review .review-access {
-  margin-block-start: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-inline-start: 2px solid var(--line-strong);
-  background: var(--wash);
-  color: var(--muted);
-  font-size: var(--sm);
-}
 .asset-review .review-classification {
   display: grid; gap: var(--space-2); margin-block-start: var(--space-3); color: var(--ink); font-size: var(--sm); overflow-wrap: anywhere;
 }

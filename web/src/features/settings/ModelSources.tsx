@@ -4,7 +4,7 @@ import { Box, MoreHorizontal, Plus, RefreshCw, Search } from 'lucide-react';
 import type { JudgeModel, JudgeModelSource, JudgeSourceModels, JudgeSourcePreset, JudgeToolConfig, ToolAssistantSettings } from '@contract';
 import { judgeTools } from '../../api';
 import { errorMessage } from '../../api/hooks';
-import { Button } from '../../design/ui';
+import { Button, Switch } from '../../design/ui';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { UndoBar } from '../../shared/UndoBar';
 import type { ModelOrder } from './useModelOrder';
@@ -64,11 +64,10 @@ function SourceDetail({ source, preset, models, order, assistant, readOnly, busy
           {model.context_length && <small>{t.settings.modelContext(model.context_length >= 1000 ? `${Math.round(model.context_length / 1000)}K` : model.context_length)}</small>}</span>
           {model.label !== raw && <small>{raw}</small>}</span>
         {assistant && <Button className="quiet settings-assistant-pick" disabled={readOnly || busy || selected} onClick={() => setAssistant({ source: source.id, id: raw })}>{selected ? t.settings.usedByAssistant : t.settings.setAsAssistantModel}</Button>}
-        {order && <label className="settings-switch"><span className="settings-switch-label">{t.settings.aiClassification}</span><input type="checkbox" role="switch" checked={order.order.includes(model.id)} disabled={readOnly || busy}
-          aria-label={t.settings.addModelToOrder(model.label)} onChange={event => {
-            const checked = event.target.checked;
+        {order && <Switch label={t.settings.aiClassification} motion="snappy" checked={order.order.includes(model.id)} disabled={readOnly || busy}
+          aria-label={t.settings.addModelToOrder(model.label)} onChange={checked => {
             order.edit(current => checked ? current.includes(model.id) ? current : [...current, model.id] : current.filter(id => id !== model.id));
-          }} /><span aria-hidden="true" /></label>}
+          }} />}
       </li>;
     })}</ul>
     {!matches.length && <p className="settings-no-options">{term.trim() ? t.settings.noMatchingModels : t.settings.thisSourceHasNoModels}</p>}

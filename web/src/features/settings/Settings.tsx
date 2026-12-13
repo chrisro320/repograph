@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { JudgeModels, JudgeToolConfig, JudgeToolDescription, Meta, ToolAssistantSettings } from '@contract';
 import { Boxes, Check, Info, Layers, Monitor, Palette, Pause, Play, RotateCcw, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { judgeTools } from '../../api';
-import { errorMessage, useRead } from '../../api/hooks';
-import { Empty, PageHeading, Skeleton, Tag } from '../../design/ui';
+import { errorMessage, useMeta, useRead } from '../../api/hooks';
+import { Empty, PageHeading, Skeleton } from '../../design/ui';
 import { useSwitchMotion } from '../../design/motion';
 import { accents, chooseAccent, chooseMotion, chooseSkin, chooseTheme, defaultAccent, motionChoices, skinNames, themeNames, useAppearance } from '../../design/theme';
 import type { Skin, Theme } from '../../design/theme';
+import { AccessNote } from '../../shared/AccessNote';
 import { Failure } from '../../shared/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { href } from '../../routes';
@@ -49,14 +50,17 @@ function OrderForm({ id, description, readOnly }: { id: string; description: Jud
 }
 
 function ToolSettings({ id, readOnly }: { id: string; readOnly: boolean }) {
+  const { meta } = useMeta();
   const { resource, retry } = useRead('judgeTool', [id]);
   if (resource.state === 'loading') return <Skeleton variant="rows" count={3} label={t.settings.openingLocalTool} />;
   if (resource.state === 'error') return <Failure error={resource.error} retry={retry} />;
   const tool = resource.data;
-  return <><div className="settings-byline"><b>{tool.name}</b>
-    {readOnly && <Tag className="tag-warm">{t.settings.readOnlyMode}</Tag>}</div>
+  return <><div className="settings-byline"><b>{tool.name}</b></div>
     {orderable(tool)
-      ? <OrderForm id={id} description={tool} readOnly={readOnly} /> : <Empty title={t.settings.thisToolSModelOrderCannot} />}</>;
+      ? <OrderForm id={id} description={tool} readOnly={readOnly} /> : <>
+        <AccessNote meta={meta && readOnly && !meta.read_only ? { ...meta, read_only: true } : meta} />
+        <Empty title={t.settings.thisToolSModelOrderCannot} />
+      </>}</>;
 }
 
 function AssistantModelSettings({ id, label, readOnly }: { id: string; label: string; readOnly: boolean }) {

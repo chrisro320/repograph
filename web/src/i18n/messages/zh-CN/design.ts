@@ -7,6 +7,5 @@ export const design: Messages['design'] = {
   expandDirectory: '展开目录树',
   resizePanel: '调整右侧面板宽度',
   closePanel: '关闭面板',
-  volume: '相对最大项目的体积（平方根刻度）',
   resizeHint: (label: string) => `${label}：拖动调整，双击还原`,
 };

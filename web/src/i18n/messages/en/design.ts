@@ -7,6 +7,5 @@ export const design: Messages['design'] = {
   expandDirectory: 'Expand directory tree',
   resizePanel: 'Resize right panel',
   closePanel: 'Close panel',
-  volume: 'Size relative to the largest item (square root scale)',
   resizeHint: (label: string) => `${label}: drag to resize, double-click to reset`,
 };

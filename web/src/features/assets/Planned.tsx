@@ -121,7 +121,7 @@ export function CreatePlan({ revision, writable, planning, categories, maxLeaf, 
         <label>{planning.prompt_brief_label}<textarea name="prompt_brief" rows={2} placeholder={planning.prompt_brief_placeholder} /></label>
         <label>{t.assets.planning.notes}<textarea name="note" rows={2} /></label>
       </fieldset>
-      <AccessNote meta={meta} className="plan-feedback" />
+      <AccessNote meta={meta} />
       {error != null && <p className="plan-feedback" role="alert"><AlertCircle size={16} />{errorMessage(error)}</p>}
       {reloaded && !error && <p className="plan-feedback" role="status">{t.assets.planning.theCatalogWasUpdatedYouCanAddAgain}</p>}
       <div className="plan-actions">

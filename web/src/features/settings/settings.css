@@ -154,15 +154,6 @@
 .settings-source-models > li { display: flex; align-items: center; gap: var(--space-3); min-block-size: 56px; padding: var(--space-2) var(--space-3); }
 .settings-source-models > li + li { border-block-start: 1px solid var(--line); }
 .settings-assistant-pick { flex: none; font-size: var(--sm); }
-.settings-switch { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; }
-.settings-switch-label { color: var(--muted); font-size: var(--sm); }
-.settings-switch input { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.settings-switch input + span { position: relative; display: block; inline-size: 40px; block-size: 24px; border: 1px solid var(--control-border); border-radius: var(--radius-pill); background: var(--wash); }
-.settings-switch input + span::after { content: ''; position: absolute; inset-block-start: 3px; inset-inline-start: 3px; inline-size: 16px; block-size: 16px; border-radius: 50%; background: var(--muted); transition: transform var(--motion-snappy); }
-.settings-switch input:checked + span { background: var(--ok); border-color: var(--ok); }
-.settings-switch input:checked + span::after { transform: translateX(16px); background: var(--surface-solid); }
-.settings-switch input:focus-visible + span { outline: 2px solid var(--selection-focus); outline-offset: 2px; }
-.settings-switch input:disabled + span { opacity: .5; }
 .settings-source-empty { color: var(--muted); }
 .settings-assistant-settings { padding: var(--space-4); border-block-start: 1px solid var(--line); }
 .settings-assistant-settings h3 { margin-block-end: var(--space-3); font-size: var(--body); }

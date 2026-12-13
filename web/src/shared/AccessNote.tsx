@@ -1,5 +1,6 @@
 import { t } from '../i18n';
 import { useState } from 'react';
+import { LockKeyhole } from 'lucide-react';
 import type { Meta } from '@contract';
 import { mockControls } from '../api';
 import { errorMessage, refreshMeta } from '../api/hooks';
@@ -32,7 +33,7 @@ export function AccessNote({ meta, className = '', ...data }: { meta: Meta | nul
     setError(null);
     try { await unlock(); } catch (failure) { setError(failure); } finally { setBusy(false); }
   }
-  return <p className={`access-note ${className}`} role="note" {...data}>{issue}
+  return <p className={`access-note ${className}`} role="note" {...data}><LockKeyhole size={16} aria-hidden="true" /><span>{issue}
     {unlock && <button type="button" className="inline-link" disabled={busy} onClick={() => void run()}>{busy ? t.shared.accessNote.unlocking : t.shared.accessNote.unlockReadOnly}</button>}
-    {error != null && <span role="alert"> {errorMessage(error)}</span>}</p>;
+    {error != null && <span role="alert"> {errorMessage(error)}</span>}</span></p>;
 }

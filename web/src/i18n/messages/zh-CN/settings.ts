@@ -8,7 +8,6 @@ export const settings: Messages['settings'] = {
   availableModelsCannotBeRetrievedRight: "暂时无法获取可添加的模型。",
   loadingModelOrder: "正在读取模型顺序…",
   openingLocalTool: "正在打开本地工具…",
-  readOnlyMode: "只读模式",
   thisToolSModelOrderCannot: "此工具的模型顺序无法调整。",
   thisExtensionDoesNotProvideModel: "此插件没有提供模型来源设置。",
   assistant: "助手",

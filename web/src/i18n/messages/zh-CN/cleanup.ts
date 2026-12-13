@@ -11,8 +11,6 @@ export const cleanup: Messages['cleanup'] = {
   viewBasket: '查看清理篮',
   items: (n: number) => `${number.format(n)} 件`,
   rowActions: (name: string) => `“${name}”的操作`,
-  lockReadOnly: '只读模式，无法更改或清理文件。',
-  lockCatalog: '图录无法写入，清理与回收操作已停用。请检查图录目录的权限。',
   risks: { safe: '可移到回收站', review: '请先查看', protected: '受保护' },
   gitStates: { tracked: 'Git 已跟踪', untracked: 'Git 未跟踪', ignored: 'Git 已忽略' },
   skipReasons: {

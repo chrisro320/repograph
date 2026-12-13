@@ -165,8 +165,8 @@ function Diagram({ graph, selection, select }: { graph: ModuleGraph; selection: 
   </div>;
 }
 
-function Coverage({ coverage, meta, updating, analyzing, retry }: {
-  coverage?: ModuleGraph['coverage']; meta: Meta; updating: boolean; analyzing: boolean; retry: () => void;
+function Coverage({ coverage, updating, analyzing, retry }: {
+  coverage?: ModuleGraph['coverage']; updating: boolean; analyzing: boolean; retry: () => void;
 }) {
   const [state, setState] = useState({ busy: false, error: '' });
   const pending = state.busy || analyzing || updating;
@@ -194,7 +194,6 @@ function Coverage({ coverage, meta, updating, analyzing, retry }: {
         : missing > 0 ? t.tree.unsupportedAnalysis(missing)
         : coverage && coverage.code_files > 0 ? t.tree.analyzedFiles(coverage.covered) : coverage && t.tree.noCodeInScope)}</p>}
     {suggest && <Button disabled={pending} onClick={() => void enable(suggest)}>{suggest.installed ? t.tree.enablePlugin : t.tree.installEnablePlugin}</Button>}
-    {suggest && meta.read_only && <AccessNote meta={meta} className="module-panel-note" />}
   </div>;
 }
 
@@ -425,7 +424,7 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
         <li><i data-tone="normal" />{t.tree.referenceDirection}</li><li><i data-tone="cycle" />{t.tree.cycle}</li><li><i data-tone="violation" />{t.tree.boundaryViolation}</li>
         <li><i data-tone="context" />{t.tree.outsideModules}</li>
       </ul>
-      <Coverage coverage={graph?.coverage} meta={meta} updating={fetching && (awaitingScope || !graph)} analyzing={!!live?.coverage.pending} retry={retry} />
+      <Coverage coverage={graph?.coverage} updating={fetching && (awaitingScope || !graph)} analyzing={!!live?.coverage.pending} retry={retry} />
       <div className="module-stage" ref={stage}>{body}</div>
     </section>
     <Panel label={t.tree.moduleDetails} className="tree-panel module-panel">
@@ -436,7 +435,7 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
           : graph && selectedEdge && edgeFrom && edgeTo ? <EdgePanel key={edgeId(selectedEdge)} graph={graph} edge={selectedEdge} from={edgeFrom} to={edgeTo}
             busy={busy} edit={edit} askable={askable} close={close} />
           : <><PanelHeading>{t.tree.moduleDetails}</PanelHeading><p className="module-panel-note">{t.tree.selectForDetails}</p></>}
-        <AccessNote meta={meta} className="module-panel-note" />
+        <AccessNote meta={meta} />
         {!canOrganize(meta) && !meta.read_only && <p className="module-panel-note">{t.tree.configUnwritable}</p>}
         {notice?.tone === 'error' && <p className="module-panel-note" role="alert">{notice.message}</p>}
       </div>

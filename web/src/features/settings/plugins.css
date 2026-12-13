@@ -35,12 +35,6 @@
 .plugin-control-error { grid-column: 1 / -1; padding-block-end: var(--space-2); color: var(--pending); font-size: var(--sm); overflow-wrap: anywhere; }
 .plugin-state { max-inline-size: 12em; text-align: end; overflow-wrap: anywhere; color: var(--muted); font-size: var(--xs); }
 .plugin-state[data-tone='warn'], .plugin-result.needs-help { color: var(--pending); }
-.plugin-switch { position: relative; display: inline-flex; align-items: center; flex: none; inline-size: 44px; block-size: 44px; padding: 5px; background: transparent; border: 0; border-radius: var(--radius); color: var(--ok); }
-.plugin-switch::before { content: ''; position: absolute; inset: 9px 1px; background: var(--panel); border: 1px solid var(--control-border); border-radius: var(--radius-pill); transition: background-color var(--motion-snappy), border-color var(--motion-snappy); }
-.plugin-switch > span { position: relative; inline-size: 18px; block-size: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--subtle); transition: translate var(--motion-bouncy), background-color var(--motion-snappy); }
-.plugin-switch[aria-checked='true']::before { background: var(--ok); border-color: var(--ok); }
-.plugin-switch[aria-checked='true'] > span { translate: 16px 0; background: var(--surface); }
-.plugin-switch:is(:disabled, [aria-disabled='true']) { opacity: .48; cursor: default; }
 .plugin-detail { margin-block-start: var(--space-4); padding: var(--space-4) var(--space-5); border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); overflow-wrap: anywhere; }
 .plugin-symbol { display: grid; place-items: center; inline-size: 38px; block-size: 38px; color: var(--muted); background: var(--wash); border-radius: var(--radius); flex: none; }
 .plugin-detail > header small { font-size: var(--xs); }
@@ -48,7 +42,7 @@
 .plugin-info-block h3 { margin-block-end: var(--space-1); }
 .plugin-info-block .plugin-features { color: var(--muted); margin-block-start: var(--space-1); }
 .plugin-facts, .plugin-permissions { margin: var(--space-2) 0 0; }
-.plugin-facts > div, .plugin-permissions > div { display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: var(--space-2); margin-block: var(--space-1); }
+.plugin-facts > div, .plugin-permissions > div { display: grid; grid-template-columns: fit-content(12em) minmax(0, 1fr); gap: var(--space-2); margin-block: var(--space-1); }
 .plugin-facts dd, .plugin-permissions dd { margin: 0; font-size: var(--sm); }
 .plugin-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .plugin-facts a, .plugin-info-block .arrow-link { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--accent); }

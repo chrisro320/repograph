@@ -5,6 +5,5 @@ export const design = {
   expandDirectory: '展開目錄樹',
   resizePanel: '調整右側面板寬度',
   closePanel: '關閉面板',
-  volume: '相對最大項目的體積（平方根刻度）',
   resizeHint: (label: string) => `${label}：拖曳調整，雙擊還原`,
 };

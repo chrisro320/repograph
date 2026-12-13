@@ -8,7 +8,6 @@ export const settings: Messages['settings'] = {
   availableModelsCannotBeRetrievedRight: "Available models cannot be retrieved right now.",
   loadingModelOrder: "Loading model order…",
   openingLocalTool: "Opening local tool…",
-  readOnlyMode: "Read-only mode",
   thisToolSModelOrderCannot: "This tool's model order cannot be changed.",
   thisExtensionDoesNotProvideModel: "This extension does not provide model source settings.",
   assistant: "Assistant",

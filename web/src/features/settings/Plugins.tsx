@@ -1,10 +1,10 @@
 import { number, t } from '../../i18n';
 import { useRef, useState } from 'react';
-import { Bot, Boxes, Check, ChevronRight, Copy, Layers, Plus, Scale, ShieldCheck, SquareTerminal, Trash2, Upload } from 'lucide-react';
+import { Bot, Boxes, ChevronRight, Copy, Layers, Plus, Scale, ShieldCheck, SquareTerminal, Trash2, Upload } from 'lucide-react';
 import type { PluginDetail as Detail, PackInstalled, PackState, PluginList, PluginProgram } from '@contract';
 import { api, RequestError, UserFacingError } from '../../api';
 import { errorMessage, useMeta } from '../../api/hooks';
-import { Button, Dialog, Tag } from '../../design/ui';
+import { Button, Dialog, Switch, Tag } from '../../design/ui';
 import { AccessNote } from '../../shared/AccessNote';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { UndoBar } from '../../shared/UndoBar';
@@ -22,11 +22,8 @@ type Notice = ManageNotice & { revert?: Revert };
 function ProjectSwitch({ name, plugin, checked, readOnly, busy, working, onToggle }: {
   name: string; plugin?: string; checked: boolean; readOnly: boolean; busy: boolean; working?: boolean; onToggle: () => void;
 }) {
-  return <button className="plugin-switch" type="button" role="switch" data-plugin-toggle={plugin}
-    aria-label={t.settings.projectToggle(name)} aria-checked={checked} aria-busy={working || undefined}
-    disabled={readOnly} aria-disabled={busy || undefined} onClick={onToggle}>
-    <span>{checked && <Check size={14} strokeWidth={2.5} aria-hidden="true" />}</span>
-  </button>;
+  return <Switch data-plugin-toggle={plugin} aria-label={t.settings.projectToggle(name)}
+    checked={checked} disabled={readOnly} aria-disabled={busy || undefined} busy={working} onChange={onToggle} />;
 }
 
 export function Plugins({ view, list, readOnly, project, reload }: {
@@ -215,7 +212,7 @@ export function Plugins({ view, list, readOnly, project, reload }: {
   const Icon = packs ? Layers : Boxes;
   const title = packs ? t.settings.rulePacks : t.settings.projectExtensions2;
   return <div className="plugin-workspace" ref={root}>
-    <AccessNote meta={meta && readOnly && !meta.read_only ? { ...meta, read_only: true } : meta} className="plugin-warning" />
+    <AccessNote meta={meta && readOnly && !meta.read_only ? { ...meta, read_only: true } : meta} />
     {list.warning && <p className="plugin-warning" role="status">{list.warning} <Button className="quiet" onClick={reload}>{t.settings.reload}</Button></p>}
     <header className="plugin-heading">
       <h2><Icon size={20} aria-hidden="true" />{title}<span><span className="visually-hidden">{t.settings.enabledInThisProject} </span>{number.format(enabled)} / {number.format(total)}</span></h2>

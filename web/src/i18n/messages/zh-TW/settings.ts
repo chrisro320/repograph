@@ -5,7 +5,6 @@ export const settings = {
   availableModelsCannotBeRetrievedRight: "暫時無法取得可新增的模型。",
   loadingModelOrder: "讀取模型順序…",
   openingLocalTool: "正在開啟本機工具…",
-  readOnlyMode: "唯讀模式",
   thisToolSModelOrderCannot: "此工具的模型順序無法調整。",
   thisExtensionDoesNotProvideModel: "此外掛沒有提供模型來源設定。",
   assistant: "助理",

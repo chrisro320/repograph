@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { ButtonHTMLAttributes, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { ArrowRight, PanelLeft, X } from 'lucide-react';
+import type { ButtonHTMLAttributes, InputHTMLAttributes, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { ArrowRight, Check, PanelLeft, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { t } from '../i18n';
 import { usePresenceMotion } from './motion';
@@ -9,6 +9,20 @@ export { Skeleton } from './skeleton';
 export type { SkeletonVariant } from './skeleton';
 export function Button({ className = '', type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type={type} className={`button ${className}`} {...props} />;
+}
+
+export function Switch({ checked, disabled = false, busy = false, label, motion = 'bouncy', onChange, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'role' | 'checked' | 'disabled' | 'onChange'> & {
+  checked: boolean; disabled?: boolean; busy?: boolean; label?: ReactNode; motion?: 'snappy' | 'bouncy'; onChange: (checked: boolean) => void;
+}) {
+  const unavailable = busy || props['aria-disabled'] === true || props['aria-disabled'] === 'true';
+  return <label className="switch">{label && <span className="switch-label">{label}</span>}
+    <span className="switch-control" data-motion={motion}>
+      <input {...props} type="checkbox" role="switch" checked={checked} disabled={disabled} aria-disabled={unavailable || undefined} aria-busy={busy || undefined}
+        onChange={event => { if (!unavailable) onChange(event.currentTarget.checked); }} />
+      <span className="switch-track" aria-hidden="true" />
+      <span className="switch-thumb" aria-hidden="true">{checked && <Check size={14} strokeWidth={2.5} />}</span>
+    </span>
+  </label>;
 }
 
 export function Tag({ className = '', children }: { className?: string; children: ReactNode }) {
@@ -64,12 +78,6 @@ export function Empty({ title, children, icon: Icon, action, page = false }: {
     <b>{title}</b>{children && <div>{children}</div>}
     {action && <div className="empty-action">{action}</div>}
   </div>;
-}
-
-export function VolumeBar({ size, max }: { size: number; max: number }) {
-  return <span className="volume-bar" aria-hidden="true" title={t.design.volume}>
-    <span style={{ '--volume': `${max > 0 ? Math.sqrt(size / max) * 100 : 0}%` } as CSSProperties} />
-  </span>;
 }
 
 export function ArrowLink({ to, children }: { to: string; children: ReactNode }) {
@@ -159,7 +167,7 @@ function onDialogBackdrop(event: ReactMouseEvent<HTMLDialogElement>) {
   return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
 }
 
-export function Dialog({ title, open, onClose, onKeyDown, children }: { title: string; open: boolean; onClose: () => void;
+export function Dialog({ title, titleClassName, open, onClose, onKeyDown, children }: { title: string; titleClassName?: string; open: boolean; onClose: () => void;
   onKeyDown?: (event: ReactKeyboardEvent<HTMLDialogElement>) => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const shown = useRef(open);
@@ -186,7 +194,7 @@ export function Dialog({ title, open, onClose, onKeyDown, children }: { title: s
       const dismiss = backdropPressed.current && onDialogBackdrop(event);
       backdropPressed.current = false;
       if (dismiss) onClose();
-    }}><div className="dialog-inner"><div className="dialog-title"><h2 id={id}>{title}</h2>
+    }}><div className="dialog-inner"><div className="dialog-title"><h2 id={id} className={titleClassName}>{title}</h2>
     <button type="button" className="icon-button" aria-label={t.common.close} onClick={onClose}><X size={20} /></button>
   </div>{children}</div></dialog>;
 }

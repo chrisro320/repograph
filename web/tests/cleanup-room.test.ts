@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { CleanupCandidate, CleanupPlan, CleanupSkip, TrashBatch } from '@contract';
+import type { CleanupCandidate, CleanupPlan, CleanupSkip, Meta, TrashBatch } from '@contract';
 import { PurgeConfirm } from '../src/features/cleanup/Confirm';
-import { ReceiptView } from '../src/features/cleanup/RoomFrame';
-import { freezePurge, groupPlan, moveInput, newestFirst, pickKey, purgeInput, restoreInput, skipReasons } from '../src/features/cleanup/model';
+import { ReceiptView, RoomFrame } from '../src/features/cleanup/RoomFrame';
+import { cleanupLock, freezePurge, groupPlan, moveInput, newestFirst, pickKey, purgeInput, restoreInput, skipReasons } from '../src/features/cleanup/model';
+import { AccessNote, accessIssue } from '../src/shared/AccessNote';
+import { state as apiState } from '../src/api/runtime';
 import { readVersion, sessionFor } from '../src/features/cleanup/session';
 import type { Outcome } from '../src/features/cleanup/session';
 
@@ -19,6 +21,44 @@ function batch(): TrashBatch {
   return { id: 'tr-20300102-121314-abcd', created_at: '2030-01-02T12:13:14Z', reason: '退役圖版', bytes: 3456,
     items: [item('lab/甲.png', { sidecars: ['lab/甲.png.import', 'lab/甲.png.uid'] }), item('lab/乙.png'), item('lab/丙.png')], restored: ['lab/丙.png'] };
 }
+
+test('cleanup uses the shared access notice and the same lock reasons', () => {
+  for (const [read_only, catalog_writable] of [[true, true], [true, false], [false, false], [false, true]]) {
+    const meta = { read_only, catalog_writable, switchable: false } as Meta;
+    const issue = accessIssue(meta);
+    assert.equal(cleanupLock(meta), issue);
+    const html = renderToStaticMarkup(createElement(AccessNote, { meta, 'data-cleanup': 'read-only' }));
+    if (issue) {
+      assert.match(html, /class="access-note /);
+      assert.match(html, /data-cleanup="read-only"/);
+      assert.match(html, /<svg[^>]*aria-hidden="true"/);
+      assert.ok(html.includes(issue));
+    } else assert.equal(html, '');
+  }
+});
+
+test('both cleanup tabs render one shared notice for read-only or unwritable catalogs', () => {
+  const previous = apiState.scan.getSnapshot;
+  try {
+    for (const tab of ['basket', 'trash'] as const) {
+      for (const [read_only, catalog_writable] of [[true, true], [false, false], [false, true]]) {
+        const meta = { read_only, catalog_writable, switchable: true } as Meta;
+        apiState.scan.getSnapshot = () => ({ meta, error: null, rescanning: false, rescanError: null });
+        const html = renderToStaticMarkup(createElement(RoomFrame, { tab, status: '', lock: cleanupLock(meta),
+          state: { pending: null, consumed: null, receipt: null }, retry: unexpected, panel: null, children: null }));
+        const notices = html.match(/data-cleanup="read-only"/g) ?? [];
+        assert.equal(notices.length, read_only || !catalog_writable ? 1 : 0);
+        if (notices.length) {
+          assert.match(html, /class="access-note /);
+          assert.ok(html.includes(accessIssue(meta)!));
+          assert.equal(html.includes('解除唯讀'), read_only);
+        }
+      }
+    }
+  } finally {
+    apiState.scan.getSnapshot = previous;
+  }
+});
 
 test('a protected pick acknowledges exactly the reasons and formal links it showed, and a new link voids the pick', () => {
   const kept = item('release/hero.png', { risk: 'protected', reasons: ['used', 'protected_zone'],

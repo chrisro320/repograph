@@ -419,7 +419,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     } }] : [],
     ...fileMenu(asset.path, asset.mtime),
   ].map((item, index, items) => ({ ...item, separated: index > 0 && !item.id.startsWith('zoom') && items[index - 1].id.startsWith('zoom') }));
-  return <Dialog title={t.review.reviewWorkbench} open onClose={requestClose}>
+  return <Dialog title={t.review.reviewWorkbench} titleClassName="visually-hidden" open onClose={requestClose}>
     <div className="review-workbench" data-review="workbench" ref={root} tabIndex={-1} onContextMenu={openMenu}>
       <div className="bench-main">
         <header className="bench-tools"><SourceLink /><div className="bench-file" data-file-path={asset?.path}><strong title={asset?.path}>{asset?.name ?? t.review.assetPreview}</strong>

@@ -1,13 +1,14 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { CleanupSkip, ReviewField } from '@contract';
-import { ArchiveRestore, ArrowRight, Ellipsis, ListChecks, LockKeyhole, RefreshCw, RotateCcw } from 'lucide-react';
+import { ArchiveRestore, ArrowRight, Ellipsis, ListChecks, RefreshCw, RotateCcw } from 'lucide-react';
 import { errorMessage, useMeta } from '../../api/hooks';
 import type { Resource } from '../../api/hooks';
 import { switchIn } from '../../design/motion';
 import { Button, PageHeading } from '../../design/ui';
 import { t } from '../../i18n';
 import { href } from '../../routes';
+import { AccessNote } from '../../shared/AccessNote';
 import { protectionText } from '../../shared/protection';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
@@ -126,7 +127,7 @@ export function RoomFrame({ tab, status, lock, state, retry, children, panel, on
         <a className="select-row" role="tab" href={href('cleanup')} aria-selected={tab === 'basket'} tabIndex={tab === 'basket' ? 0 : -1}><ListChecks size={16} aria-hidden="true" />{t.cleanup.basket}</a>
         <a className="select-row" role="tab" href={href('cleanup', { tab: 'trash' })} aria-selected={tab === 'trash'} tabIndex={tab === 'trash' ? 0 : -1}><ArchiveRestore size={16} aria-hidden="true" />{t.cleanup.trash}</a>
       </SlidingSelection>
-      {lock && <p className="cleanup-lock" data-cleanup="read-only"><LockKeyhole size={16} aria-hidden="true" />{lock}</p>}
+      {lock && <AccessNote meta={meta} data-cleanup="read-only" />}
       <div className={action ? 'cleanup-toolbox' : undefined}>
         <div className="cleanup-feedback">
           {state.pending ? <p role="status">{t.cleanup.receipt.pending(actions[state.pending])}</p> : state.receipt ? <ReceiptView receipt={state.receipt} retry={retry}

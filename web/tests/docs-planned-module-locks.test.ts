@@ -247,8 +247,8 @@ test('current replacement stays selectable and closes without a write, including
   assert.equal(writes, 0);
   snapshot = { ...snapshot, meta: { ...writable, read_only: true, catalog_writable: false } };
   await act(async () => root?.render(createElement(DocControls, { doc: detail, categories, accessIssue: '唯讀模式', onSaved: () => {} })));
-  assert.match(mount.querySelector('.doc-source')?.textContent ?? '', /唯讀模式/);
-  assert.match(mount.querySelector('.doc-source')?.textContent ?? '', /解除唯讀/);
+  assert.match(mount.querySelector('.access-note')?.textContent ?? '', /唯讀模式/);
+  assert.match(mount.querySelector('.access-note')?.textContent ?? '', /解除唯讀/);
   assert.equal(button('更換新版').disabled, false);
   await act(async () => button('更換新版').click());
   await settle(() => !!mount.querySelector('.doc-picker-list'));
@@ -349,6 +349,19 @@ test('overview retains pinned rows with distinct archived, newer and missing ind
   assert.ok(normal);
   assert.equal(normal.querySelector('.doc-chip-status'), null);
   assert.equal(writes, 0);
+});
+
+test('module coverage and details share one read-only notice', async t => {
+  const previous = graph.coverage;
+  t.after(() => { graph.coverage = previous; });
+  graph.coverage = { code_files: 2, covered: 0, pending: false, suggest: { plugin_id: 'extractor', name: 'Extractor', files: 2, installed: false } };
+  const meta = { ...writable, read_only: true };
+  snapshot = { ...snapshot, meta };
+  await render(createElement(ModuleMap, { docs: false, meta }));
+  await settle(() => !!mount.querySelector('.module-coverage button'));
+  assert.equal(mount.querySelectorAll('.access-note').length, 1);
+  assert.ok(mount.querySelector('.module-panel .access-note'));
+  assert.equal(mount.querySelector('.module-coverage .access-note'), null);
 });
 
 test('module names report empty values, close unchanged edits without writing, and explain missing merge selection', async t => {

@@ -1,5 +1,6 @@
 import type { CleanupApplyInput, CleanupCandidate, CleanupPlan, CleanupRisk, CleanupSkip, GitFileState, Meta, PurgeInput, RestoreInput, TrashBatch, TrashItem } from '@contract';
 import { t } from '../../i18n';
+import { accessIssue } from '../../shared/AccessNote';
 
 const legacyCleanupReason = '\u6e05\u7406\u7c43\u6574\u7406';
 
@@ -10,8 +11,7 @@ export function cleanupTab(params: URLSearchParams) {
 }
 
 export function cleanupLock(meta: Pick<Meta, 'read_only' | 'catalog_writable'>) {
-  return meta.read_only ? t.cleanup.lockReadOnly
-    : !meta.catalog_writable ? t.cleanup.lockCatalog : null;
+  return accessIssue(meta);
 }
 
 export const riskOrder = ['safe', 'review', 'protected'] as const;

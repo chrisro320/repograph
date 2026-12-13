@@ -669,7 +669,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
         </div>}
       </div>
     </div>
-    <AccessNote meta={meta} className="inbox-feedback" />
+    {detailKind !== 'file' && detailKind !== 'set' && <AccessNote meta={meta} />}
     {itemMenu && menuRow && menuTarget && <ObjectActions key={itemMenu.serial} target={menuTarget} location={itemMenu.location}
       revision={revision} writable={writable} blocked={busy || undoing || changingRoute ? t.assets.sets.waitForTheCurrentOperationToFinish : undefined}
       onBusy={next => { busyRef.current = next; setBusy(next); }} onNotice={report} onMenuDone={() => setItemMenu(null)}

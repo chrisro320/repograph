@@ -131,7 +131,7 @@ export function DocControls({ doc, categories, accessIssue, onSaved }: DocContro
       <div className="doc-suggestion-footer"><small>{t.docs.byConfidence(suggestion.by, <span title={t.docs.confidence(suggestion.confidence)}>{t.docs.confidence(suggestion.confidence >= .8 ? t.docs.high : suggestion.confidence >= .5 ? t.docs.medium : t.docs.low)}</span>)}</small>
         <div><Button className="primary" disabled={disabled} onClick={() => resolveSuggestion(true)}>{t.docs.accept}</Button><Button disabled={disabled} onClick={() => resolveSuggestion(false)}>{t.common.ignore}</Button></div></div>
     </section>}
-    <AccessNote meta={meta} className="doc-source" />
+    <AccessNote meta={meta} className="access-note-full" />
     {notice && <p className="doc-warning" role="alert">{notice}</p>}
   </div>;
 }

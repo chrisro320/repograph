@@ -432,7 +432,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
   const inspector = rail && createPortal(<>
     {showClassification && !compareAtTop && classification(true)}
     {asset && <AssetTags item={asset} />}
-    <AccessNote meta={meta} className="review-access" data-review="read-only" />
+    <AccessNote meta={meta} data-review="read-only" />
     {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
     {reviewDetails(true)}
     {asset && <details className="review-more"><summary>{t.review.usedIn} <span>{number.format(asset.inbound)}</span><ChevronDown size={16} aria-hidden="true" /></summary>
@@ -449,7 +449,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     <code className="panel-path">{path}</code>
     {reviewDecisions(false)}
     {stepError && <p className="review-step-error" role="alert">{t.review.nearbyLoadFailed(stepError)}</p>}
-    <AccessNote meta={meta} className="review-access" data-review="read-only" />
+    {!expanded && <AccessNote meta={meta} data-review="read-only" />}
     {taxonomy.state === 'error' && <Failure error={taxonomy.error} retry={retryTaxonomy} />}
     {asset ? <ReviewMedia asset={asset} stamp={stamped} expanded={expanded}
       open={() => { if (!editor.pending && !suggestion.writing) onExpand(true); }} /> : fallback}

@@ -10,8 +10,6 @@ export const cleanup = {
   viewBasket: '查看清理籃',
   items: (n: number) => `${number.format(n)} 件`,
   rowActions: (name: string) => `「${name}」的操作`,
-  lockReadOnly: '唯讀模式，無法變更或清理檔案。',
-  lockCatalog: '圖錄無法寫入，清理與回收操作已停用。請檢查圖錄目錄的權限。',
   risks: { safe: '可移到回收區', review: '請先看過', protected: '受保護' },
   gitStates: { tracked: 'Git 已追蹤', untracked: 'Git 未追蹤', ignored: 'Git 已忽略' },
   skipReasons: {

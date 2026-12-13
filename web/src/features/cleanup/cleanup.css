@@ -14,9 +14,8 @@
 .cleanup-room .cleanup-trash-file-details summary { width: fit-content; color: var(--muted); font-size: var(--xs); cursor: pointer; }
 .cleanup-room .cleanup-tabs { display: flex; align-items: center; gap: var(--space-5); border-bottom: 1px solid var(--line); margin: var(--space-4) 0 var(--space-5); }
 .cleanup-room .cleanup-tabs a { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-2); color: var(--muted); }
-.cleanup-room .cleanup-lock, .cleanup-room .cleanup-caution { display: flex; align-items: baseline; gap: var(--space-2); background: var(--wash); padding: var(--space-3); color: var(--muted); font-size: var(--sm); }
-.cleanup-room .cleanup-lock { margin-block-end: var(--space-4); }
-.cleanup-room .cleanup-lock svg, .cleanup-room .cleanup-caution svg { align-self: flex-start; margin-top: 2px; color: var(--pending); }
+.cleanup-room .cleanup-caution { display: flex; align-items: baseline; gap: var(--space-2); background: var(--wash); padding: var(--space-3); color: var(--muted); font-size: var(--sm); }
+.cleanup-room .cleanup-caution svg { align-self: flex-start; margin-top: 2px; color: var(--pending); }
 .cleanup-room .cleanup-list-caption, .cleanup-room .cleanup-meta, .cleanup-room .cleanup-fine, .cleanup-room .cleanup-instructions p { color: var(--muted); font-size: var(--sm); }
 .cleanup-room .cleanup-list-caption { margin-block-end: var(--space-4); }
 .cleanup-room .cleanup-group { margin-block: var(--space-4) var(--space-6); }

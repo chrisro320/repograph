@@ -11,8 +11,6 @@ export const cleanup: Messages['cleanup'] = {
   viewBasket: 'View cleanup basket',
   items: (n: number) => count(n, 'item', 'items'),
   rowActions: (name: string) => `Actions for "${name}"`,
-  lockReadOnly: 'Files cannot be changed or cleaned up in read-only mode.',
-  lockCatalog: 'The catalog is not writable. Cleanup and trash actions are disabled. Check the catalog directory permissions.',
   risks: { safe: 'Can move to trash', review: 'Review first', protected: 'Protected' },
   gitStates: { tracked: 'Tracked by Git', untracked: 'Untracked by Git', ignored: 'Ignored by Git' },
   skipReasons: {

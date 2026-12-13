@@ -169,7 +169,6 @@
 :where(.gallery-feature) .planned-image { background: var(--wash); }
 :where(.gallery-feature) .plate-placeholder .plate-caption::before { content: ''; width: 44%; height: 8px; border-radius: var(--radius); background: var(--wash); }
 :where(.gallery-feature) .plate-retry { height: calc(var(--plate-height) + 42px); display: grid; place-items: center; }
-:where(.gallery-feature) .gallery-readonly { margin-top: 6px; color: var(--muted); font-size: var(--xs); display: flex; align-items: center; gap: 6px; }
 :where(.gallery-feature) .gallery-selection-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); margin-block-start: var(--space-2); background: var(--surface); border-block-start: 1px solid var(--line); border-radius: var(--radius); }
 :where(.gallery-feature) .selection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
 :where(.gallery-feature) .selection-actions > strong { margin-inline-end: var(--space-1); font-size: var(--body); font-variant-numeric: tabular-nums; }

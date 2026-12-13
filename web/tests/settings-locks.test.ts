@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module';
 import { after, afterEach, before, test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { Window, type HTMLDivElement as HappyDiv } from 'happy-dom';
-import { act, createElement } from 'react';
+import { act, createElement, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { createRoot as CreateRoot, Root } from 'react-dom/client';
 import type { JudgeModel, JudgeToolConfig, Meta, PackState, PluginDetail, PluginList, ProjectList } from '@contract';
@@ -11,6 +11,7 @@ import type * as ApiModule from '../src/api';
 import type { Plugins as PluginsComponent } from '../src/features/settings/Plugins';
 import { settingsView } from '../src/features/settings/pluginPresentation';
 import type { ModelEditor as ModelEditorComponent } from '../src/features/settings/ModelEditor';
+import { Switch } from '../src/design/ui';
 import type { useModelOrder as useModelOrderHook } from '../src/features/settings/useModelOrder';
 import type { ProjectSwitcher as ProjectSwitcherComponent } from '../src/app/ProjectSwitcher';
 
@@ -122,6 +123,39 @@ function packFixture() {
   return { states, choices };
 }
 
+test('the shared switch uses a native checkbox, checkmark and disabled busy state', async () => {
+  const changes: boolean[] = [];
+  function Harness({ busy, disabled }: { busy: boolean; disabled: boolean }) {
+    const [checked, setChecked] = useState(false);
+    return createElement(Switch, { checked, busy, disabled, label: '分類', 'aria-label': '切換分類', onChange: next => { changes.push(next); setChecked(next); } });
+  }
+  await render(createElement(Harness, { busy: false, disabled: false }));
+  const toggle = mount.querySelector('[role="switch"]') as unknown as HTMLInputElement;
+  assert.equal(toggle.type, 'checkbox');
+  assert.equal(toggle.checked, false);
+  assert.equal(toggle.getAttribute('aria-label'), '切換分類');
+  assert.equal(mount.querySelector('.switch-thumb svg'), null);
+  await act(async () => toggle.click());
+  assert.equal(toggle.checked, true);
+  assert.ok(mount.querySelector('.switch-thumb svg'));
+  await act(async () => root!.render(createElement(Harness, { busy: true, disabled: false })));
+  assert.equal(toggle.disabled, false);
+  assert.equal(toggle.getAttribute('aria-disabled'), 'true');
+  assert.equal(toggle.getAttribute('aria-busy'), 'true');
+  toggle.focus();
+  assert.equal(doc.activeElement, toggle);
+  await act(async () => toggle.click());
+  assert.equal(toggle.checked, true);
+  assert.deepEqual(changes, [true]);
+  await act(async () => root!.render(createElement(Harness, { busy: false, disabled: true })));
+  assert.equal(toggle.disabled, true);
+  assert.equal(toggle.getAttribute('aria-busy'), null);
+  await act(async () => root!.render(createElement(Harness, { busy: false, disabled: false })));
+  await act(async () => toggle.click());
+  assert.equal(toggle.checked, false);
+  assert.deepEqual(changes, [true, false]);
+});
+
 test('rule packs have a dedicated settings route independent of model selection', () => {
   assert.equal(settingsView(new URLSearchParams()), 'plugins');
   assert.equal(settingsView(new URLSearchParams('section=packs')), 'packs');
@@ -218,7 +252,7 @@ test('rule packs are immediately available in their tab with file details separa
   assert.equal(first.querySelector('details code')?.textContent, ordinary.path);
   assert.equal(first.querySelector('details p')?.textContent, ordinary.description);
   assert.equal(first.querySelector('details button'), null);
-  assert.equal(first.querySelector('[role="switch"]')?.getAttribute('aria-checked'), 'false');
+  assert.equal((first.querySelector('[role="switch"]') as unknown as HTMLInputElement).checked, false);
   assert.match(first.querySelector('.pack-action')!.getAttribute('aria-label')!, /複製到你的規則包/);
   assert.match(second.querySelector('summary')!.textContent!, /建議啟用/);
   assert.match(second.querySelector('.pack-action')!.getAttribute('aria-label')!, /移除/);
@@ -238,6 +272,34 @@ test('read-only plugin settings keep write controls visible with an unlock actio
   assert.ok([...mount.querySelectorAll('.access-note button')].some(button => button.textContent === '解除唯讀'));
 });
 
+test('the shared access notice handles unlock progress and failures', async t => {
+  let pending = Promise.withResolvers<void>(), calls = 0;
+  t.mock.method(bridge, 'setReadOnly', readOnly => {
+    assert.equal(readOnly, false);
+    calls++;
+    return pending.promise;
+  });
+  await render(createElement(Plugins, { view: 'plugins', list: baseList, readOnly: true, project: '專案', reload: () => {} }));
+  assert.equal(mount.querySelectorAll('.access-note').length, 1);
+  const note = mount.querySelector('.access-note')!;
+  assert.ok(note.querySelector('svg[aria-hidden="true"]'));
+  const unlock = note.querySelector('button') as unknown as HTMLButtonElement;
+  assert.ok(unlock);
+  await act(async () => unlock.click());
+  assert.equal(unlock.disabled, true);
+  assert.equal(calls, 1);
+  await act(async () => pending.reject(new Error('解除失敗')));
+  assert.equal(unlock.disabled, false);
+  assert.match(note.querySelector('[role="alert"]')?.textContent ?? '', /解除失敗/);
+  pending = Promise.withResolvers<void>();
+  await act(async () => unlock.click());
+  assert.equal(unlock.disabled, true);
+  assert.equal(note.querySelector('[role="alert"]'), null);
+  await act(async () => pending.resolve());
+  assert.equal(unlock.disabled, false);
+  assert.equal(calls, 2);
+});
+
 test('dependent packs can be disabled recursively in one action and restored together', async t => {
   const fixture = packFixture(), calls: Array<[string, boolean | null]> = [];
   t.mock.method(apiMod.api, 'choosePack', async (name, input) => {
@@ -246,7 +308,7 @@ test('dependent packs can be disabled recursively in one action and restored tog
     return fixture.states();
   });
   await render(createElement(Plugins, { view: 'packs', list: { ...baseList, packs: fixture.states() }, readOnly: false, project: '專案', reload: () => {} }));
-  const toggle = mount.querySelector('[role="switch"][aria-label="基礎規則：本專案開關"]') as unknown as HTMLButtonElement;
+  const toggle = mount.querySelector('[role="switch"][aria-label="基礎規則：本專案開關"]') as unknown as HTMLInputElement;
   const row = toggle.closest('li')!;
   assert.equal(toggle.disabled, false);
   assert.match(row.textContent!, /由「中層規則」使用中/);
@@ -272,7 +334,7 @@ test('a rejected dependent pack change rolls back earlier changes and reports th
     return fixture.states();
   });
   await render(createElement(Plugins, { view: 'packs', list: { ...baseList, packs: fixture.states() }, readOnly: false, project: '專案', reload: () => {} }));
-  const toggle = mount.querySelector('[role="switch"][aria-label="基礎規則：本專案開關"]') as unknown as HTMLButtonElement;
+  const toggle = mount.querySelector('[role="switch"][aria-label="基礎規則：本專案開關"]') as unknown as HTMLInputElement;
   await act(async () => { toggle.click(); });
   await settle();
   assert.deepEqual(calls, [['top', null], ['middle', false], ['top', true]]);
@@ -292,7 +354,7 @@ test('shared recursive dependents are disabled only once', async t => {
     return rows;
   });
   await render(createElement(Plugins, { view: 'packs', list: { ...baseList, packs: rows }, readOnly: false, project: '專案', reload: () => {} }));
-  await act(async () => { (mount.querySelector('[role="switch"][aria-label="基礎：本專案開關"]') as unknown as HTMLButtonElement).click(); });
+  await act(async () => { (mount.querySelector('[role="switch"][aria-label="基礎：本專案開關"]') as unknown as HTMLInputElement).click(); });
   await settle();
   assert.deepEqual(calls, ['top', 'left', 'right', 'base']);
 });
@@ -304,7 +366,7 @@ test('a pack that remains required after a concurrent change reports the problem
     return [{ ...row, choice: input.choice, enabled: true }];
   });
   await render(createElement(Plugins, { view: 'packs', list: { ...baseList, packs: [row] }, readOnly: false, project: '專案', reload: () => {} }));
-  const toggle = mount.querySelector('[role="switch"][aria-label="基礎：本專案開關"]') as unknown as HTMLButtonElement;
+  const toggle = mount.querySelector('[role="switch"][aria-label="基礎：本專案開關"]') as unknown as HTMLInputElement;
   await act(async () => { toggle.click(); });
   await settle();
   assert.deepEqual(calls, [false, null]);

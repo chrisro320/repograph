@@ -102,7 +102,7 @@ export function StagedProposalCard({ plan, variant, readOnly, meta, importing = 
     <div className="change-body">{plan.files.length > 0 && <p className="change-summary">{plan.summary}</p>}<ProposalFiles plan={plan} importing={importing} /></div>
     {failure}
     <div className="change-actions">
-      {pending && <AccessNote meta={access} className="change-note" />}
+      {pending && <AccessNote meta={access} className="access-note-full" />}
       <Button className="quiet" disabled={inFlight} onClick={() => void dismiss()}>{phase === 'discarding' ? t.shared.stagedProposalCard.discarding : id ? t.common.cancel : t.common.close}</Button>
       {applyButton}
     </div>
@@ -113,7 +113,7 @@ export function StagedProposalCard({ plan, variant, readOnly, meta, importing = 
     <div className="proposal-files"><ProposalFiles plan={plan} importing={importing} /></div>
     {failure}
     <div className="change-actions">
-      {(pending || phase === 'applied' || phase === 'undoing') && <AccessNote meta={access} className="change-note" />}
+      {(pending || phase === 'applied' || phase === 'undoing') && <AccessNote meta={access} className="access-note-full" />}
       {pending && !id && plan.files.length > 0 && <p className="change-note">{t.shared.stagedProposalCard.proposalExpired}</p>}
       {pending && id && <Button className="quiet" disabled={inFlight} onClick={() => void dismiss()}>{phase === 'discarding' ? t.shared.stagedProposalCard.discarding : t.shared.stagedProposalCard.discard}</Button>}
       {applyButton}

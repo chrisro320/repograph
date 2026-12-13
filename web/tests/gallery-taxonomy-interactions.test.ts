@@ -500,7 +500,7 @@ test('read-only inbox explains access while allowing a review round without writ
   assert.equal(mount.querySelector('.page-heading .page-collection')?.textContent, '1 筆待處理');
   assert.equal(mount.querySelector('.page-heading .button.primary'), start);
   assert.equal(mount.querySelector('.inbox-toolbar .primary'), null);
-  assert.match(mount.querySelector('.inbox-feedback')?.textContent ?? '', /唯讀模式/);
+  assert.match(mount.querySelector('.access-note')?.textContent ?? '', /唯讀模式/);
   const actions = [...mount.querySelectorAll('.inbox-actions button')];
   assert.equal(actions.length, 2);
   assert.ok(actions.every(button => (button as unknown as HTMLButtonElement).disabled));

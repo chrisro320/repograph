@@ -608,12 +608,12 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
               startDrag={startDrag}
               onManageAction={showNotice} />
         </StackGallery>
-      <AccessNote meta={meta} className="gallery-readonly" />
+      {!showCandidates && !reviewOpen && !(planning && creating !== null) && !rehome && <AccessNote meta={meta} />}
     </section>
     {savedViews.dialog}
     {showCandidates && <SetCandidateReview onClose={() => setCandidateProject(null)} onNotice={showNotice}
       onSkipped={(key, title) => showNotice({ message: t.assets.gallery.skipped(title), undoable: true, restoreCandidate: key })}
-      receipt={<><AccessNote meta={meta} className="gallery-readonly" />{notice && <div className="set-candidate-receipt">
+      receipt={<><AccessNote meta={meta} />{notice && <div className="set-candidate-receipt">
         <span role={notice.tone === 'error' ? 'alert' : 'status'}>{notice.message}</span>
         {notice.undoable && <button type="button" className="button quiet" disabled={undoing} onClick={() => void handleUndo()}>{t.common.undo}</button>}
       </div>}</>} />}

@@ -111,7 +111,7 @@ export function RehomePopover({
             onChange={event => setNote(event.target.value)}
           />
         </label>
-        <AccessNote meta={meta} className="rehome-error" />
+        <AccessNote meta={meta} />
 
         {error && <p className="rehome-error" role="alert">{error}</p>}
 

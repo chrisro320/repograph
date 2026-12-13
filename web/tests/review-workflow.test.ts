@@ -188,7 +188,10 @@ for (const failure of [
   assert.equal(field().value, '不能遺失的草稿');
   assert.ok(discard()!.closest('.review-feedback')?.textContent?.includes(failure.message));
   assert.equal(discard()!.closest('[data-review="sheet"]')?.parentElement?.hasAttribute('open'), true);
-  if (failure.code === 'read_only') assert.ok(panel.querySelector('[data-review="read-only"].review-access'));
+  if (failure.code === 'read_only') {
+    assert.ok(panel.querySelector('[data-review="read-only"].access-note'));
+    assert.equal(document.querySelectorAll('[data-review="read-only"].access-note').length, 1);
+  }
   await act(async () => discard()!.click());
   assert.deepEqual(events, ['save', 'close']);
 });
