@@ -1,20 +1,20 @@
 import { t } from '../../i18n';
-import type { KeyboardEventHandler, MouseEvent, MouseEventHandler } from 'react';
-import { useLayoutEffect, useRef } from 'react';
+import type { KeyboardEventHandler, MouseEventHandler } from 'react';
 import { Check, ShoppingBasket } from 'lucide-react';
 import type { AssetItem, SetRef } from '@contract';
 import { useRead } from '../../api/hooks';
 import { StatusDot } from '../../design/ui';
 import { cardContext, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
 import { copyFiles, isFileCopyShortcut } from '../../shared/fileClipboard';
-import { HoverPreview, useHoverPreview } from '../../shared/HoverPreview';
+import { useHoverPreview } from '../../shared/HoverPreview';
 import { Failure } from '../../shared/ui';
 import { basketCount } from '../../shared/objectBasket';
 import { SetThumb } from '../../shared/SetThumb';
 import { isPlainNavigationClick, markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { StackPlate } from './StackDrag';
 import { PlateCommands } from './GalleryPlates';
-import { expandedSetTarget } from './galleryContext';
+import { ExpandedGroup } from './ExpandedGroup';
+import type { GroupActions, GroupHover } from './ExpandedGroup';
 import type { PlateDrag } from './GalleryPlates';
 import type { ActionLocation } from '../../shared/ObjectActions';
 
@@ -70,9 +70,8 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
   </li>;
 }
 
-interface PlateProps {
-  set: SetRef; cover: AssetItem; href: string; memberHref: (path: string) => string; current: boolean;
-  rememberOrigin: (event: { currentTarget: HTMLAnchorElement }) => void;
+interface PlateProps extends GroupActions {
+  set: SetRef; cover: AssetItem; href: string; current: boolean;
   drag?: PlateDrag; tabbable?: boolean; hoverEnabled?: boolean;
   menu: (trigger: HTMLElement) => void;
   openHover: (item: AssetItem | null, location: ActionLocation, release?: () => void) => void;
@@ -108,7 +107,7 @@ function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, d
     }}
       aria-label={t.assets.sets.accessibleSummary(set.title, statusLabel, countText, basket ?? 0)}
       data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
-      onPointerEnter={hover.trigger} onPointerLeave={hover.leave}>
+      onPointerEnter={hover.trigger} onPointerLeave={hover.leave} onFocus={hover.focus} onBlur={hover.leave}>
       <span className="plate-image set-mosaic" data-thumbs={1 + previews.length} data-shared-media={cover.path} data-shared-role="card">
         <SetThumb item={cover} kind={cover.kind} width={320} eager />
         {previews.map((item, i) => <SetThumb key={set.previews[i]} item={item} kind={item?.kind ?? 'image'} eager />)}
@@ -119,99 +118,19 @@ function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, d
         <StatusDot quiet label={statusLabel} tone={proposed ? 'warm' : 'good'} /></span>
     </a>
     <div className="plate-actions"><PlateCommands name={set.title} menu={menu} tabIndex={tab} /></div>
-    {hover.preview && <HoverPreview {...hover.preview} surface={hover.surface} onPointerLeave={hover.leave} label={set.title}>
-      <ExpandedSet set={set} cover={cover} origin={hover.preview.anchor} memberHref={memberHref} rememberOrigin={rememberOrigin}
-        open={hover.preview.open} paused={!hoverEnabled} hold={hover.hold} openMenu={openHover} />
-    </HoverPreview>}
+    {hover.preview && <ExpandedSet set={set} cover={cover} hover={hover} memberHref={memberHref} rememberOrigin={rememberOrigin}
+      paused={!hoverEnabled} openHover={openHover} />}
   </StackPlate>;
 }
 
-function ExpandedSet({ set, cover, origin, memberHref, rememberOrigin, open, paused, hold, openMenu }: {
-  set: SetRef; cover: AssetItem; origin: HTMLAnchorElement; memberHref: (path: string) => string;
-  rememberOrigin: PlateProps['rememberOrigin']; open: boolean; paused: boolean; hold: () => (() => void) | undefined;
-  openMenu: PlateProps['openHover'];
-}) {
+function ExpandedSet({ set, cover, hover, memberHref, rememberOrigin, paused, openHover }:
+  Pick<PlateProps, 'set' | 'cover' | 'memberHref' | 'rememberOrigin' | 'openHover'> & { hover: GroupHover; paused: boolean }) {
   const { resource, retry } = useRead('set', [set.id]);
-  const member = useHoverPreview<HTMLSpanElement>(open && !paused, 160, true);
-  const handoff = useRef<AbortController | null>(null);
-  useLayoutEffect(() => () => handoff.current?.abort(), []);
   const matching = set.matching_members ? new Set(set.matching_members) : null;
   const items = resource.state === 'ready' ? resource.data.items.filter(item => !matching || matching.has(item.path)) : [cover];
-  const path = member.preview?.anchor.dataset.sharedMedia;
-  const aimed = path && items.find(item => item.path === path);
-  function follow(event: MouseEvent<HTMLAnchorElement>, path: string, source: HTMLAnchorElement) {
-    if (!isPlainNavigationClick(event) || handoff.current) return;
-    const release = hold();
-    if (release) {
-      const controller = new AbortController();
-      handoff.current = controller;
-      waitForReviewCover(origin.closest('.gallery-workspace'), event.currentTarget.hash, controller, release);
-    }
-    markSharedMediaOrigin(source, path, 'card', event.currentTarget.hash);
-    rememberOrigin({ currentTarget: origin });
-  }
-  return <div className="set-hover-content" onContextMenu={event => {
-    if (shouldUseNativeContextMenu(event.target)) { event.stopPropagation(); return; }
-    const target = event.target instanceof Element ? event.target : null;
-    const resolved = expandedSetTarget(target, items);
-    if (resolved.kind === 'native') { event.stopPropagation(); return; }
-    event.preventDefault();
-    event.stopPropagation();
-    openMenu(resolved.kind === 'member' ? resolved.item : null, { x: event.clientX, y: event.clientY, trigger: origin }, hold());
-  }}>
-    <header>
-      <a href={origin.hash} tabIndex={-1} onClick={event => follow(event, cover.path, origin)}><strong>{set.title}</strong></a>
-      <span>{t.assets.sets.count(set.matching_size ?? set.size)}</span>
-      <div className="set-hover-actions"><PlateCommands name={set.title} tabIndex={-1} menu={trigger => {
-        const rect = trigger.getBoundingClientRect();
-        openMenu(null, { x: rect.left, y: rect.bottom, trigger: origin }, hold());
-      }} /></div>
-    </header>
-    <div className="set-hover-scroll" data-hover-preview-scroll>
-      <ul className="set-hover-members">
-        {items.map(item => <li key={item.path}>
-          <a href={memberHref(item.path)} tabIndex={-1} data-set-hover-member={item.path}
-            data-aimed={member.preview?.open && path === item.path || undefined}
-            onClick={event => follow(event, item.path, event.currentTarget)}>
-            <span className="set-hover-thumb" data-shared-media={item.path} data-shared-role="card"
-              onPointerMove={member.trigger} onPointerLeave={member.leave}>
-              <SetThumb item={item} kind={item.kind} width={240} />
-            </span>
-            <span className="set-hover-name" title={item.name}>{item.name}</span>
-          </a>
-        </li>)}
-      </ul>
-      {resource.state === 'loading' && <p className="set-hover-status" role="status">{t.assets.sets.loadingMembers}</p>}
-      {resource.state === 'error' && <Failure error={resource.error} retry={retry} />}
-    </div>
-    {open && member.preview && aimed && <HoverPreview {...member.preview} media={aimed} dock />}
-  </div>;
-}
-
-function waitForReviewCover(workspace: Element | null, target: string, controller: AbortController, release: () => void) {
-  const { signal } = controller;
-  function finish() {
-    if (signal.aborted) return;
-    controller.abort();
-    release();
-  }
-  if (!workspace) { finish(); return; }
-  const observe = new MutationObserver(() => {
-    if (window.location.hash !== target) return;
-    const dialog = workspace.querySelector<HTMLDialogElement>('dialog[open][data-review-ready]:has(.review-workbench)');
-    if (!dialog) return;
-    observe.disconnect();
-    const animations = dialog.getAnimations({ subtree: true }).filter(animation => animation instanceof CSSAnimation &&
-      (animation.animationName === 'workbench-backdrop-enter' || animation.animationName === 'workbench-shell-enter'));
-    if (!animations.length) finish();
-    else void Promise.allSettled(animations.map(animation => animation.finished)).then(finish);
-  });
-  observe.observe(workspace, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'data-review-ready'] });
-  const checkRoute = () => { if (window.location.hash !== target) finish(); };
-  const timer = window.setTimeout(checkRoute, 0);
-  window.addEventListener('hashchange', checkRoute, { signal });
-  signal.addEventListener('abort', () => {
-    observe.disconnect();
-    window.clearTimeout(timer);
-  }, { once: true });
+  return <ExpandedGroup hover={hover} title={set.title} count={set.matching_size ?? set.size} cover={cover} items={items}
+    memberHref={memberHref} rememberOrigin={rememberOrigin} paused={paused} openMenu={openHover}>
+    {resource.state === 'loading' && <p className="set-hover-status" role="status">{t.assets.sets.loadingMembers}</p>}
+    {resource.state === 'error' && <Failure error={resource.error} retry={retry} />}
+  </ExpandedGroup>;
 }

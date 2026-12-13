@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import type { PointerEvent, ReactNode, RefObject } from 'react';
+import type { FocusEvent, PointerEvent, ReactNode, RefObject } from 'react';
 import { AudioLines, Box, FileText } from 'lucide-react';
 import type { MediaKind } from '@contract';
 import { ModelThumbnail } from './ModelThumbnail';
@@ -15,6 +15,7 @@ export type HoverMedia = { path: string; kind: MediaKind | 'doc'; mtime: string;
 export function useHoverPreview<T extends HTMLElement = HTMLElement>(enabled = true, delay = hoverPreviewDelay, handoff = false) {
   const surface = useRef<HTMLDivElement>(null);
   const blocked = useRef<T | null>(null);
+  const returning = useRef<T | null>(null);
   const leaveClock = useRef(0);
   const session = useRef<{ anchor: T; stop: () => void; open: boolean; held?: boolean } | null>(null);
   const [preview, setPreview] = useState<{ anchor: T; open: boolean } | null>(null);
@@ -31,6 +32,7 @@ export function useHoverPreview<T extends HTMLElement = HTMLElement>(enabled = t
     const running = session.current;
     if (!running?.open || running.held) return;
     running.held = true;
+    returning.current = running.anchor;
     running.stop();
     return () => {
       if (session.current !== running) return;
@@ -44,14 +46,14 @@ export function useHoverPreview<T extends HTMLElement = HTMLElement>(enabled = t
     session.current = null;
   }, []);
 
-  const aim = (event: PointerEvent<T>) => {
-    const anchor = event.currentTarget;
-    if (!enabled || event.pointerType === 'touch' || event.buttons || blocked.current === anchor) return;
+  const begin = (anchor: T, event?: PointerEvent<T>) => {
+    if (!enabled || event?.pointerType === 'touch' || event?.buttons || (event && blocked.current === anchor)) return;
     const previous = session.current;
-    if (previous?.anchor === anchor) { clearTimeout(leaveClock.current); return; }
+    if (previous?.held || previous?.anchor === anchor) { clearTimeout(leaveClock.current); return; }
+    if (event) returning.current = null;
     const group = handoff ? anchor.closest('.hover-preview[data-expanded]') : null;
-    const transfer = !!group && !!previous?.open && !previous.held && group.contains(previous.anchor);
-    let { clientX, clientY } = event;
+    const transfer = !event || (!!group && !!previous?.open && !previous.held && group.contains(previous.anchor));
+    let clientX = event?.clientX ?? -1, clientY = event?.clientY ?? -1;
     dismiss();
     const controller = new AbortController();
     const { signal } = controller;
@@ -96,7 +98,13 @@ export function useHoverPreview<T extends HTMLElement = HTMLElement>(enabled = t
     window.addEventListener('hashchange', dismiss, { signal });
     window.addEventListener('blur', dismiss, { signal });
   };
-  const leave = (event: PointerEvent<HTMLElement>) => {
+  const trigger = (event: PointerEvent<T>) => begin(event.currentTarget, event);
+  const focus = (event: FocusEvent<T>) => {
+    const restored = returning.current === event.currentTarget;
+    returning.current = null;
+    if (!restored && event.currentTarget.matches(':focus-visible')) begin(event.currentTarget);
+  };
+  const leave = (event: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) => {
     const next = event.relatedTarget;
     if (next instanceof Node && surface.current?.contains(next)) return;
     if (event.currentTarget === blocked.current) blocked.current = null;
@@ -109,7 +117,8 @@ export function useHoverPreview<T extends HTMLElement = HTMLElement>(enabled = t
     }
     dismiss();
   };
-  return { preview, surface, trigger: aim, leave, hold };
+  const closed = useCallback(() => setPreview(current => current?.open ? current : null), []);
+  return { preview, surface, trigger, focus, leave, hold, closed };
 }
 
 function position(node: HTMLDivElement, anchor: HTMLElement, placement: Placement | 'set' | 'dock') {
@@ -152,8 +161,8 @@ function position(node: HTMLDivElement, anchor: HTMLElement, placement: Placemen
   node.style.setProperty('--hover-origin', `${clamp(box.left + box.width / 2 - x, 0, width)}px ${clamp(box.top + box.height / 2 - y, 0, height)}px`);
 }
 
-export function HoverPreview({ anchor, open = true, surface, onPointerLeave, media, children, beside = false, dock = false, label }: {
-  anchor: HTMLElement; open?: boolean; surface?: RefObject<HTMLDivElement | null>;
+export function HoverPreview({ anchor, open = true, surface, onPointerLeave, onClosed, media, children, beside = false, dock = false, label }: {
+  anchor: HTMLElement; open?: boolean; surface?: RefObject<HTMLDivElement | null>; onClosed?: () => void;
   onPointerLeave?: (event: PointerEvent<HTMLElement>) => void;
   media?: HoverMedia; children?: ReactNode; beside?: boolean; dock?: boolean; label?: string;
 }) {
@@ -162,6 +171,9 @@ export function HoverPreview({ anchor, open = true, surface, onPointerLeave, med
   const expanded = !media;
   const placement = expanded ? 'set' : beside ? 'beside' : dock ? 'dock' : 'center';
   const [present, setPresent] = useState(open);
+  useLayoutEffect(() => {
+    if (!open && !present) onClosed?.();
+  }, [open, present, onClosed]);
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;

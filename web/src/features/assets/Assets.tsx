@@ -28,7 +28,7 @@ import type { CardStamp } from './GalleryPlates';
 import { CreatePlan, PlanPanel } from './Planned';
 import { FilterSelect, FilterText, GalleryTags } from './GalleryFilters';
 import { GalleryCategoryRail } from './GalleryTaxonomy';
-import { GalleryFolders, GalleryPath } from './GalleryFolders';
+import { GalleryPath } from './GalleryFolders';
 import { densityLabels, useGalleryLayout } from './galleryLayout';
 import { galleryCardLinks, gallerySelectionClear, galleryUrl, navigateFilters, quickLookChanges, setChanges } from './galleryRoutes';
 import { activeFilters, cleanupOptions, filteredPlans, galleryFilterParams, galleryPageQuery, galleryStatusOptions, kindOptions, readQuery, refOptions, sortOptions } from './galleryQuery';
@@ -472,10 +472,14 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const filterCount = filterFields.length + Number(showArchived);
   const unsorted = category ? 0 : taxonomy?.counts.assets.none ?? 0;
   const folders = !plannedOnly && !query.q && !filterCount && (branch.length || unsorted)
-    ? <GalleryFolders key={category} nodes={branch} unsorted={unsorted} sample={firstPage?.items} params={params} drag={drag}
-        onDropAssets={writable && catalog ? handleDropAssets : undefined}
-        assetsLabel={page && !page.total && !plans.length && assetQuery.descendants === false ? undefined
-          : !category ? t.assets.taxonomy.allAssets : query.descendants === false ? t.assets.gallery.thisCategoryOnly : t.assets.shared.assets} />
+    ? {
+        nodes: branch, unsorted, params,
+        sample: unsorted ? [...(taxonomy?.unjudged_previews?.assets ?? []), ...(firstPage?.items.filter(item => item.category === null) ?? [])]
+          .filter(item => item.kind === 'image') : [],
+        onDropAssets: writable && catalog ? handleDropAssets : undefined,
+        assetsLabel: page && !page.total && !plans.length && assetQuery.descendants === false ? undefined
+          : !category ? t.assets.taxonomy.allAssets : query.descendants === false ? t.assets.gallery.thisCategoryOnly : t.assets.shared.assets,
+      }
     : null;
   useCommandSection({
     title: t.assets.gallery.galleryView,

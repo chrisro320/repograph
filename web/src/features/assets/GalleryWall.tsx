@@ -38,6 +38,8 @@ import { GallerySelection, onlyPlans } from './gallerySelection';
 import type { PathSelection } from './gallerySelection';
 import { SelectionBar } from './SelectionBar';
 import { SetPlate } from './SetPlate';
+import { GalleryFolders } from './GalleryFolders';
+import type { GalleryFolderList } from './GalleryFolders';
 import { buildMovePayload } from './taxonomyManage';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 import { stepCell, wallMoves } from './wallKeys';
@@ -211,7 +213,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   categories, reviewFields, folders, tools, popovers, density, arrange, tagClearHref, medialess, page: collapsedPage, pages, onOpenSet,
   drag, clearSelectionSignal, startDrag, onManageAction, onSelectFiles, hash, filterKey }: {
   hash: string; filterKey: string; onSelectFiles: () => string;
-  folders: ReactNode;
+  folders: GalleryFolderList | null;
   tools: ReactNode; popovers: ReactNode; density: Density; arrange: Arrangement; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
   tagClearHref: string | null; medialess: { ignored: number } | null;
   query: AssetQuery; plans: PlannedItem[]; planLabel: string;
@@ -750,6 +752,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   if (!backgroundActions.length) backgroundActions.push({ id: 'browse-project', label: t.assets.wall.browseProjectStructure,
     onSelect: () => { window.location.hash = href('tree'); } });
 
+  const hoverEnabled = !drag && !state.draft && !contextMenu && !backgroundMenu && !selected;
   return <div className="wall-host" onContextMenu={backgroundContext} onPointerDown={startMarquee} onClickCapture={event => {
     if (consumed.current && event.detail) { consumed.current = false; event.preventDefault(); event.stopPropagation(); }
   }}>
@@ -763,7 +766,10 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     {backgroundMenu && <ContextMenu label={t.assets.wall.gallery} x={backgroundMenu.x} y={backgroundMenu.y} testId="gallery"
       items={backgroundActions} onClose={restore => { setBackgroundMenu(null); if (restore) backgroundMenu.trigger.focus({ preventScroll: true }); }} />}
     <GalleryScroller scroller={scroller}>
-      <div className="gallery-folder-region" ref={folderRegion}>{folders}</div>
+      <div className="gallery-folder-region" ref={folderRegion}>
+        {folders && <GalleryFolders key={filterKey} {...folders} drag={drag} query={query} hoverEnabled={hoverEnabled}
+          memberHref={assetUrl} rememberOrigin={rememberOrigin} openAsset={(item, location, release) => open(item, null, location, release)} />}
+      </div>
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label={t.assets.wall.loadingAssets} />)}
       {page && !plates && planned && <Empty page icon={SearchX} title={t.assets.gallery.noMatchingPlan(planLabel)} />}
       {page && !plates && !planned && !(folders && query.descendants === false) && (medialess
@@ -788,7 +794,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
               current={current} writable={writable} marquee={marquee} cell={cell}
               dragging={!!(set ? assetDragging?.sets.includes(set.id) : assetDragging?.paths.includes(asset.path))}
               index={i} chunk={state.draft ? assetWindow.items(i) : undefined} picked={!!state.draft?.paths.has(asset.path)}
-              disabled={!!state.working || revalidating} tabbable={shownCursor === i} hoverEnabled={!drag && !state.draft && !contextMenu && !selected} actions={actions} />;
+              disabled={!!state.working || revalidating} tabbable={shownCursor === i} hoverEnabled={hoverEnabled} actions={actions} />;
           } else if (plan) {
             current = selected === (plan.fulfilled ? plan.target_path : plan.id);
             plate = <PlannedPlate key={plan.id} plan={plan} label={planLabel} selecting={!!state.draft} tabbable={shownCursor === i} navigation={{ rememberOrigin,

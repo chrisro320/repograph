@@ -23,5 +23,6 @@
 - Never expose cost, spending, or budget-cap UI; keep judgment a one-click action.
 - Keep the warm-paper/deep-stone field-guide aesthetic; use restrained flat fallback artwork, not cartoons, dimensional illustrations, neon glow, or admin tables.
 - Avoid duplicate navigation entries.
+- Share the same in-place expansion, member preview, and dismissal behavior across gallery folder and asset-set cards.
 - Preserve native scrolling; never use DOM pooling, Canvas bypass, or `::-webkit-scrollbar`; use the shared pane-edge rail for desktop.
 - Render floating menus and popovers in the top layer with `popover` to avoid pointer offsets inside transformed dialogs.

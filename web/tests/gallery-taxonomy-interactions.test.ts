@@ -212,18 +212,37 @@ test('asset drags keep destination feedback without a general drag instruction',
   assert.ok(mount.querySelector('[data-category-id="props"][data-pointer-drop="props"]'));
 });
 
+const folderActions = {
+  query: {}, hoverEnabled: true, memberHref: (path: string) => href('assets', { quick: path }),
+  rememberOrigin: () => {}, openAsset: () => {},
+};
+
 test('folder cards show up to three distinct covers, total count and a fallback without asset indices', async () => {
   const { GalleryFolders } = await import('../src/features/assets/GalleryFolders');
   const previews = ['one.jpg', 'two.png', 'three.jpg', 'four.jpg'].map(path => ({ path, mtime: 'v1' }));
-  await render(createElement(GalleryFolders, { nodes: [{ ...tree[0], cover: previews[0], previews }, tree[1]],
+  await render(createElement(GalleryFolders, { ...folderActions, nodes: [{ ...tree[0], cover: previews[0], previews }, tree[1]],
     unsorted: 0, params: new URLSearchParams(), drag: null }));
   const cards = mount.querySelectorAll('.gallery-folder');
   assert.equal(cards.length, 2);
-  assert.equal(cards[0].querySelector('.gallery-folder-count')?.textContent, '共 8 件');
+  assert.equal(cards[0].querySelector('.gallery-folder-count')?.textContent, '8');
+  assert.match(cards[0].getAttribute('aria-label')!, /共 8 件/);
   assert.deepEqual([...cards[0].querySelectorAll('img')].map(img => new URL(img.src, win.location.href).searchParams.get('path')),
     ['one.jpg', 'two.png', 'three.jpg']);
   assert.ok(cards[1].querySelector('.gallery-folder-art[data-covers="0"] svg'));
   assert.equal(mount.querySelector('[data-index], [data-plate-path], .gallery-folder-region > h2'), null);
+});
+
+test('folder cards use leaf covers and unsorted samples without repeating the same image', async () => {
+  const { GalleryFolders } = await import('../src/features/assets/GalleryFolders');
+  const [tower, house, scene] = ['tower.png', 'home.webp', 'scene.jpg'].map(path => ({ path, mtime: '1' }));
+  const branch = node('branch', '防禦', 2, [{ ...node('tower', '塔樓'), cover: tower }, { ...node('copy', '副本'), cover: tower }]);
+  const parent = { ...node('all', '建築', 3, [branch, { ...node('home', '民宅'), cover: house }]), cover: scene };
+  await render(createElement(GalleryFolders, { ...folderActions, nodes: [parent], unsorted: 4, sample: [scene, scene, house, tower],
+    params: new URLSearchParams(), drag: null }));
+  const cards = [...mount.querySelectorAll('.gallery-folder')];
+  assert.deepEqual(cards.map(card => [...card.querySelectorAll('img')].map(img => new URL(img.src, win.location.href).searchParams.get('path'))),
+    [['tower.png', 'home.webp', 'scene.jpg'], ['scene.jpg', 'home.webp', 'tower.png']]);
+  assert.equal(cards[1].getAttribute('href'), '#/assets?category=_none');
 });
 
 test('document subcategories preserve direct-only results and do not show mismatched latest titles under filters', async t => {
@@ -258,7 +277,14 @@ test('document subcategories preserve direct-only results and do not show mismat
   assert.equal(doc.activeElement, cards()[1]);
 });
 
-test('folder navigation is separate from assets; only writable asset, set and selection drags can reclassify', async () => {
+test('folder navigation is separate from assets; only writable asset, set and selection drags can reclassify', async t => {
+  const { hoverPreviewDelay } = await import('../src/shared/HoverPreview');
+  const sample = await mock.assets({ limit: 3 });
+  const requests: Parameters<typeof transport.assets>[0][] = [];
+  t.mock.method(transport, 'assets', async (query: Parameters<typeof transport.assets>[0]) => {
+    requests.push(query);
+    return { ...sample, total: sample.items.length };
+  });
   const { GalleryFolders, GalleryPath } = await import('../src/features/assets/GalleryFolders');
   const params = new URLSearchParams('sets=files&quick=hero.png');
   const moves: Array<[string | null, DragPayload]> = [];
@@ -268,7 +294,7 @@ test('folder navigation is separate from assets; only writable asset, set and se
     return createElement('div', null,
       createElement(GalleryPath, { category: 'building/tower/door', categories, params }),
       createElement(GalleryFolders, {
-        nodes: tree, unsorted: 2, params, drag: drag?.payload ?? null, assetsLabel: 'Assets',
+        ...folderActions, nodes: tree, unsorted: 2, params, drag: drag?.payload ?? null, assetsLabel: 'Assets',
         onDropAssets: writable ? async (id, payload) => { moves.push([id, payload]); } : undefined,
       }),
       createElement('button', { id: 'source', onPointerDown: event => start(event, () => ({ payload: source, preview: 'Drag' })) }));
@@ -288,13 +314,23 @@ test('folder navigation is separate from assets; only writable asset, set and se
     matches: { value: (selector: string) => selector === ':focus-visible' || matches(selector) },
   });
   await act(async () => { parent.dispatchEvent(new win.PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse', buttons: 0 })); });
-  await act(async () => { await delay(300); });
-  const popup = mount.querySelector('[data-category-preview]')!;
-  assert.match(popup.textContent!, /塔樓/);
+  assert.equal(requests.length, 0);
+  await act(async () => { await delay(hoverPreviewDelay + 30); });
+  await act(async () => { await delay(10); });
+  const popup = () => mount.querySelector('.hover-preview[data-expanded]');
+  assert.equal(mount.querySelector('[data-category-preview]'), null);
+  assert.match(popup()!.textContent!, /塔樓/);
+  assert.equal(popup()!.querySelectorAll('.set-hover-folder').length, 2);
+  assert.match(popup()!.querySelector('.set-hover-members a')!.getAttribute('href')!, /category=building%2Ftower&descendants=0/);
+  assert.deepEqual(requests[0].category, ['building']);
+  assert.equal(requests[0].descendants, false);
+  assert.equal(requests[0].sets, undefined);
+  assert.equal(popup()!.querySelectorAll('[data-set-hover-member]').length, 3);
+  assert.equal(popup()!.querySelector('[data-set-hover-member]')!.getAttribute('href'), folderActions.memberHref(sample.items[0].path));
   await act(async () => { win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' })); });
-  assert.equal(popup.textContent, '');
+  assert.equal(popup(), null);
   await act(async () => { parent.focus(); });
-  assert.match(popup.textContent!, /民宅/);
+  assert.match(popup()!.textContent!, /民宅/);
   await act(async () => { parent.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
   assert.equal(doc.activeElement, links[1]);
   async function drop(index: number, allowed: boolean) {
@@ -321,6 +357,40 @@ test('folder navigation is separate from assets; only writable asset, set and se
   await act(async () => { root!.render(createElement(Folders, { writable: false })); });
   await drop(1, false);
   assert.deepEqual(moves, [['building', selection], [null, set], ['props', asset]]);
+});
+
+test('an expanded unclassified folder follows the current sort and loads more than one page on demand', async t => {
+  const { GalleryFolders } = await import('../src/features/assets/GalleryFolders');
+  const { assetPageSize } = await import('../src/api/hooks');
+  const sample = await mock.assets({ limit: 1 });
+  const items = Array.from({ length: assetPageSize + 2 }, (_, index) => ({
+    ...sample.items[0], path: `image-${index}.png`, name: `image-${index}.png`, category: null,
+  }));
+  const requests: Parameters<typeof transport.assets>[0][] = [];
+  t.mock.method(transport, 'assets', async (query: Parameters<typeof transport.assets>[0]) => {
+    requests.push(query);
+    const offset = query.offset ?? 0;
+    return { ...sample, total: items.length, offset, items: items.slice(offset, offset + assetPageSize) };
+  });
+  await render(createElement(GalleryFolders, { ...folderActions, nodes: [], unsorted: items.length, params: new URLSearchParams(),
+    query: { sort: 'path', sets: 'collapse' }, drag: null }));
+  const link = mount.querySelector('.gallery-folder')!;
+  const matches = link.matches.bind(link);
+  Object.defineProperty(link, 'matches', { value: (selector: string) => selector === ':focus-visible' || matches(selector) });
+  await act(async () => { link.focus(); });
+  await act(async () => { await delay(10); });
+  const members = () => [...mount.querySelectorAll('.hover-preview [data-set-hover-member]')];
+  assert.equal(members().length, assetPageSize);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].category, [UNCATEGORIZED]);
+  assert.equal(requests[0].sets, undefined);
+  assert.equal(requests[0].sort, 'path');
+  const list = mount.querySelector('[data-hover-preview-scroll]')!;
+  Object.defineProperties(list, { scrollHeight: { value: 1000 }, clientHeight: { value: 200 }, scrollTop: { value: 750 } });
+  await act(async () => { list.dispatchEvent(new win.Event('scroll')); });
+  await act(async () => { await delay(10); });
+  assert.equal(requests[1]?.offset, assetPageSize);
+  assert.deepEqual(members().map(a => a.getAttribute('data-set-hover-member')), items.map(item => item.path));
 });
 
 test('category forms explain empty names, close unchanged edits, and save note changes', async () => {

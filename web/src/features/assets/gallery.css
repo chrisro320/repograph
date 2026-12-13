@@ -74,21 +74,35 @@
 :where(.gallery-feature) .gallery-folder-region h2 { font: 600 var(--sm)/1.5 var(--font-ui); margin: 0 0 var(--space-2); }
 :where(.gallery-feature) .gallery-folders { margin-block-end: var(--space-4); }
 :where(.gallery-feature) .gallery-folders h2 span { color: var(--muted); font-size: var(--xs); font-weight: 400; font-variant-numeric: tabular-nums; }
-:where(.gallery-feature) .gallery-folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: var(--space-2); }
-:where(.gallery-feature) .gallery-folder { position: relative; display: grid; grid-template-columns: min(40%, 8rem) minmax(0, 1fr); align-items: stretch; gap: var(--space-3); min-block-size: 120px; padding: var(--space-2); background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius); }
-:where(.gallery-feature) .gallery-folder-art { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-inline-size: 0; block-size: 102px; overflow: hidden; border-radius: var(--radius); background: var(--wash); color: var(--muted); place-items: center; }
-:where(.gallery-feature) .gallery-folder-art[data-covers='2'], :where(.gallery-feature) .gallery-folder-art[data-covers='3'] { grid-template-columns: 2fr 1fr; gap: 2px; }
-:where(.gallery-feature) .gallery-folder-art[data-covers='3'] { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+:where(.gallery-feature) .gallery-folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.75rem), 1fr)); gap: var(--space-3); }
+:where(.gallery-feature) .gallery-folder {
+  position: relative; isolation: isolate; display: grid; min-inline-size: 0;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); aspect-ratio: 1.62;
+  color: var(--ink); border-radius: var(--card-radius); text-decoration: none;
+}
+:where(.gallery-feature) .gallery-folder-art {
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  overflow: clip; border-radius: inherit; color: var(--muted); gap: 2px; min-inline-size: 0; min-block-size: 0;
+}
+:where(.gallery-feature) .gallery-folder-art[data-covers='0'] { background: var(--surface); }
+:where(.gallery-feature) .gallery-folder-art > svg { place-self: center; }
+:where(.gallery-feature) .gallery-folder-art[data-covers='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:where(.gallery-feature) .gallery-folder-art[data-covers='3'] { grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 2fr) minmax(0, 1fr); }
 :where(.gallery-feature) .gallery-folder-art[data-covers='3'] > :first-child { grid-row: span 2; }
-:where(.gallery-feature) .gallery-folder-image { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; align-self: stretch; justify-self: stretch; min-inline-size: 0; min-block-size: 0; overflow: hidden; container-type: size; }
-:where(.gallery-feature) .gallery-folder-image > img { display: block; inline-size: var(--still-inline, 100%); block-size: var(--still-block, 100%); object-fit: contain; background: var(--still-ground, none); }
+:where(.gallery-feature) .gallery-folder-image {
+  min-inline-size: 0; min-block-size: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  overflow: clip; container-type: size; background: radial-gradient(ellipse at 48% 38%, var(--wash), transparent 85%), var(--surface-solid);
+}
+:where(.gallery-feature) .gallery-folder-image > img { inline-size: 100%; block-size: 100%; display: block; object-fit: cover; justify-self: center; }
+:where(.gallery-feature) .gallery-folder-image:not([data-fit]) > img.still-image { max-inline-size: calc(105cqh * var(--still-ratio)); }
+:where(.gallery-feature) .gallery-folder-image[data-fit] > img { object-fit: contain; }
 :where(.gallery-feature) .gallery-folder-image > .contact-missing { min-block-size: 0; inline-size: 100%; block-size: 100%; }
-:where(.gallery-feature) .gallery-folder-info { display: flex; flex-direction: column; justify-content: center; align-items: start; gap: var(--space-1); min-inline-size: 0; padding-block: var(--space-1); }
-:where(.gallery-feature) .gallery-folder-name { font: 600 var(--body)/1.4 var(--font-ui); overflow-wrap: anywhere; }
-:where(.gallery-feature) .gallery-folder-count { color: var(--muted); font: 400 var(--sm)/1.4 var(--font-ui); font-variant-numeric: tabular-nums; }
-:where(.gallery-feature) .gallery-folder:is(:hover, :focus-visible) { background: var(--wash); border-color: var(--line-strong); color: var(--accent); }
-:where(.gallery-feature) .gallery-folder:focus-visible { outline-offset: -2px; }
-:where(.gallery-feature) .gallery-folder[data-pointer-over] { background: var(--ok-wash); outline: 2px dashed var(--ok); outline-offset: -2px; }
+:where(.gallery-feature) .gallery-folder-info { display: flex; align-items: baseline; min-inline-size: 0; gap: var(--space-2); padding: 6px 2px 2px; }
+:where(.gallery-feature) .gallery-folder-name { font: 600 var(--body)/1.35 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:where(.gallery-feature) .gallery-folder-count { flex: none; color: var(--muted); font: 500 var(--xs)/1.35 var(--font-ui); font-variant-numeric: tabular-nums; }
+:where(.gallery-feature) .gallery-folder:is(:hover, :focus-visible) .gallery-folder-art { box-shadow: 0 0 0 2px var(--accent); }
+:where(.gallery-feature) .gallery-folder:focus-visible { outline-offset: 1px; }
+:where(.gallery-feature) .gallery-folder[data-pointer-over] { outline: 2px dashed var(--ok); outline-offset: 1px; }
 :where(.gallery-feature) .wall-marquee { position: absolute; z-index: var(--z-sticky); inset: 0 auto auto 0; pointer-events: none; box-sizing: border-box; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); opacity: 0; visibility: hidden; transition: opacity var(--motion-snappy), visibility var(--motion-snappy); }
 :where(.gallery-feature) .wall-marquee[data-active] { opacity: 1; visibility: visible; }
 :where(.gallery-feature) .marquee-pick { position: absolute; inset: 0; border: 1px solid var(--accent); border-radius: var(--card-radius); pointer-events: none; }
@@ -257,6 +271,12 @@
 .set-hover-members a:is(:hover, :focus-visible, [data-aimed]) { border-color: var(--accent); }
 .set-hover-thumb { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); aspect-ratio: var(--card-aspect); background: var(--wash); }
 .set-hover-name { display: block; padding: var(--space-1) var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--sm); }
+.set-hover-folder { display: flex; align-items: center; gap: var(--space-1); padding-inline: var(--space-2); color: var(--muted); font-size: var(--xs); }
+.set-hover-folder > :is(svg, small) { flex: none; }
+.set-hover-folder .set-hover-name { padding-inline: 0; color: var(--ink); }
+.set-hover-folder small { margin-inline-start: auto; font-size: inherit; }
+.set-hover-thumb > svg { place-self: center; color: var(--muted); }
+.set-hover-thumb .set-thumb > img { object-fit: contain; }
 .object-basket-count { display: inline-flex; gap: 4px; align-items: center; font-size: var(--sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 :where(.gallery-feature) .set-drawer-meta, :where(.gallery-feature) .set-cover-label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--sm); }
