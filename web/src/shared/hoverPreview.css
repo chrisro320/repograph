@@ -6,7 +6,11 @@
   .hover-preview:popover-open { opacity: 0; }
   .hover-preview:popover-open > .hover-preview-content { scale: .92; }
 }
-.hover-preview[data-expanded] { inline-size: min(max(560px, var(--hover-anchor-width, 0px)), calc(100vw - 24px)); max-block-size: min(520px, calc(100dvh - 24px)); min-block-size: min(var(--hover-anchor-height, 0px), 520px, calc(100dvh - 24px)); }
+.hover-preview[data-expanded] {
+  --group-max-height: min(464px, calc(100dvh - 24px));
+  inline-size: min(520px, calc(100vw - 24px)); max-block-size: var(--group-max-height);
+  min-block-size: min(var(--hover-anchor-height, 0px), var(--group-max-height));
+}
 .hover-preview[data-expanded]:popover-open { pointer-events: auto; }
 .hover-preview-media { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; inline-size: 100%; block-size: 100%; background: var(--wash); }
 .hover-preview-media > img, .hover-preview-media .model-thumbnail img { display: block; inline-size: 100%; block-size: 100%; min-block-size: 0; object-fit: contain; }

@@ -152,7 +152,6 @@ function position(node: HTMLDivElement, anchor: HTMLElement, placement: Placemen
     return;
   }
   node.style.setProperty('--hover-anchor-height', `${box.height}px`);
-  node.style.setProperty('--hover-anchor-width', `${box.width}px`);
   const { offsetWidth: width, offsetHeight: height } = node;
   const x = clamp(box.left + (box.width - width) / 2, gutter, vw - width - gutter);
   const y = clamp(box.top + (box.height - height) / 2, gutter, vh - height - gutter);

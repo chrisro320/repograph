@@ -81,7 +81,7 @@
   color: var(--ink); border-radius: var(--card-radius); text-decoration: none;
 }
 :where(.gallery-feature) .gallery-folder-art {
-  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   overflow: clip; border-radius: inherit; color: var(--muted); gap: 2px; min-inline-size: 0; min-block-size: 0;
 }
 :where(.gallery-feature) .gallery-folder-art[data-covers='0'] { background: var(--surface); }
@@ -100,9 +100,12 @@
 :where(.gallery-feature) .gallery-folder-info { display: flex; align-items: baseline; min-inline-size: 0; gap: var(--space-2); padding: 6px 2px 2px; }
 :where(.gallery-feature) .gallery-folder-name { font: 600 var(--body)/1.35 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :where(.gallery-feature) .gallery-folder-count { flex: none; color: var(--muted); font: 500 var(--xs)/1.35 var(--font-ui); font-variant-numeric: tabular-nums; }
-:where(.gallery-feature) .gallery-folder:is(:hover, :focus-visible) .gallery-folder-art { box-shadow: 0 0 0 2px var(--accent); }
-:where(.gallery-feature) .gallery-folder:focus-visible { outline-offset: 1px; }
-:where(.gallery-feature) .gallery-folder[data-pointer-over] { outline: 2px dashed var(--ok); outline-offset: 1px; }
+:where(.gallery-feature) .gallery-folder:focus-visible { outline: none; }
+:where(.gallery-feature) .gallery-folder:is(:hover, :focus-visible, [data-pointer-over]) .gallery-folder-art::after {
+  content: ''; position: absolute; inset: 0; z-index: var(--z-local); pointer-events: none;
+  border: 2px solid var(--accent); border-radius: inherit;
+}
+:where(.gallery-feature) .gallery-folder[data-pointer-over] .gallery-folder-art::after { border: 2px dashed var(--ok); }
 :where(.gallery-feature) .wall-marquee { position: absolute; z-index: var(--z-sticky); inset: 0 auto auto 0; pointer-events: none; box-sizing: border-box; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); opacity: 0; visibility: hidden; transition: opacity var(--motion-snappy), visibility var(--motion-snappy); }
 :where(.gallery-feature) .wall-marquee[data-active] { opacity: 1; visibility: visible; }
 :where(.gallery-feature) .marquee-pick { position: absolute; inset: 0; border: 1px solid var(--accent); border-radius: var(--card-radius); pointer-events: none; }
@@ -257,7 +260,7 @@
 :where(.gallery-feature) .set-thumb-token { display: grid; place-items: center; color: var(--muted); }
 :where(.gallery-feature) .set-plate-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--sm); white-space: nowrap; }
 .set-plate-basket { position: absolute; inset: auto 6px 6px auto; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; color: var(--ink); background: var(--panel); border-radius: var(--radius); font-size: var(--xs); font-variant-numeric: tabular-nums; }
-.set-hover-content { display: grid; grid-template-rows: auto minmax(0, 1fr); max-block-size: min(518px, calc(100dvh - 26px)); }
+.set-hover-content { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); max-block-size: calc(var(--group-max-height) - 2px); }
 .set-hover-content > header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-block-end: 1px solid var(--line); }
 .set-hover-content > header strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-hover-content > header a:hover { color: var(--accent); }
@@ -266,7 +269,10 @@
 .set-hover-actions > button { display: grid; place-items: center; min-block-size: 27px; min-inline-size: 27px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
 .set-hover-actions > button:is(:hover, :focus-visible) { color: var(--accent); border-color: var(--accent); }
 .set-hover-scroll { overflow: auto; overscroll-behavior: contain; padding: var(--space-2) var(--space-3) var(--space-3); }
-.set-hover-members { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 126px), 1fr)); gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.set-hover-members {
+  display: grid; grid-template-columns: repeat(auto-fill, min(100%, 112px)); justify-content: space-evenly;
+  gap: var(--space-2); margin: 0; padding: 0; list-style: none;
+}
 .set-hover-members a { display: block; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
 .set-hover-members a:is(:hover, :focus-visible, [data-aimed]) { border-color: var(--accent); }
 .set-hover-thumb { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); aspect-ratio: var(--card-aspect); background: var(--wash); }

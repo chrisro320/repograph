@@ -73,6 +73,25 @@ async function openView(route) {
 const assertNear = (actual, expected, tolerance, message) =>
   assert(Math.abs(actual - expected) <= tolerance, `${message}: ${actual} vs ${expected}`);
 
+async function inspectGalleryExpansion() {
+  const card = page.locator('.gallery-folder:has(img)').first();
+  await card.scrollIntoViewIfNeeded();
+  await card.hover();
+  const group = page.locator('.hover-preview[data-expanded]:popover-open');
+  await group.locator('.set-hover-members a').first().waitFor();
+  const sizes = await group.evaluate(panel => ({
+    width: panel.offsetWidth,
+    height: panel.offsetHeight,
+    widest: Math.max(...Array.from(panel.querySelectorAll('.set-hover-members a'), item => item.offsetWidth)),
+    overflow: panel.querySelector('.set-hover-scroll').scrollWidth > panel.querySelector('.set-hover-scroll').clientWidth,
+  }));
+  assert(sizes.width <= 520 && sizes.height <= 464, `Oversized gallery preview: ${sizes.width} × ${sizes.height}`);
+  assert(sizes.widest > 0 && sizes.widest <= 112, `Oversized gallery member: ${sizes.widest}`);
+  assert.equal(sizes.overflow, false, 'Gallery members must fit without horizontal scrolling');
+  await page.keyboard.press('Escape');
+  await group.waitFor({ state: 'hidden' });
+}
+
 async function inspectScrollbars(heading, isGallery) {
   await page.locator('.window-scrollbar > .scroll-thumb').waitFor({ state: 'attached' });
   if (isGallery) await page.locator('.gallery-page .gallery-scrollbar > .scroll-thumb').waitFor({ state: 'attached' });
@@ -185,6 +204,7 @@ try {
       await openView(route);
       await heading.waitFor();
       if (route === 'assets') {
+        if (locale === 'en') await inspectGalleryExpansion();
         await page.locator('.gallery-page .gallery-folder').last().scrollIntoViewIfNeeded();
       }
       await content.waitFor();
