@@ -7,8 +7,11 @@ pub(super) fn git_cmd(root: &Path, args: &[&str]) -> Result<Command> {
     };
     if !matches!(
         subcommand,
-        "status" | "log" | "show" | "diff" | "diff-tree" | "rev-parse" | "ls-files" | "cat-file" | "for-each-ref"
+        "status" | "log" | "show" | "diff" | "diff-tree" | "rev-parse" | "ls-files" | "cat-file" | "for-each-ref" | "check-attr" | "config"
     ) {
+        return Err(invalid(crate::tr!("git.command_not_allowed", command = format!("{subcommand:?}"))));
+    }
+    if subcommand == "config" && args != ["config", "--null", "--list"] {
         return Err(invalid(crate::tr!("git.command_not_allowed", command = format!("{subcommand:?}"))));
     }
     let mut cmd = crate::platform::git_command(root).map_err(|e| {
@@ -116,6 +119,8 @@ mod tests {
                 Some(DomainError::Invalid(_))
             ));
         }
+        assert!(git_cmd(root, &["config", "--global", "user.name", "changed"]).is_err());
+        assert!(git_cmd(root, &["config", "--null", "--list"]).is_ok());
         let cmd = git_cmd(root, &["ls-files", "-z", "--"]).unwrap();
         assert!(cmd.get_args().any(|a| a == "--no-optional-locks"));
         assert!(

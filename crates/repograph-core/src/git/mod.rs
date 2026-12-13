@@ -9,6 +9,6 @@ pub use blob::blob;
 pub use diff::diff;
 pub use history::{commit, last, log, patch, preview_text, scoped_log};
 pub use runner::{available, commit_id};
-pub use status::{status, summary};
+pub use status::{status, summary, summary_if_available};
 #[cfg(test)]
 mod tests;

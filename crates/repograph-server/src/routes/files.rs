@@ -40,7 +40,9 @@ pub(crate) async fn preview_frame(State(app): State<App>, Query(q): Query<Params
     let result = async {
         let (page, frame) = preview_page(&app, &q).await?;
         let frame = frame.ok_or_else(|| crate::error::missing(repograph_core::tr!("server.message_093")))?;
-        raw(File::open(&frame)?, frame.to_str().unwrap_or_default(), page.frame, &h, true)
+        tokio::task::spawn_blocking(move || {
+            raw(File::open(&frame)?, frame.to_str().unwrap_or_default(), page.frame, &h, true)
+        }).await?
     }.await;
     result.unwrap_or_else(|e| classify(e).into_response())
 }

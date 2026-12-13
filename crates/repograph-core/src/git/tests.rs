@@ -23,8 +23,10 @@ fn git_root_rename_binary_ranges_and_worktree_changes() {
     let d = tempfile::tempdir().unwrap();
     let p = d.path();
     let r = ScanRules::default();
+    assert!(summary_if_available(p, &r).unwrap().is_none());
     git(p, &["init", "-q"]);
     assert!(summary(p, &r).unwrap().head.is_none());
+    assert!(summary_if_available(p, &r).unwrap().unwrap().head.is_none());
     fs::write(p.join("with space.md"), "# first\n").unwrap();
     fs::write(p.join("sprite.png"), b"\0binary").unwrap();
     git(p, &["add", "--", "with space.md", "sprite.png"]);
@@ -183,11 +185,92 @@ fn history_graph_handles_detached_unborn_and_disconnected_roots() {
     git(p, &["commit", "--allow-empty", "-qm", "detached"]);
     assert!(summary(p, &rules).unwrap().branch.is_none());
     assert_eq!(page("current").commits.len(), 2);
+    assert!(history::cache_has_log(p, &rules, 10, 0, None, "current", ""));
     assert_eq!(page("refs/heads/main").commits.len(), 1);
     let all = page("all");
     assert_eq!(all.commits.len(), 3);
     assert_eq!(all.commits.iter().filter(|row| row.parents.is_empty()).count(), 2);
 }
+#[test]
+fn git_history_cache_tracks_head_refs_rules_and_arguments() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    let rules = ScanRules::default();
+    git(p, &["init", "-q", "--initial-branch=main"]);
+    fs::write(p.join("tracked.txt"), "first\n").unwrap();
+    fs::write(p.join("hidden.txt"), "hidden\n").unwrap();
+    git(p, &["add", "-A"]);
+    git(p, &["commit", "-qm", "first"]);
+
+    let first = last(p, "tracked.txt").unwrap().unwrap();
+    assert!(history::cache_has_last(p, "tracked.txt"));
+    assert_eq!(last(p, "tracked.txt").unwrap().unwrap().sha, first.sha);
+    assert!(last(p, "missing.txt").unwrap().is_none());
+    assert!(history::cache_has_last(p, "missing.txt"));
+
+    let initial = scoped_log(p, &rules, 10, 0, None, "current", "").unwrap();
+    assert!(history::cache_has_log(p, &rules, 10, 0, None, "current", ""));
+    assert_eq!(initial.commits[0].entry.brief.sha, first.sha);
+    let detail = commit(p, &rules, "HEAD").unwrap();
+    assert!(history::cache_has_commit(p, &rules, "HEAD", &first.sha));
+    assert_eq!(detail.files.len(), 2);
+
+    let filtered = ScanRules { exclude: vec!["hidden.txt".into()], ..Default::default() };
+    assert_eq!(commit(p, &filtered, "HEAD").unwrap().files.len(), 1);
+    assert_eq!(scoped_log(p, &filtered, 10, 0, None, "current", "").unwrap().commits[0].entry.files_changed, 1);
+    assert!(scoped_log(p, &rules, 10, 0, Some("missing.txt"), "current", "").unwrap().commits.is_empty());
+    assert!(scoped_log(p, &rules, 10, 0, None, "current", "absent").unwrap().commits.is_empty());
+
+    git(p, &["tag", "new-tag"]);
+    let tagged = scoped_log(p, &rules, 10, 0, None, "current", "").unwrap();
+    assert!(tagged.commits[0].decorations.contains("tag: new-tag"));
+    git(p, &["checkout", "-qb", "other"]);
+    let checked_out = scoped_log(p, &rules, 10, 0, None, "current", "").unwrap();
+    assert!(checked_out.commits[0].decorations.contains("HEAD -> other"));
+    assert!(checked_out.branches.iter().any(|branch| branch == "refs/heads/other"));
+
+    fs::write(p.join("tracked.txt"), "second\n").unwrap();
+    assert_eq!(last(p, "tracked.txt").unwrap().unwrap().sha, first.sha);
+    assert!(!status(p, &rules).unwrap().is_empty());
+    git(p, &["commit", "-qam", "second"]);
+    let second = last(p, "tracked.txt").unwrap().unwrap();
+    assert_ne!(second.sha, first.sha);
+    assert_eq!(commit(p, &rules, "HEAD").unwrap().entry.brief.sha, second.sha);
+    assert_eq!(scoped_log(p, &rules, 10, 0, None, "current", "").unwrap().commits[0].entry.brief.sha, second.sha);
+
+    git(p, &["reset", "-q", "--hard", "HEAD^"]);
+    assert_eq!(last(p, "tracked.txt").unwrap().unwrap().sha, first.sha);
+    assert_eq!(commit(p, &rules, "HEAD").unwrap().entry.brief.sha, first.sha);
+    assert_eq!(scoped_log(p, &rules, 10, 0, None, "current", "").unwrap().commits[0].entry.brief.sha, first.sha);
+
+    git(p, &["config", "core.abbrev", "12"]);
+    assert_eq!(last(p, "tracked.txt").unwrap().unwrap().short.len(), 12);
+    assert_eq!(summary(p, &rules).unwrap().head.unwrap().short.len(), 12);
+    assert_eq!(commit(p, &rules, "HEAD").unwrap().entry.brief.short.len(), 12);
+    assert_eq!(scoped_log(p, &rules, 10, 0, None, "current", "").unwrap().commits[0].entry.brief.short.len(), 12);
+}
+
+#[test]
+fn git_history_observes_worktree_attributes() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    let rules = ScanRules::default();
+    git(p, &["init", "-q"]);
+    fs::write(p.join("example.txt"), "plain text\n").unwrap();
+    git(p, &["add", "-A"]);
+    git(p, &["commit", "-qm", "text"]);
+    assert_eq!(commit(p, &rules, "HEAD").unwrap().files[0].additions, Some(1));
+    assert_eq!(scoped_log(p, &rules, 10, 0, None, "current", "").unwrap().commits[0].entry.insertions, 1);
+
+    fs::write(p.join(".gitattributes"), "example.txt binary\n").unwrap();
+    assert_eq!(commit(p, &rules, "HEAD").unwrap().files[0].additions, None);
+    assert_eq!(scoped_log(p, &rules, 10, 0, None, "current", "").unwrap().commits[0].entry.insertions, 0);
+
+    fs::write(p.join(".gitattributes"), "example.txt text\n").unwrap();
+    assert_eq!(commit(p, &rules, "HEAD").unwrap().files[0].additions, Some(1));
+    assert_eq!(scoped_log(p, &rules, 10, 0, None, "current", "").unwrap().commits[0].entry.insertions, 1);
+}
+
 #[test]
 fn commit_patch_keeps_listed_paths_and_clips_long_files() {
     let d = tempfile::tempdir().unwrap();

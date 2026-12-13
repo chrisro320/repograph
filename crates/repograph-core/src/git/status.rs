@@ -110,7 +110,16 @@ pub fn status(root: &Path, rules: &ScanRules) -> Result<Vec<ChangeEntry>> {
     Ok(parse(root, rules)?.changes)
 }
 pub fn summary(root: &Path, rules: &ScanRules) -> Result<GitSummary> {
-    let s = parse(root, rules)?;
+    summarize(root, parse(root, rules)?)
+}
+pub fn summary_if_available(root: &Path, rules: &ScanRules) -> Result<Option<GitSummary>> {
+    if !super::available(root)? {
+        return Ok(None);
+    }
+    let state = parse_bytes(&command(root, STATUS)?, rules)?;
+    Ok(Some(summarize(root, state)?))
+}
+fn summarize(root: &Path, s: State) -> Result<GitSummary> {
     let untracked = s.changes.iter().filter(|c| c.status == "untracked").count();
     Ok(GitSummary {
         branch: s.branch,

@@ -5,11 +5,7 @@ use repograph_core::{git, overview};
 pub(crate) async fn get(State(app): State<App>) -> Response {
     run(app, |app, i| {
         let c = app.read_catalog(i)?.1;
-        let g = if git::available(&i.repo.root)? {
-            Some(git::summary(&i.repo.root, &i.repo.settings.config.scan)?)
-        } else {
-            None
-        };
+        let g = git::summary_if_available(&i.repo.root, &i.repo.settings.config.scan)?;
         Ok(ok(&overview::build(i, &i.hygiene.snapshot(), &c, g)?))
     })
     .await

@@ -1,6 +1,6 @@
 use super::FileKind;
 use serde::Serialize;
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct CommitBrief {
     pub sha: String,
     pub short: String,
@@ -26,7 +26,7 @@ pub struct ChangeEntry {
     pub staged: bool,
     pub kind: FileKind,
 }
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct LogEntry {
     #[serde(flatten)]
     pub brief: CommitBrief,
@@ -34,14 +34,14 @@ pub struct LogEntry {
     pub insertions: u64,
     pub deletions: u64,
 }
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct GitLog {
     pub commits: Vec<GitLogEntry>,
     pub has_more: bool,
     pub branches: Vec<String>,
     pub lanes: Option<Vec<Option<String>>>,
 }
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct GitLogEntry {
     #[serde(flatten)]
     pub entry: LogEntry,
@@ -51,7 +51,7 @@ pub struct GitLogEntry {
     pub sample_paths: Vec<String>,
     pub cached_summary: Option<String>,
 }
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct CommitFile {
     pub path: String,
     pub old_path: Option<String>,
@@ -61,7 +61,7 @@ pub struct CommitFile {
     pub binary: bool,
     pub kind: FileKind,
 }
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct CommitDetail {
     #[serde(flatten)]
     pub entry: LogEntry,
