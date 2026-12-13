@@ -26,12 +26,14 @@ async function radar(count, severity) {
   assert.equal(await page.locator('[role="alert"]:visible').count(), 0);
 }
 async function overview(count, severity) {
-  await page.locator('.app-sidebar a.sidebar-link[href="#/overview"]').click();
+  await page.locator('.app-sidebar a.sidebar-link.select-row[href="#/overview"]').click();
   const card = page.locator(`.ov-health[data-vital="${severity}"]`);
   await card.waitFor();
   assert.equal(await card.locator('.ov-health-issues b').evaluateAll(items => items.reduce((sum, item) => sum + Number.parseInt(item.textContent, 10), 0)), count);
+  const title = await card.locator('.ov-health-main').getAttribute('title');
   await card.locator('.ov-health-main').click();
   await radar(count, severity);
+  assert.equal(await page.locator('.radar-state').getAttribute('aria-label'), title);
 }
 
 try {
@@ -74,6 +76,7 @@ try {
   assert.equal(await readFile(file('README.md'), 'utf8'), fixed);
   assert.deepEqual(await readFile(file('photo.jpg')), photo);
   await missing('photo.png');
+  await overview(1, 'caution');
   await page.locator('[data-radar-tab="duplicates"]').click();
   await page.locator('li[data-file-path="lab/keep.jpg"] .radar-keep-copy').click();
   await capture('radar-copies');
@@ -86,14 +89,27 @@ try {
   for (const [count, severity] of [[1, 'caution'], [2, 'caution'], [3, 'danger']]) {
     await page.locator('[data-manage-undo]:visible, [data-repair-undo]:visible').first().click();
     await radar(count, severity);
+    await overview(count, severity);
   }
   assert.equal(await readFile(file('README.md'), 'utf8'), original);
   assert.deepEqual(await readFile(file('photo.png')), photo);
   await missing('photo.jpg');
   for (const name of ['lab/keep.jpg', 'lab/copy.jpg']) assert.deepEqual(await readFile(file(name)), copy);
-  await overview(3, 'danger');
+  const extra = Array.from({ length: 6 }, (_, i) => `[Missing ${i}](gone-${i}.md)`);
+  await writeFile(file('more.md'), extra.join('\n\n'));
+  for (const i of extra.keys()) await writeFile(file(`photo-${i}.png`), Buffer.concat([photo, Buffer.from([i])]));
+  for (let i = 0; i < 41; i++) {
+    for (const name of ['first', 'second']) await writeFile(file(`lab/${name}-${i}.txt`), `Group ${i}`);
+  }
+  await page.locator('.hygiene-radar button:has(svg.lucide-refresh-cw)').click();
+  await radar(56, 'danger');
+  await overview(56, 'danger');
+  for (const [key, count] of [['broken', 7], ['formats', 7], ['duplicates', 42]]) {
+    assert.equal(await page.locator(`[data-radar-tab="${key}"] span`).textContent(), String(count));
+  }
+  await capture('radar-56');
   assert.deepEqual(errors, []);
-  console.log('Radar passed: 3 → 2 → 1 → 0 → 1 → 2 → 3, matching overview, original links and file bytes restored');
+  console.log('Radar passed: 3 → 2 → 1 → 0 → 1 → 2 → 3, original links and file bytes restored; 7 + 7 + 42 = 56 on both screens');
 } catch (error) {
   if (page && !page.isClosed()) {
     await capture('radar-failure').catch(() => {});
