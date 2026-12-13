@@ -1,10 +1,10 @@
 import { number, t } from '../../i18n';
-import { useRef, useState } from 'react';
-import { Boxes, Check, ChevronDown, Layers, Plus, ShieldCheck, SquareTerminal, Upload } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import { Boxes, Check, ChevronRight, Copy, Layers, Plus, ShieldCheck, SquareTerminal, Trash2, Upload } from 'lucide-react';
 import type { PluginDetail as Detail, PackInstalled, PackState, PluginList, PluginProgram } from '@contract';
 import { api, RequestError, UserFacingError } from '../../api';
 import { errorMessage, useMeta } from '../../api/hooks';
-import { Button, Dialog } from '../../design/ui';
+import { Button, Dialog, Tag } from '../../design/ui';
 import { AccessNote } from '../../shared/AccessNote';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { UndoBar } from '../../shared/UndoBar';
@@ -19,8 +19,20 @@ type PackChange = { pack: PackState; choice: boolean | null };
 type Revert = { kind: 'enabled'; plugin: Detail; enabled: boolean } | { kind: 'program'; plugin: Detail; name: string; path: string | null } | { kind: 'packs'; changes: PackChange[]; target: PackState } | ({ kind: 'library' } & Library);
 type Notice = ManageNotice & { revert?: Revert };
 
+function ProjectSwitch({ name, plugin, checked, readOnly, busy, working, onToggle }: {
+  name: string; plugin?: string; checked: boolean; readOnly: boolean; busy: boolean; working?: boolean; onToggle: () => void;
+}) {
+  return <button className="plugin-switch" type="button" role="switch" data-plugin-toggle={plugin}
+    aria-label={t.settings.projectToggle(name)} aria-checked={checked} aria-busy={working || undefined}
+    disabled={readOnly} aria-disabled={busy || undefined} onClick={onToggle}>
+    <span>{checked && <Check size={14} strokeWidth={2.5} aria-hidden="true" />}</span>
+  </button>;
+}
+
 export function Plugins({ list, readOnly, project, reload }: { list: PluginList; readOnly: boolean; project: string; reload: () => void }) {
   const { meta } = useMeta();
+  const packListId = useId();
+  const [packsOpen, setPacksOpen] = useState(false);
   const [selected, select] = useState(''), [dialog, show] = useState<DialogState | null>(null);
   const [path, setPath] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -182,11 +194,12 @@ export function Plugins({ list, readOnly, project, reload }: { list: PluginList;
       const issue = controlError?.key === `plugin:${id}` ? controlError.message : null;
       return <li key={id} className="plugin-row" data-flip={id} data-selected={active || undefined}>
         <button className="plugin-row-main" type="button" data-row-primary onClick={() => select(id)} aria-pressed={active} aria-label={t.settings.viewPluginDetails(name)}><b>{name}</b>{p?.description && <span>{p.description}</span>}</button>
-        <div className="plugin-control-stack"><div className="plugin-controls">
+        <div className="plugin-controls">
           <span className="plugin-state" data-tone={p?.enabled ? p.last_result?.ok === false ? 'warn' : 'on' : undefined}>{p ? pluginStatus(p) : t.settings.notInstalled}</span>
-          {p ? <button type="button" role="switch" data-plugin-toggle={id} aria-label={t.settings.projectToggle(name)} aria-checked={p.enabled} disabled={locked} onClick={() => requestToggle(p)}><span>{p.enabled && <Check size={14} strokeWidth={2.5} />}</span></button>
+          {p ? <ProjectSwitch name={name} plugin={id} checked={p.enabled} readOnly={readOnly} busy={busy} onToggle={() => requestToggle(p)} />
             : <Button className="quiet" disabled={locked} aria-label={t.settings.installNamed(name)} onClick={() => { select(id); if (bundled) install(bundled.path, `plugin:${id}`); else beginInstall(); }}>{t.settings.install}</Button>}
-        </div>{issue && <small className="plugin-control-error" role="alert">{issue}</small>}</div>
+        </div>
+        {issue && <small className="plugin-control-error" role="alert">{issue}</small>}
       </li>;
     })}</ul></section>;
   }
@@ -194,32 +207,54 @@ export function Plugins({ list, readOnly, project, reload }: { list: PluginList;
     <AccessNote meta={meta && readOnly && !meta.read_only ? { ...meta, read_only: true } : meta} className="plugin-warning" />
     {list.warning && <p className="plugin-warning" role="status">{list.warning} <Button className="quiet" onClick={reload}>{t.settings.reload}</Button></p>}
     <div className="plugin-columns"><SlidingSelection look="ring" className="plugin-inventory" options=".plugin-row" reflow=".plugin-row">{group(t.settings.enabledInThisProject, on)}{group(t.settings.installedButNotEnabled, off)}{group(t.settings.recommendedForThisProjectButNot, list.recommended_missing)}
-      <details className="plugin-packs"><summary><Layers size={16} /><b>{t.settings.rulePacks}</b><span>{t.settings.enabledPackCount(list.packs.filter(packOn).length, list.packs.length)}</span><ChevronDown size={16} /></summary>
-        <div className="pack-library">
-          <Button className="quiet" disabled={locked} onClick={() => packFile.current?.click()}><Upload size={16} />{t.settings.importRulePack}</Button>
-          <input ref={packFile} type="file" accept=".toml" hidden disabled={locked} onChange={async event => {
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (!file) return;
-            try { importPack(await file.text()); }
-            catch { setNotice({ message: t.settings.packReadFailed(file.name), tone: 'error', undoable: false }); }
-          }} /></div>
-        <ul>{list.packs.map(p => {
+    </SlidingSelection><PluginDetail plugin={current} missing={missing} bundled={list.bundled.find(p => p.id === missing)} locked={locked} install={beginInstall} installBundle={install} remove={() => current && open({ kind: 'remove', plugin: current })} rollback={() => current && rollback(current)} enable={() => current && requestToggle(current)}
+      chooseProgram={program => current && chooseProgram(current, program)} clearProgram={program => { if (current) void setProgram(current, program, null); }} /></div>
+    <section className="plugin-packs" aria-label={t.settings.rulePacks}>
+      <header className="pack-library">
+        <button type="button" className="pack-heading" aria-expanded={packsOpen} aria-controls={packListId} onClick={() => setPacksOpen(!packsOpen)}>
+          <ChevronRight size={16} aria-hidden="true" className="disclosure" data-open={packsOpen || undefined} />
+          <Layers size={20} aria-hidden="true" /><b>{t.settings.rulePacks}</b>
+          <span>{t.settings.enabledPackCount(list.packs.filter(packOn).length, list.packs.length)}</span>
+        </button>
+        <Button className="quiet" disabled={locked} onClick={() => packFile.current?.click()}><Upload size={16} />{t.settings.importRulePack}</Button>
+        <input ref={packFile} type="file" accept=".toml" hidden disabled={locked} onChange={async event => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (!file) return;
+          try { importPack(await file.text()); setPacksOpen(true); }
+          catch { setNotice({ message: t.settings.packReadFailed(file.name), tone: 'error', undoable: false }); }
+        }} />
+      </header>
+      <ul id={packListId} hidden={!packsOpen}>{list.packs.map(p => {
         const checked = packOn(p), working = applying?.name === p.name && !applying.before;
         const parents = t.settings.quotedList(p.required_by.map(name => list.packs.find(item => item.name === name)?.label ?? name));
         const issue = controlError?.key === `pack:${p.name}` ? controlError.message : null;
-        return <li key={p.name}><div><b>{p.label}</b><small>{p.description}</small>{!parents && <small>{packOrigin(p, list.packs)}</small>}
-          <small className="pack-source">{packSource(p)}<code title={p.path}>{p.path}</code><button type="button" className="pack-action" disabled={locked}
-            onClick={() => p.source === 'user' ? removePack(p) : copyPack(p)}>{p.source === 'user' ? t.common.remove : t.settings.copyToYourRulePacks}</button></small></div>
-          <div className="plugin-control-stack">
-            {parents && <small>{t.settings.usedBy(parents)}</small>}
-            <div className="plugin-controls"><span className="plugin-state" data-tone={checked ? 'on' : undefined}>{packStatus(p, checked, working)}</span><button type="button" role="switch" aria-label={t.settings.projectToggle(p.label)} aria-checked={checked} aria-busy={working || undefined} disabled={locked} onClick={() => requestPack(p)}><span>{checked && <Check size={14} strokeWidth={2.5} />}</span></button></div>
-            {parents && checked && <button type="button" className="inline-link" disabled={locked} onClick={() => requestPack(p)}>{t.settings.disableTogether}</button>}
-            {issue && <small className="plugin-control-error" role="alert">{issue}</small>}
-          </div></li>;
-      })}</ul></details>
-    </SlidingSelection><PluginDetail plugin={current} missing={missing} bundled={list.bundled.find(p => p.id === missing)} locked={locked} install={beginInstall} installBundle={install} remove={() => current && open({ kind: 'remove', plugin: current })} rollback={() => current && rollback(current)} enable={() => current && requestToggle(current)}
-      chooseProgram={program => current && chooseProgram(current, program)} clearProgram={program => { if (current) void setProgram(current, program, null); }} /></div>
+        const status = packStatus(p, checked, working);
+        const personal = p.source === 'user', action = personal ? t.common.remove : t.settings.copyToYourRulePacks;
+        const ActionIcon = personal ? Trash2 : Copy;
+        return <li className="pack-row" key={p.name}>
+          <details>
+            <summary><ChevronRight size={16} aria-hidden="true" /><b>{p.label}</b>
+              {status && <Tag className="tag-accent">{status}</Tag>}
+            </summary>
+            <div className="pack-info">
+              {p.description && <p>{p.description}</p>}
+              {!parents && (p.choice !== null || p.project_default) && <p>{packOrigin(p, list.packs)}</p>}
+              <div className="pack-source"><span>{packSource(p)}</span><code>{p.path}</code></div>
+            </div>
+          </details>
+          <div className="plugin-controls">
+            <button type="button" className="icon-button pack-action" disabled={locked} title={action} aria-label={`${action} · ${p.label}`}
+              onClick={() => personal ? removePack(p) : copyPack(p)}><ActionIcon size={16} aria-hidden="true" /></button>
+            <ProjectSwitch name={p.label} checked={checked} readOnly={readOnly} busy={busy} working={working} onToggle={() => requestPack(p)} />
+          </div>
+          {parents && <div className="pack-dependencies"><span>{t.settings.usedBy(parents)}</span>
+            {checked && <button type="button" className="inline-link" disabled={locked} onClick={() => requestPack(p)}>{t.settings.disableTogether}</button>}
+          </div>}
+          {issue && <small className="plugin-control-error" role="alert">{issue}</small>}
+        </li>;
+      })}</ul>
+    </section>
     {dialog && <Dialog open title={dialog.kind === 'install' ? t.settings.installExtension2 : dialog.kind === 'enable' ? t.settings.enablePluginQuestion(dialog.plugin.name) : dialog.kind === 'program' ? t.settings.programLocationTitle(dialog.program.name) : t.settings.removePluginQuestion(dialog.plugin.name)} onClose={close}>
       <form className="plugin-form" onSubmit={event => { event.preventDefault(); if (dialog.kind === 'install') { if (path.trim()) install(path.trim()); else setError(t.settings.selectAnExtensionFolder); } else if (dialog.kind === 'enable') void toggle(dialog.plugin, true); else if (dialog.kind === 'program') { if (path.trim()) void setProgram(dialog.plugin, dialog.program, path.trim()); else setError(t.settings.selectAProgramLocation); } else remove(dialog.plugin); }}>
         {dialog.kind === 'install' ? <>{list.bundled.length > 0 && <section aria-label={t.settings.bundledExtensions}><h3>{t.settings.bundledExtensions}</h3>{list.bundled.map(item => <BundledChoice key={item.id} item={item} locked={locked} install={install} />)}</section>}

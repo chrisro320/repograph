@@ -161,11 +161,43 @@ test('a recommendation without a bundled path opens the existing installer and p
   assert.deepEqual(paths, ['/outside/plugin']);
 });
 
+test('rule packs have their own disclosure and keep file details separate from project controls', async () => {
+  const ordinary = { ...pack('ai', 'AI / ML 研究與評測倉庫', [], false, null), enabled: false,
+    description: 'Notebook', path: `/tmp/.mount_Repograph/resources/packs/${'a'.repeat(128)}.toml` };
+  const suggested = { ...pack('docs', '文件', [], false, null), source: 'user' as const, enabled: false, suggested: true };
+  const list = { ...baseList, packs: [ordinary, suggested, ...packFixture().states()] };
+  await render(createElement(Plugins, { list, readOnly: false, project: '專案', reload: () => {} }));
+  const section = mount.querySelector('.plugin-columns + .plugin-packs')!;
+  const heading = section.querySelector('button.pack-heading')!;
+  const rows = section.querySelector('ul')!;
+  assert.equal(heading.getAttribute('aria-controls'), rows.id);
+  assert.equal(heading.getAttribute('aria-expanded'), 'false');
+  assert.ok(rows.hidden);
+  await act(async () => { heading.click(); });
+  assert.equal(heading.getAttribute('aria-expanded'), 'true');
+  assert.equal(rows.hidden, false);
+  assert.equal(heading.querySelector('span')?.textContent, '已啟用 3 / 5');
+  const [first, second] = rows.querySelectorAll('li');
+  assert.equal(first.querySelector('summary')?.textContent, ordinary.label);
+  assert.equal(first.querySelector('details')?.hasAttribute('open'), false);
+  assert.equal(first.querySelector('details code')?.textContent, ordinary.path);
+  assert.equal(first.querySelector('details p')?.textContent, ordinary.description);
+  assert.equal(first.querySelector('details button'), null);
+  assert.equal(first.querySelector('[role="switch"]')?.getAttribute('aria-checked'), 'false');
+  assert.match(first.querySelector('.pack-action')!.getAttribute('aria-label')!, /複製到你的規則包/);
+  assert.match(second.querySelector('summary')!.textContent!, /建議啟用/);
+  assert.match(second.querySelector('.pack-action')!.getAttribute('aria-label')!, /移除/);
+  await act(async () => { heading.click(); });
+  assert.ok(rows.hidden);
+});
+
 test('read-only plugin settings keep write controls visible with an unlock action', async () => {
   await render(createElement(Plugins, { list: { ...baseList, packs: packFixture().states() }, readOnly: true, project: '專案', reload: () => {} }));
   assert.equal((mount.querySelector('button[aria-label="安裝 reader"]') as unknown as HTMLButtonElement).disabled, true);
   assert.ok([...mount.querySelectorAll('button')].some(button => button.textContent?.includes('匯入規則包')));
-  assert.ok(mount.querySelector('.pack-action'));
+  assert.ok(mount.querySelector('.pack-action:disabled'));
+  assert.ok(mount.querySelector('.pack-row [role="switch"]:disabled'));
+  assert.ok(mount.querySelector('.pack-heading:not(:disabled)'));
   assert.match(mount.querySelector('.access-note')!.textContent!, /唯讀模式/);
   assert.ok([...mount.querySelectorAll('.access-note button')].some(button => button.textContent === '解除唯讀'));
 });

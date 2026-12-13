@@ -24,7 +24,7 @@ export function pluginStatus(p: PluginDetail) {
 }
 export function packStatus(p: PackState, on: boolean, applying: boolean) {
   if (applying) return t.settings.applying;
-  return on ? t.settings.enabled : p.suggested ? t.settings.recommended : t.settings.notEnabled;
+  return !on && p.suggested ? t.settings.recommended : null;
 }
 const sources: Record<PackSource, string> = { config: t.settings.rulePackNextToConfiguration, project: t.settings.projectRulePack, user: t.settings.yourRulePacks, bundled: t.settings.bundledRulePack };
 export const packSource = (p: PackState) => sources[p.source];
