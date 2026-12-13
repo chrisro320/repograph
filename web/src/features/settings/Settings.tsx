@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { JudgeModels, JudgeToolConfig, JudgeToolDescription, Meta, ToolAssistantSettings } from '@contract';
-import { Boxes, Check, Info, Monitor, Palette, Pause, Play, RotateCcw, ScanLine, SlidersHorizontal } from 'lucide-react';
+import { Boxes, Check, Info, Layers, Monitor, Palette, Pause, Play, RotateCcw, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { judgeTools } from '../../api';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Empty, PageHeading, Skeleton, Tag } from '../../design/ui';
@@ -90,14 +90,14 @@ function AssistantModelSettings({ id, label, readOnly }: { id: string; label: st
 
 type SettingsProps = { meta: Meta; params: URLSearchParams };
 
-function PluginSettings({ meta, params, view }: SettingsProps & { view: 'plugins' | 'models' }) {
+function PluginSettings({ meta, params, view }: SettingsProps & { view: 'plugins' | 'packs' | 'models' }) {
   const { resource, retry } = useRead('plugins', []);
   const registry = resource.state === 'ready' ? resource.data : null;
   const readOnly = meta.read_only || !!registry?.read_only;
-  const judge = registry && chooseJudge(registry.installed, params.get('tool'));
+  const judge = view === 'models' && registry && chooseJudge(registry.installed, params.get('tool'));
   const judges = view === 'models' ? registry?.installed.filter(p => p.enabled && isJudge(p)) : undefined;
   return resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : !registry ? <Skeleton variant="rows" count={4} label={t.settings.loadingLocalExtensions} />
-      : view === 'plugins' ? <Plugins list={registry} readOnly={readOnly} project={meta.project_name || meta.repo_name} reload={retry} />
+      : view !== 'models' ? <Plugins view={view} list={registry} readOnly={readOnly} project={meta.project_name || meta.repo_name} reload={retry} />
       : <>{judge ? <section className="settings-tool-section" aria-label={t.settings.aiClassificationModelSettings}><header className="plugin-heading"><h2>{t.settings.aiClassification}</h2>{judges && judges.length > 1 &&
         <label className="settings-choose">{t.settings.classifierExtension} <select value={judge.id} onChange={event => { window.location.hash = href('settings', { section: 'models', tool: event.target.value }); }}>
           {judges.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}</header>
@@ -199,9 +199,10 @@ export function SettingsScreen({ meta, params }: SettingsProps) {
   const content = useRef<HTMLDivElement>(null);
   useSwitchMotion(content, view);
   return <section className="work-main settings-feature"><div className="settings-page">
-    <PageHeading name={{ plugins: t.settings.projectExtensions, models: t.settings.aiClassificationAndAssistantModels, appearance: t.settings.themeAndMaterial, about: t.settings.versionInformation }[view]} title={t.settings.settings} />
+    <PageHeading name={{ plugins: null, packs: null, models: t.settings.aiClassificationAndAssistantModels, appearance: t.settings.themeAndMaterial, about: t.settings.versionInformation }[view]} title={t.settings.settings} />
     <SlidingSelection look="underline" className="settings-tabs" role="tablist" aria-label={t.settings.settingsCategories}>
       <a role="tab" href={href('settings')} aria-selected={view === 'plugins'} tabIndex={view === 'plugins' ? 0 : -1}><Boxes size={16} />{t.settings.extensions}</a>
+      <a role="tab" href={href('settings', { section: 'packs' })} aria-selected={view === 'packs'} tabIndex={view === 'packs' ? 0 : -1}><Layers size={16} />{t.settings.rulePacks}</a>
       {(meta.judge || meta.assistants.length > 0) && <a role="tab" href={href('settings', { section: 'models' })} aria-selected={view === 'models'} tabIndex={view === 'models' ? 0 : -1}><SlidersHorizontal size={16} />{t.settings.models}</a>}
       <a role="tab" href={href('settings', { section: 'appearance' })} aria-selected={view === 'appearance'} tabIndex={view === 'appearance' ? 0 : -1}><Palette size={16} />{t.settings.appearance}</a>
       <a role="tab" href={href('settings', { section: 'about' })} aria-selected={view === 'about'} tabIndex={view === 'about' ? 0 : -1}><Info size={16} />{t.settings.about}</a>

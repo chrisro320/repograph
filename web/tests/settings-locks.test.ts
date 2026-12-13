@@ -9,6 +9,7 @@ import type { createRoot as CreateRoot, Root } from 'react-dom/client';
 import type { JudgeModel, JudgeToolConfig, Meta, PackState, PluginDetail, PluginList, ProjectList } from '@contract';
 import type * as ApiModule from '../src/api';
 import type { Plugins as PluginsComponent } from '../src/features/settings/Plugins';
+import { settingsView } from '../src/features/settings/pluginPresentation';
 import type { ModelEditor as ModelEditorComponent } from '../src/features/settings/ModelEditor';
 import type { useModelOrder as useModelOrderHook } from '../src/features/settings/useModelOrder';
 import type { ProjectSwitcher as ProjectSwitcherComponent } from '../src/app/ProjectSwitcher';
@@ -121,13 +122,53 @@ function packFixture() {
   return { states, choices };
 }
 
+test('rule packs have a dedicated settings route independent of model selection', () => {
+  assert.equal(settingsView(new URLSearchParams()), 'plugins');
+  assert.equal(settingsView(new URLSearchParams('section=packs')), 'packs');
+  assert.equal(settingsView(new URLSearchParams('section=packs&tool=reader')), 'packs');
+  assert.equal(settingsView(new URLSearchParams('tool=reader')), 'models');
+});
+
+test('plugin cards show one detail below the inventory, skipping empty groups and retaining selection across tabs', async () => {
+  const judge: PluginDetail = {
+    id: 'reader', name: '閱讀器', description: '讀取文件', source: 'package', author: '測試', author_verified: false, source_url: null,
+    version: '1', extensions: [{ point: 'judge', version: 1 }], permissions: [{ kind: 'read', target: '文件', purpose: '閱讀' }],
+    enabled: true, recommended: false, revision: '1', previous_version: null, last_result: null, programs: [],
+  };
+  const assistant: PluginDetail = { ...judge, id: 'assistant', name: '助理', extensions: [{ point: 'assistant', version: 1 }], permissions: [] };
+  const list = { ...baseList, recommended_missing: [], installed: [judge, assistant], packs: packFixture().states() };
+  const panel = (view: 'plugins' | 'packs') => createElement(Plugins, { view, list, readOnly: false, project: '專案', reload: () => {} });
+  await render(panel('plugins'));
+  assert.equal(mount.querySelectorAll('.plugin-group').length, 1);
+  assert.equal(mount.querySelectorAll('.plugin-row').length, 2);
+  assert.equal(mount.querySelector('.plugin-packs'), null);
+  assert.equal(mount.querySelector('.plugin-state'), null);
+  assert.equal(mount.querySelector('.plugin-inventory + .plugin-detail h2')?.textContent, judge.name);
+  assert.ok(mount.querySelector('.plugin-access .plugin-permissions'));
+  await act(async () => { mount.querySelectorAll('button.plugin-row-main')[1].click(); });
+  assert.equal(mount.querySelector('.plugin-detail h2')?.textContent, assistant.name);
+  assert.equal(mount.querySelector('.plugin-access'), null);
+  await act(async () => root!.render(panel('packs')));
+  assert.equal(mount.querySelector('.plugin-detail'), null);
+  assert.equal(mount.querySelectorAll('.pack-row').length, 3);
+  await act(async () => root!.render(panel('plugins')));
+  assert.equal(mount.querySelector('.plugin-detail h2')?.textContent, assistant.name);
+});
+
+test('an empty plugin registry keeps installation available without empty sections', async () => {
+  await render(createElement(Plugins, { view: 'plugins', list: { ...baseList, recommended_missing: [] }, readOnly: false, project: '專案', reload: () => {} }));
+  assert.equal(mount.querySelector('.plugin-group, .plugin-detail, .plugin-packs'), null);
+  await act(async () => { mount.querySelector('button[data-plugin-install]')!.click(); });
+  assert.ok(mount.querySelector('dialog[open] .plugin-form'));
+});
+
 test('recommended bundled plugins install from their supplied path and failures appear beside the button', async t => {
   const paths: string[] = [];
   const mock = t.mock.method(apiMod.api, 'installPlugin', async input => {
     paths.push(input.path);
     throw new apiMod.RequestError(400, 'bad_request', '外掛資料夾無法讀取。');
   });
-  await render(createElement(Plugins, { list: baseList, readOnly: false, project: '專案', reload: () => {} }));
+  await render(createElement(Plugins, { view: 'plugins', list: baseList, readOnly: false, project: '專案', reload: () => {} }));
   const button = mount.querySelector('button[aria-label="安裝 reader"]') as unknown as HTMLButtonElement;
   assert.equal(button.disabled, false);
   assert.equal(button.closest('li')?.querySelector('[role="switch"]'), null);
@@ -144,7 +185,7 @@ test('a recommendation without a bundled path opens the existing installer and p
     paths.push(input.path);
     return { id: 'external', name: '外掛', enabled: false } as PluginDetail;
   });
-  await render(createElement(Plugins, { list: baseList, readOnly: false, project: '專案', reload: () => {} }));
+  await render(createElement(Plugins, { view: 'plugins', list: baseList, readOnly: false, project: '專案', reload: () => {} }));
   await act(async () => { (mount.querySelector('button[aria-label="安裝 external"]') as unknown as HTMLButtonElement).click(); });
   const dialog = mount.querySelector('dialog')!;
   const submit = dialog.querySelector('button[type="submit"]') as unknown as HTMLButtonElement;
@@ -161,22 +202,16 @@ test('a recommendation without a bundled path opens the existing installer and p
   assert.deepEqual(paths, ['/outside/plugin']);
 });
 
-test('rule packs have their own disclosure and keep file details separate from project controls', async () => {
+test('rule packs are immediately available in their tab with file details separate from project controls', async () => {
   const ordinary = { ...pack('ai', 'AI / ML 研究與評測倉庫', [], false, null), enabled: false,
     description: 'Notebook', path: `/tmp/.mount_Repograph/resources/packs/${'a'.repeat(128)}.toml` };
   const suggested = { ...pack('docs', '文件', [], false, null), source: 'user' as const, enabled: false, suggested: true };
   const list = { ...baseList, packs: [ordinary, suggested, ...packFixture().states()] };
-  await render(createElement(Plugins, { list, readOnly: false, project: '專案', reload: () => {} }));
-  const section = mount.querySelector('.plugin-columns + .plugin-packs')!;
-  const heading = section.querySelector('button.pack-heading')!;
-  const rows = section.querySelector('ul')!;
-  assert.equal(heading.getAttribute('aria-controls'), rows.id);
-  assert.equal(heading.getAttribute('aria-expanded'), 'false');
-  assert.ok(rows.hidden);
-  await act(async () => { heading.click(); });
-  assert.equal(heading.getAttribute('aria-expanded'), 'true');
+  await render(createElement(Plugins, { view: 'packs', list, readOnly: false, project: '專案', reload: () => {} }));
+  assert.equal(mount.querySelector('.plugin-inventory, .plugin-detail, [data-plugin-install]'), null);
+  const rows = mount.querySelector('.plugin-packs ul')!;
   assert.equal(rows.hidden, false);
-  assert.equal(heading.querySelector('span')?.textContent, '已啟用 3 / 5');
+  assert.match(mount.querySelector('.plugin-heading h2')!.textContent!, /3 \/ 5/);
   const [first, second] = rows.querySelectorAll('li');
   assert.equal(first.querySelector('summary')?.textContent, ordinary.label);
   assert.equal(first.querySelector('details')?.hasAttribute('open'), false);
@@ -187,17 +222,18 @@ test('rule packs have their own disclosure and keep file details separate from p
   assert.match(first.querySelector('.pack-action')!.getAttribute('aria-label')!, /複製到你的規則包/);
   assert.match(second.querySelector('summary')!.textContent!, /建議啟用/);
   assert.match(second.querySelector('.pack-action')!.getAttribute('aria-label')!, /移除/);
-  await act(async () => { heading.click(); });
-  assert.ok(rows.hidden);
 });
 
 test('read-only plugin settings keep write controls visible with an unlock action', async () => {
-  await render(createElement(Plugins, { list: { ...baseList, packs: packFixture().states() }, readOnly: true, project: '專案', reload: () => {} }));
+  const props = { list: { ...baseList, packs: packFixture().states() }, readOnly: true, project: '專案', reload: () => {} };
+  await render(createElement(Plugins, { ...props, view: 'plugins' }));
   assert.equal((mount.querySelector('button[aria-label="安裝 reader"]') as unknown as HTMLButtonElement).disabled, true);
-  assert.ok([...mount.querySelectorAll('button')].some(button => button.textContent?.includes('匯入規則包')));
+  assert.ok(mount.querySelector('.access-note'));
+  await act(async () => root!.render(createElement(Plugins, { ...props, view: 'packs' })));
+  assert.match(mount.querySelector('.plugin-heading button:disabled')!.textContent!, /匯入規則包/);
   assert.ok(mount.querySelector('.pack-action:disabled'));
   assert.ok(mount.querySelector('.pack-row [role="switch"]:disabled'));
-  assert.ok(mount.querySelector('.pack-heading:not(:disabled)'));
+  assert.ok(mount.querySelector('.pack-row summary'));
   assert.match(mount.querySelector('.access-note')!.textContent!, /唯讀模式/);
   assert.ok([...mount.querySelectorAll('.access-note button')].some(button => button.textContent === '解除唯讀'));
 });
@@ -209,7 +245,7 @@ test('dependent packs can be disabled recursively in one action and restored tog
     fixture.choices.set(name, input.choice);
     return fixture.states();
   });
-  await render(createElement(Plugins, { list: { ...baseList, packs: fixture.states() }, readOnly: false, project: '專案', reload: () => {} }));
+  await render(createElement(Plugins, { view: 'packs', list: { ...baseList, packs: fixture.states() }, readOnly: false, project: '專案', reload: () => {} }));
   const toggle = mount.querySelector('[role="switch"][aria-label="基礎規則：本專案開關"]') as unknown as HTMLButtonElement;
   const row = toggle.closest('li')!;
   assert.equal(toggle.disabled, false);
@@ -235,7 +271,7 @@ test('a rejected dependent pack change rolls back earlier changes and reports th
     fixture.choices.set(name, input.choice);
     return fixture.states();
   });
-  await render(createElement(Plugins, { list: { ...baseList, packs: fixture.states() }, readOnly: false, project: '專案', reload: () => {} }));
+  await render(createElement(Plugins, { view: 'packs', list: { ...baseList, packs: fixture.states() }, readOnly: false, project: '專案', reload: () => {} }));
   const toggle = mount.querySelector('[role="switch"][aria-label="基礎規則：本專案開關"]') as unknown as HTMLButtonElement;
   await act(async () => { toggle.click(); });
   await settle();
@@ -255,7 +291,7 @@ test('shared recursive dependents are disabled only once', async t => {
     selected.enabled = input.choice ?? selected.project_default;
     return rows;
   });
-  await render(createElement(Plugins, { list: { ...baseList, packs: rows }, readOnly: false, project: '專案', reload: () => {} }));
+  await render(createElement(Plugins, { view: 'packs', list: { ...baseList, packs: rows }, readOnly: false, project: '專案', reload: () => {} }));
   await act(async () => { (mount.querySelector('[role="switch"][aria-label="基礎：本專案開關"]') as unknown as HTMLButtonElement).click(); });
   await settle();
   assert.deepEqual(calls, ['top', 'left', 'right', 'base']);
@@ -267,7 +303,7 @@ test('a pack that remains required after a concurrent change reports the problem
     calls.push(input.choice);
     return [{ ...row, choice: input.choice, enabled: true }];
   });
-  await render(createElement(Plugins, { list: { ...baseList, packs: [row] }, readOnly: false, project: '專案', reload: () => {} }));
+  await render(createElement(Plugins, { view: 'packs', list: { ...baseList, packs: [row] }, readOnly: false, project: '專案', reload: () => {} }));
   const toggle = mount.querySelector('[role="switch"][aria-label="基礎：本專案開關"]') as unknown as HTMLButtonElement;
   await act(async () => { toggle.click(); });
   await settle();

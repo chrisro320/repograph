@@ -1,4 +1,4 @@
-import { number, count, conjunction } from '../../locale';
+import { number, conjunction } from '../../locale';
 import type { Messages } from '../../types';
 
 export const settings: Messages['settings'] = {
@@ -32,7 +32,6 @@ export const settings: Messages['settings'] = {
   buildDate: "Build date",
   desktopVersion: "Desktop version",
   theBuildIncludedUncommittedChanges: "The build included uncommitted changes.",
-  projectExtensions: "Project extensions",
   aiClassificationAndAssistantModels: "AI classification and assistant models",
   themeAndMaterial: "Theme, accent color, material, motion and language",
   versionInformation: "Version information",
@@ -57,7 +56,6 @@ export const settings: Messages['settings'] = {
   installedButNotEnabled: "Installed but not enabled",
   recommendedForThisProjectButNot: "Recommended for this project but not installed",
   rulePacks: "Rule packs",
-  enabled: "Enabled",
   importRulePack: "Import rule pack…",
   packReadFailed: (name: string) => `Could not read ${name}. Check file permissions and try again.`,
   copyToYourRulePacks: "Copy to your rule packs",
@@ -195,7 +193,6 @@ export const settings: Messages['settings'] = {
   useGraphicsCard: "Use graphics card",
   writeToStagingArea: "Write to staging area",
   recommended: "Recommended",
-  notEnabled: "Not enabled",
   needsAttention: "Needs attention",
   featureNotYetAvailable: "Feature not yet available",
   applying: "Applying…",
@@ -222,7 +219,6 @@ export const settings: Messages['settings'] = {
   viewPluginDetails: (name: string) => `View details for ${name}`,
   projectToggle: (name: string) => `${name}: project switch`,
   installNamed: (name: string) => `Install ${name}`,
-  enabledPackCount: (enabled: number, total: number) => `${number.format(enabled)} / ${count(total, "rule pack", "rule packs")} enabled`,
   quotedList: (names: string[]) => conjunction.format(names.map(name => `“${name}”`)),
   usedBy: (parents: string) => `Used by ${parents}`,
   enablePluginQuestion: (name: string) => `Enable “${name}”?`,

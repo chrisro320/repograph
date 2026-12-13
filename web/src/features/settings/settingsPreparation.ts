@@ -10,7 +10,7 @@ export async function prepareSettings(params: URLSearchParams, _repoRoot: string
   const view = settingsView(params);
   if (view === 'about' || view === 'appearance') return;
   const list = await loadRead('plugins', []).catch(() => null);
-  if (!list || signal.aborted || view === 'plugins') return;
+  if (!list || signal.aborted || view !== 'models') return;
   const plugin = chooseJudge(list.installed, params.get('tool'));
   if (!plugin) return;
   const id = plugin.id;

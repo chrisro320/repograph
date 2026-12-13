@@ -10,17 +10,17 @@ const pending = (point: PluginPoint) => point === 'workbench';
 export const featureNames = (p: PluginDetail) => t.settings.featureList(p.extensions.map(e => pending(e.point) ? t.settings.pendingFeature(features[e.point]) : features[e.point]));
 export function settingsView(params: URLSearchParams) {
   const section = params.get('section');
-  if (section === 'about' || section === 'appearance') return section;
-  return params.get('section') === 'models' || params.has('tool') ? 'models' : 'plugins';
+  if (section === 'about' || section === 'appearance' || section === 'packs') return section;
+  return section === 'models' || params.has('tool') ? 'models' : 'plugins';
 }
 export function chooseJudge(installed: PluginDetail[], requested: string | null) {
   const enabled = (p: PluginDetail) => p.enabled && isJudge(p);
   return (requested && installed.find(p => p.id === requested && enabled(p))) || installed.find(enabled);
 }
 export function pluginStatus(p: PluginDetail) {
-  if (!p.enabled) return p.recommended ? t.settings.recommended : t.settings.notEnabled;
+  if (!p.enabled) return p.recommended ? t.settings.recommended : null;
   if (p.last_result && !p.last_result.ok) return t.settings.needsAttention;
-  return p.extensions.every(e => pending(e.point)) ? t.settings.featureNotYetAvailable : t.settings.enabled;
+  return p.extensions.every(e => pending(e.point)) ? t.settings.featureNotYetAvailable : null;
 }
 export function packStatus(p: PackState, on: boolean, applying: boolean) {
   if (applying) return t.settings.applying;
