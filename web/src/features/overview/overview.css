@@ -505,6 +505,8 @@
 .overview-bd2 .ov-jump-detail { white-space: normal; overflow-wrap: anywhere; }
 .ov-art { min-width: 0; color: var(--tone); display: grid; align-items: center; grid-template-columns: minmax(0,1fr); pointer-events: none; }
 .ov-object { display: block; color: var(--tone); width: 100%; height: 100%; max-height: 96px; }
+.ov-symbol { color: #80848a; filter: drop-shadow(0 2px 2px rgb(24 16 9 / 15%)); }
+.ov-assistant-empty .ov-symbol { color: #837fd1; }
 .overview-bd2 .ov-mod { position: relative; gap: 10px; container-type: inline-size; border-top: 2px solid var(--edge); }
 .overview-bd2 .ov-mod-head { flex-wrap: wrap; row-gap: 4px; }
 .overview-bd2 .ov-mod-head h2 { min-width: 0; overflow-wrap: anywhere; }
