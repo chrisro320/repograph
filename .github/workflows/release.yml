@@ -81,10 +81,31 @@ jobs:
             sleep "$((attempt * 5))"
           done
 
+  web:
+    name: Build web bundle
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist/
+          if-no-files-found: error
+
   package:
     name: ${{ matrix.target }}
-    needs: [prepare, draft]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
+    needs: [prepare, draft, web]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.web.result == 'success' && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -113,13 +134,31 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            desktop/package-lock.json
+          cache-dependency-path: desktop/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
+      - id: release-rust-cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ runner.os }}
+          workspaces: . -> target
+      - if: steps.release-rust-cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci-${{ runner.os }}
+          workspaces: . -> target
+          save-if: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-code-symbols-${{ runner.os }}
+          workspaces: extensions/code-symbols -> ../../target/code-symbols
+          cache-all-crates: true
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y bubblewrap libfuse2 xvfb xauth fonts-noto-cjk
-      - run: node desktop/scripts/stage.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - run: node desktop/scripts/stage.mjs --prebuilt-web
       - run: node scripts/smoke.mjs ${{ matrix.binary }}
       - run: node scripts/archive.mjs ${{ matrix.target }}
       - uses: actions/upload-artifact@v4

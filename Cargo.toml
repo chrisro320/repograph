@@ -2,6 +2,16 @@
 members = ["crates/repograph-core", "crates/repograph-server", "crates/repograph"]
 resolver = "2"
 
+[profile.release]
+strip = true
+lto = "thin"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [workspace.package]
 version = "0.2.13"
 edition = "2024"

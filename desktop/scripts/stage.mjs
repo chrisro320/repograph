@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { workspaceVersion } from '../../scripts/version.mjs';
@@ -9,7 +9,9 @@ const target = join(root, 'target');
 const windows = process.platform === 'win32';
 const extension = windows ? '.exe' : '';
 const args = process.argv.slice(2);
-if (args.some(arg => arg !== '--extension-only')) throw new Error(`Unknown argument: ${args.join(' ')}`);
+const unknownArg = args.find(arg => arg !== '--extension-only' && arg !== '--prebuilt-web');
+if (unknownArg !== undefined) throw new Error(`Unknown argument: ${unknownArg}`);
+const prebuiltWeb = args.includes('--prebuilt-web') || process.env.REPOGRAPH_PREBUILT_WEB === '1';
 
 function run(command, args, cwd = root) {
   console.log(`> ${command} ${args.join(' ')}`);
@@ -53,8 +55,14 @@ if (args.includes('--extension-only')) {
     const declared = JSON.parse(readFileSync(join(root, manifest), 'utf8')).version;
     if (declared !== version) throw new Error(`${manifest} version ${declared} does not match workspace version ${version}`);
   }
-  run('npm', ['ci'], join(root, 'web'));
-  run('npm', ['run', 'build'], join(root, 'web'));
+  if (prebuiltWeb) {
+    if (!existsSync(join(root, 'web/dist/index.html'))) {
+      throw new Error('Missing web/dist/index.html; build the web bundle before using prebuilt web assets');
+    }
+  } else {
+    run('npm', ['ci'], join(root, 'web'));
+    run('npm', ['run', 'build'], join(root, 'web'));
+  }
   run('cargo', ['build', '--locked', '--release', '-p', 'repograph']);
   const builtExtension = buildExtension();
   if (process.platform === 'linux') copyFileSync(join(root, 'desktop/icons/icon.png'), join(target, 'desktop-icon.png'));
@@ -73,6 +81,7 @@ if (args.includes('--extension-only')) {
       const output = join(dest, 'extensions', runner);
       mkdirSync(output, { recursive: true });
       for (const name of readdirSync(source)) {
+        if (runner === 'decisions' && name === 'mock.mjs') continue;
         if (name === 'plugin.toml' || (name.endsWith('.mjs') && !name.endsWith('.test.mjs'))) {
           if (name.endsWith('.mjs')) copyExecutable(join(source, name), join(output, name));
           else copyFileSync(join(source, name), join(output, name));

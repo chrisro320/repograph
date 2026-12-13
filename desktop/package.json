@@ -25,6 +25,7 @@
   "build": {
     "appId": "io.repograph.desktop",
     "publish": null,
+    "electronLanguages": ["en-US", "zh-CN", "zh-TW"],
     "files": ["*.cjs", "launcher/**", "icons/icon.png"],
     "extraResources": [
       { "from": "../target/desktop-stage", "to": "." },
