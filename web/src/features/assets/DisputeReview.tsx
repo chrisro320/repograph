@@ -1,4 +1,4 @@
-import { catalogs, t, percent } from '../../i18n';
+import { loadDisputeReasons, t, percent } from '../../i18n';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { BookOpen, ChevronLeft, ChevronRight, Inbox } from 'lucide-react';
@@ -21,7 +21,7 @@ import '../../shared/judge.css';
 
 const noNodes: TaxNode[] = [];
 const itemKey = (item: JudgeDispute) => `${item.kind}:${item.path}`;
-const noCategoryReasons = new Set(Object.values(catalogs).map(catalog => catalog.assets.dispute.noSuitableCategory.replace(/[。.!！]+$/, '')));
+const noCategoryReasons = await loadDisputeReasons();
 
 function option(answer: JudgeAnswer, categories: CategoryIndex) {
   return answer.category && categories.has(answer.category) ? answer.category : null;

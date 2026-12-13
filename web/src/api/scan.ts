@@ -16,15 +16,28 @@ export class ScanStore {
   private listeners = new Set<() => void>();
   private readers = 0;
   private request: AbortController | null = null;
+  private polling = false;
+  private wakePolling = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private idleDelay = 2000;
 
   constructor(private transport: Pick<Client, 'meta' | 'rescan'>, private changed: (meta: Meta, previous: Meta | null) => void) {}
 
   getSnapshot = () => this.snapshot;
 
   retain = () => {
-    if (++this.readers === 1) this.refresh();
-    return () => { if (--this.readers === 0 && !this.snapshot.rescanning) this.stopPolling(); };
+    if (++this.readers === 1) {
+      if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', this.visibilityChanged);
+      if (typeof window !== 'undefined') window.addEventListener?.('focus', this.wake);
+      if (!this.hidden()) this.refresh();
+    }
+    return () => {
+      if (--this.readers === 0) {
+        if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', this.visibilityChanged);
+        if (typeof window !== 'undefined') window.removeEventListener?.('focus', this.wake);
+        if (!this.snapshot.rescanning) this.stopPolling();
+      }
+    };
   };
 
   subscribe = (listener: () => void) => {
@@ -35,18 +48,48 @@ export class ScanStore {
 
   private notify() { this.listeners.forEach(listener => listener()); }
 
+  private hidden() { return typeof document !== 'undefined' && document.hidden; }
+
+  private wake = () => {
+    if (!this.readers || this.hidden()) return;
+    this.idleDelay = 2000;
+    if (this.polling && !this.wakePolling) {
+      this.request?.abort();
+      this.request = null;
+      this.polling = false;
+    }
+    this.poll(true);
+  };
+
+  private visibilityChanged = () => {
+    if (this.hidden()) {
+      clearTimeout(this.timer);
+      if (this.polling) {
+        this.request?.abort();
+        this.request = null;
+        this.polling = false;
+        this.wakePolling = false;
+      }
+    } else this.wake();
+  };
+
   private stopPolling() {
     clearTimeout(this.timer);
     this.request?.abort();
     this.request = null;
+    this.polling = false;
+    this.wakePolling = false;
+    this.idleDelay = 2000;
   }
 
   private schedule() {
     const { meta, error, rescanning } = this.snapshot;
     clearTimeout(this.timer);
-    if (!this.readers || rescanning) return;
+    if (!this.readers || rescanning || this.hidden()) return;
     const active = error != null || !meta || meta.watch.state !== 'active' || busy(meta.scan.state) || busy(meta.hygiene.state) || meta.checks.running || meta.extracts.running;
-    this.timer = setTimeout(this.refresh, active ? 1000 : 2000);
+    const delay = active ? 1000 : this.idleDelay;
+    this.idleDelay = active ? 2000 : Math.min(this.idleDelay * 2, 15000);
+    this.timer = setTimeout(this.poll, delay);
   }
 
   private publish(meta: Meta) {
@@ -74,12 +117,25 @@ export class ScanStore {
     } finally {
       if (this.request === controller) {
         this.request = null;
+        this.polling = false;
+        this.wakePolling = false;
         this.schedule();
       }
     }
   }
 
-  refresh = () => { if (!this.request) void this.sample(); };
+  private poll = (woken = false) => {
+    if (!this.request) {
+      this.polling = true;
+      this.wakePolling = woken;
+      void this.sample();
+    }
+  };
+
+  refresh = () => {
+    this.idleDelay = 2000;
+    this.poll();
+  };
 
   filesChanged() {
     this.stopPolling();

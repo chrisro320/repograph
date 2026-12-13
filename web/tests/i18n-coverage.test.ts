@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { catalogs } from '../src/i18n';
 import type { Messages } from '../src/i18n';
+import { en } from '../src/i18n/messages/en';
+import { zhCN } from '../src/i18n/messages/zh-CN';
+import { zhTW } from '../src/i18n/messages/zh-TW';
+
+const catalogs = { en, 'zh-CN': zhCN, 'zh-TW': zhTW };
 
 const web = join(import.meta.dirname, '..');
 const han = /\p{Script=Han}/u;

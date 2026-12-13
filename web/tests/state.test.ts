@@ -376,10 +376,13 @@ test('meta polling shares one request, retries, slows down after settlement and 
   t.mock.timers.tick(1000); polls.calls[3].resolve(meta('ready', 'error')); await settle();
   t.mock.timers.tick(1999); assert.equal(polls.calls.length, 4);
   t.mock.timers.tick(1); assert.equal(polls.calls.length, 5);
-  first(); assert.equal(polls.calls[4].signal.aborted, false);
-  second(); assert.ok(polls.calls[4].signal.aborted);
-  polls.calls[4].resolve(meta('running', 'pending')); await settle();
-  t.mock.timers.tick(5000); assert.equal(polls.calls.length, 5);
+  polls.calls[4].resolve(meta('ready', 'error')); await settle();
+  t.mock.timers.tick(3999); assert.equal(polls.calls.length, 5);
+  t.mock.timers.tick(1); assert.equal(polls.calls.length, 6);
+  first(); assert.equal(polls.calls[5].signal.aborted, false);
+  second(); assert.ok(polls.calls[5].signal.aborted);
+  polls.calls[5].resolve(meta('running', 'pending')); await settle();
+  t.mock.timers.tick(5000); assert.equal(polls.calls.length, 6);
   assert.equal(scan.getSnapshot().meta?.hygiene.state, 'error');
 });
 
@@ -435,7 +438,7 @@ test('manual and unseen external scans refetch mounted readers once per publishe
   assert.equal(searchAssets.getCurrentResult().data?.items[0].path, 'new');
   t.mock.timers.tick(2000); polls.calls[3].resolve(meta('ready', 'ready', 2)); await settle();
   assert.equal(docs.calls.length, 3); assert.equal(assets.calls.length, 3);
-  t.mock.timers.tick(2000); polls.calls[4].resolve(meta('ready', 'ready', 4)); await settle();
+  t.mock.timers.tick(4000); polls.calls[4].resolve(meta('ready', 'ready', 4)); await settle();
   assert.equal(docs.calls.length, 4); assert.equal(assets.calls.length, 4);
   assert.equal(searchAssets.getCurrentResult().data?.items[0].path, 'new');
   docs.calls[3].resolve({ docs: [] }); assets.calls[3].resolve(page(0, 'external')); await settle();
