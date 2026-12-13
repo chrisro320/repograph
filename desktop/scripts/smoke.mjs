@@ -184,7 +184,11 @@ try {
       stage = `${locale} ${name}`;
       await openView(route);
       await heading.waitFor();
+      if (route === 'assets') {
+        await page.locator('.gallery-page .gallery-folder').last().scrollIntoViewIfNeeded();
+      }
       await content.waitFor();
+      if (route === 'assets') await content.scrollIntoViewIfNeeded();
       assert.equal(await page.locator('.work-main:visible .message.failure:visible').count(), 0, 'View rendered an error');
       const output = join(screenshots, `${locale}-${name}.png`);
       await page.screenshot({ path: output, animations: 'disabled', scale: 'css' });
