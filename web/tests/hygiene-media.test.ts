@@ -157,7 +157,10 @@ test('duplicate rows keep visual identity and copy evidence while fast selection
   await settle(() => container.querySelectorAll('[data-radar-copies] input').length === 2);
   const rows = [...container.querySelectorAll('[data-radar-row]')];
   assert.equal(rows[0].querySelector('img')?.getAttribute('loading'), 'lazy');
-  assert.ok(rows[0].textContent?.includes('2 份'));
+  assert.equal(rows[0].querySelector('[data-measure="copies"]')?.getAttribute('aria-label'), '2 份');
+  assert.equal(rows[0].querySelector('[data-measure="copies"] b')?.textContent, '2');
+  assert.equal(container.querySelectorAll('.copy-stack [data-measure="copies"]').length, 1);
+  assert.doesNotMatch(container.querySelector('.radar-duplicates')?.textContent ?? '', /同一份內容|個位置/);
   assert.ok(rows[2].querySelector('.lucide-file-code'));
   assert.ok(container.querySelector('[data-radar-copies] [data-radar-thumbnail="first/one.jpg"]'));
   assert.ok(container.querySelector('[data-radar-copies]')?.textContent?.includes('first/one.jpg'));

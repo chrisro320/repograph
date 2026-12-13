@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
-import { ChevronsUpDown, Moon, PanelLeftClose, PanelLeftOpen, Search as SearchIcon, Settings, Sun } from 'lucide-react';
+import { ChevronsUpDown, CircleAlert, CircleCheck, CirclePause, LoaderCircle, Moon, PanelLeftClose, PanelLeftOpen, Search as SearchIcon, Settings, Sun } from 'lucide-react';
 import type { Meta } from '@contract';
 import { SlidingSelection } from '../shared/SlidingSelection';
 import { SourceLink } from '../shared/SourceLink';
@@ -27,6 +27,8 @@ export function Sidebar({ groups, activeKey, requestedHash, view, inboxCount, re
   theme: Theme; onTheme: () => void; onSearch: () => void; searchShortcut: string; switcher: ReactNode; notifications: ReactNode;
 }) {
   const ThemeIcon = theme === 'paper' ? Sun : Moon;
+  const StatusIcon = meta?.scan.state === 'error' ? CircleAlert : meta?.watch.state === 'paused' ? CirclePause
+    : meta?.scan.state === 'ready' && meta.watch.state === 'active' ? CircleCheck : LoaderCircle;
   const otherTheme = themeNames[theme === 'paper' ? 'stone' : 'paper'];
   const tip = (label: string) => rail ? label : undefined;
   const { params } = parseHash(requestedHash ?? '');
@@ -46,8 +48,8 @@ export function Sidebar({ groups, activeKey, requestedHash, view, inboxCount, re
       </button>}
     </div>
     <button type="button" className="project-trigger" popoverTarget="project-info" aria-label={t.app.sidebar.projectInfo(repo)} aria-description={projectStatus} title={repo}>
-      <span className="project-mark" aria-hidden="true">{Array.from(repo)[0]}<i className="project-signal" data-state={meta?.scan.state} data-watch={meta?.watch.state} /></span>
-      <span className="project-name"><strong>{repo}</strong><span className="project-status" role="status">{projectStatus}</span></span>
+      <span className="project-mark" aria-hidden="true">{Array.from(repo)[0]}<StatusIcon size={16} className="project-signal" data-state={meta?.scan.state} data-watch={meta?.watch.state} /></span>
+      <span className="project-name"><strong>{repo}</strong><span className="visually-hidden" role="status">{projectStatus}</span></span>
       <ChevronsUpDown size={14} aria-hidden="true" />
     </button>
     {switcher}

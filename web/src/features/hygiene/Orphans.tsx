@@ -17,6 +17,7 @@ import { DetailHeading, exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, 
 import { DETAIL_SIZE, paginate, partitionOrphans } from './model';
 import { RadarImagePreview } from './RadarMedia';
 import { Pager, RadarSection } from './RadarSection';
+import { Mark } from './Signals';
 import type { SectionProps } from './RadarSection';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
@@ -28,7 +29,7 @@ export function Orphans(props: SectionProps) {
   const groups = useMemo(() => partitionOrphans(report.orphans, route.noise), [report.orphans, route.noise]);
   const basket = useBasketNotices();
   return <><RadarSection {...props} scope={report.ref_scope} items={groups[route.orphan]} identify={item => item.path} title={t.hygiene.text.orphanAssets}
-    count={t.hygiene.dynamic.assets(groups.silent.length + groups.indirect.length)}
+    measures={[{ kind: 'assets', value: groups.silent.length + groups.indirect.length, label: t.hygiene.dynamic.assets(groups.silent.length + groups.indirect.length) }]}
     columns={[t.hygiene.text.assetPath, route.orphan === 'silent' ? t.hygiene.text.zoneLabel : t.hygiene.text.referenceClues, t.hygiene.text.fileSize]} empty={t.hygiene.dynamic.noOrphansOfType(orphanLabels[route.orphan])}
     filters={<div className="radar-orphan-filters">
       <SlidingSelection as="nav" className="radar-partition" aria-label={t.hygiene.text.filterOrphans}>
@@ -37,7 +38,8 @@ export function Orphans(props: SectionProps) {
       </SlidingSelection><NoiseToggle route={route} count={groups.noise} unit={t.hygiene.dynamic.items} /></div>}
     row={item => <><PathLabel path={item.path} noise={item.noise} kind={item.kind} />
       <span className="radar-meta">{route.orphan === 'silent' ? zoneName(zones, item.zone)
-        : <>{t.hygiene.dynamic.folderMentions(item.via_dir)}<small>{t.hygiene.dynamic.workingMentions(item.ephemeral_refs)}</small></>}</span>
+        : <span className="signal-clues"><Mark kind="indirect" value={item.via_dir} label={t.hygiene.dynamic.folderMentions(item.via_dir)} />
+          <Mark kind="process" value={item.ephemeral_refs} label={t.hygiene.dynamic.workingMentions(item.ephemeral_refs)} /></span>}</span>
       <span className="radar-value"><strong>{bytes(item.size)}</strong><small>{kinds[item.kind]}</small></span></>}
     detail={(item, current) => <OrphanFacts item={item} zones={zones} report={basket.report}>
       {current.orphan === 'indirect' && <><DetailHeading>{t.hygiene.text.traceableRefs}</DetailHeading>
@@ -51,8 +53,12 @@ function OrphanFacts({ item, zones, report, children }: { item: Orphan; zones: R
   return <><PathHeading label={t.hygiene.text.orphanAssets} path={item.path} />
     {item.kind === 'image' && <RadarImagePreview key={item.path} path={item.path} />}
     <Facts entries={[
-      [t.hygiene.text.usage, orphanLabels[indirect ? 'indirect' : 'silent']], [t.hygiene.text.folderReferences, t.hygiene.dynamic.findings(item.via_dir)], [t.hygiene.text.workingReferences, t.hygiene.dynamic.findings(item.ephemeral_refs)],
-      [t.hygiene.text.assetType, kinds[item.kind]], [t.hygiene.text.fileSize, <><strong>{bytes(item.size)}</strong><small>{exactBytes(item.size)}</small></>],
+      [t.hygiene.text.usage, <span className="signal-clues" role="group" aria-label={orphanLabels[indirect ? 'indirect' : 'silent']}>
+        <Mark kind="direct" value={0} label={t.hygiene.text.referencesMissing} />
+        <Mark kind="indirect" value={item.via_dir} label={t.hygiene.dynamic.folderMentions(item.via_dir)} />
+        <Mark kind="process" value={item.ephemeral_refs} label={t.hygiene.dynamic.workingMentions(item.ephemeral_refs)} />
+      </span>],
+      [t.hygiene.text.assetType, kinds[item.kind]], [t.hygiene.text.fileSize, <strong title={exactBytes(item.size)}>{bytes(item.size)}</strong>],
       [t.hygiene.text.zone, zoneName(zones, item.zone)], [t.hygiene.text.role, item.role ? <RoleLabel role={item.role} /> : t.hygiene.text.unspecified],
       [t.hygiene.text.fileScope, item.noise ? t.hygiene.text.noiseScope : t.hygiene.text.normalAsset],
     ]} />

@@ -1,7 +1,7 @@
 import { percent, t } from '../i18n';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
-import { ArrowLeftRight, Contrast, LoaderCircle, Scan, SplitSquareHorizontal, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeftRight, Contrast, Equal, EqualNot, Link2, LoaderCircle, Scan, SplitSquareHorizontal, ZoomIn, ZoomOut } from 'lucide-react';
 import type { AssetItem } from '@contract';
 import { fileUrl, thumbUrl } from '../api';
 import { Button, Dialog } from '../design/ui';
@@ -198,6 +198,7 @@ export function ImageComparison({ items, initial, differences = false }: Props) 
   return <div className="image-comparison" onKeyDown={keys} data-paired={paired || undefined} aria-label={t.shared.imageComparison.imageComparison}>
     <div className="image-compare-tools">
       <div className="image-compare-zoom" role="group" aria-label={t.shared.imageComparison.synchronizedZoom}>
+        {paired && <Link2 size={20} aria-hidden="true" />}
         <Button className="quiet" title={t.shared.imageComparison.zoomOutShortcut} aria-label={t.shared.imageComparison.zoomOut} disabled={!sizes.length || pending} onClick={() => magnify(0.8)}><ZoomOut size={16} /></Button>
         <output aria-label={t.shared.imageComparison.bothZoomLevels}>{pane && sizes.length ? percent.format(Math.round(scale * 100) / 100) : '—'}</output>
         <Button className="quiet" title={t.shared.imageComparison.zoomInShortcut} aria-label={t.shared.imageComparison.zoomIn} disabled={!sizes.length || pending} onClick={() => magnify(1.25)}><ZoomIn size={16} /></Button>
@@ -206,6 +207,10 @@ export function ImageComparison({ items, initial, differences = false }: Props) 
       <div className="image-compare-actions">
         {paired && <Button className="quiet" title={t.shared.imageComparison.swapSidesShortcut} disabled={loading || pending} onClick={swap}><ArrowLeftRight size={16} />{t.shared.imageComparison.swapSides}</Button>}
         {differences && alignedSize && <Button className="quiet" aria-pressed={diff} onClick={() => setHighlight(!highlight)}><Contrast size={16} />{diff ? t.shared.imageComparison.backToSideBySide : t.shared.imageComparison.markDifferences}</Button>}
+        {differences && !pending && sizes.length === 2 && !alignedSize && <EqualNot size={20} role="img" className="alert-ink" aria-label={t.shared.imageComparison.differentDimensions} />}
+        {diff && <span className="image-compare-legend" role="img" aria-label={t.shared.imageComparison.diffLegend}>
+          <Equal size={20} aria-hidden="true" /><EqualNot size={20} aria-hidden="true" />
+        </span>}
       </div>
     </div>
     <div className="image-compare-headings">{pictures.map(({ item, image }, index) => {
@@ -224,7 +229,6 @@ export function ImageComparison({ items, initial, differences = false }: Props) 
         {diff && index === 1 ? <>{art(pictures[0], 'compare-reference')}{art(picture, 'compare-difference')}</> : art(picture)}
       </div>)}
     </div>
-    <footer className="image-compare-hint"><span>{t.shared.imageComparison.compareHint(paired, <kbd key="plus">＋</kbd>, <kbd key="minus">−</kbd>, <kbd key="up">↑</kbd>, <kbd key="down">↓</kbd>, <kbd key="left">←</kbd>, <kbd key="right">→</kbd>)}</span>
-      {differences && !pending && sizes.length === 2 && <span>{diff ? t.shared.imageComparison.diffLegend : alignedSize ? t.shared.imageComparison.alignBeforeDiff : t.shared.imageComparison.differentDimensions}</span>}</footer>
+    <span className="visually-hidden">{t.shared.imageComparison.compareHint(paired, '＋', '−', '↑', '↓', '←', '→')}</span>
   </div>;
 }

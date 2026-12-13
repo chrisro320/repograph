@@ -1,4 +1,4 @@
-import { GitCommitHorizontal } from 'lucide-react';
+import { Files, GitCommitHorizontal } from 'lucide-react';
 import { RequestError, UserFacingError } from '../../api';
 import type { Resource } from '../../api/hooks';
 import { ArrowLink, Button, Empty, Skeleton } from '../../design/ui';
@@ -23,6 +23,12 @@ export function Pending({ resource, retry, label, missing }: {
   const { error } = resource;
   if (unavailable(error)) return <Unavailable retry={retry} />;
   return <Failure retry={retry} error={missing && error instanceof RequestError && error.status === 404 ? new UserFacingError(missing) : error} />;
+}
+
+export function FileTotal({ total, listed }: { total: number; listed?: number }) {
+  return <span className="git-file-total" role="img" aria-label={listed === undefined ? t.git.fileCount(total) : t.git.commitFiles(total, listed)}>
+    <Files size={14} aria-hidden="true" /><span aria-hidden="true">{number.format(total)}</span>
+  </span>;
 }
 
 export function Delta({ added, deleted, hints = true }: { added: number; deleted: number; hints?: boolean }) {

@@ -11,6 +11,7 @@ export const tree: Messages['tree'] = {
   displayOptions: "显示选项",
   more: "更多",
   moreOptions: "项目结构操作与显示",
+  expandNextLevel: "展开下一级",
   collapseFolders: "收起文件夹",
   locateFile: "定位当前文件",
   locatingFile: "正在定位当前文件…",

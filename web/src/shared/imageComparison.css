@@ -4,8 +4,10 @@
 .dialog:has(.image-comparison) { inline-size: min(1512px, 94vw); block-size: min(940px, 90dvh); max-block-size: none; overflow: hidden; border-radius: var(--card-radius); }
 .dialog:has(.image-comparison) > .dialog-inner { display: grid; grid-template-rows: auto minmax(0, 1fr); block-size: 100%; gap: var(--space-3); }
 .dialog:has(.image-comparison) .dialog-title { margin: 0; }
-.image-comparison { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: var(--space-2); min-inline-size: 0; min-block-size: 0; }
-.image-compare-tools, .image-compare-actions, .image-compare-zoom, .image-compare-caption, .image-compare-hint { display: flex; align-items: center; gap: var(--space-2); }
+.image-comparison { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: var(--space-2); min-inline-size: 0; min-block-size: 0; }
+.image-compare-tools, .image-compare-actions, .image-compare-zoom, .image-compare-caption { display: flex; align-items: center; gap: var(--space-2); }
+.image-compare-zoom { flex-wrap: wrap; }
+.image-compare-zoom > svg { color: var(--muted); }
 .image-compare-tools { justify-content: space-between; flex-wrap: wrap; }
 .image-compare-actions { flex-wrap: wrap; }
 .image-compare-tools .button { min-height: 34px; padding-inline: var(--space-2); font-size: var(--sm); }
@@ -27,8 +29,9 @@
 .image-compare-pane > :is(.compare-reference, .compare-difference) { background-color: white; }
 .image-compare-pane > .compare-difference { mix-blend-mode: difference; }
 .image-compare-unavailable { margin: var(--space-2); color: #e8e2da; font-size: var(--body); text-align: center; }
-.image-compare-hint { justify-content: space-between; flex-wrap: wrap; min-block-size: 1.5em; color: var(--muted); font-size: var(--xs); }
-.image-compare-hint kbd { color: var(--ink); font: inherit; }
+.image-compare-legend { display: inline-flex; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line-strong); }
+.image-compare-legend svg { box-sizing: content-box; padding: var(--space-1); color: white; background: black; }
+.image-compare-legend svg + svg { color: black; background: white; }
 @media (max-width: 540px) {
   .dialog:has(.image-comparison) > .dialog-inner { padding: var(--space-3); }
   .image-compare-heading { padding-inline: var(--space-2); }

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { t } from '../../i18n';
-import { HardDrive, RefreshCw } from 'lucide-react';
+import { CircleAlert, CircleCheck, HardDrive, LoaderCircle, RefreshCw } from 'lucide-react';
 import type { Meta, PluginCheck } from '@contract';
 import { useRead, useRescan } from '../../api/hooks';
 import { switchIn } from '../../design/motion';
@@ -20,6 +20,7 @@ import { PluginChecks } from './PluginSections';
 import { radarHref, readRoute, sections } from './route';
 import { Duplicates, Hotspots } from './StorageSections';
 import './radar.css';
+import './signals.css';
 
 const screens = { duplicates: Duplicates, orphans: Orphans, broken: Broken, formats: Formats, naming: Naming };
 
@@ -78,8 +79,13 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
     for (const element of root.current?.querySelectorAll<HTMLElement>(':scope > .radar-page > .radar-section-body, :scope > .radar-panel > .panel-content') ?? []) switchIn(element);
   }, [shownSection]);
   const Screen = route.section in screens ? screens[route.section as keyof typeof screens] : null;
+  const state = rescanning ? 'running' : resource.state === 'error' ? 'error' : progress.state;
+  const Status = state === 'ready' ? CircleCheck : state === 'error' ? CircleAlert : LoaderCircle;
+  const label = state === 'ready' ? t.hygiene.text.scanComplete : state === 'error' ? t.hygiene.text.scanIncomplete : t.hygiene.text.backgroundScan;
   const header = <>
-    <PageHeading name={progress.state === 'ready' ? t.hygiene.text.scanComplete : progress.state === 'error' ? t.hygiene.text.scanIncomplete : t.hygiene.text.backgroundScan} title={t.hygiene.text.healthRadar} tools={progress.state === 'ready' ?
+    <PageHeading name={<span className="radar-state" data-state={state} role="status" aria-label={label}>
+      <Status size={20} aria-hidden="true" className={Status === LoaderCircle ? 'spinning' : undefined} />
+    </span>} title={t.hygiene.text.healthRadar} tools={progress.state === 'ready' ?
       <Button className="quiet" disabled={rescanning} onClick={rescan}><RefreshCw size={16} aria-hidden="true" />{rescanning ? t.hygiene.text.rescanning : t.hygiene.text.rescan}</Button> : undefined} />
     <SlidingSelection className="radar-sections" role="tablist" scrollSelection aria-label={t.hygiene.text.healthCategories} continuity="hygiene-sections"
       onClickCapture={event => { keyboardTab.current = event.detail === 0; }}>{tabs.map(({ section: key, count }) => {
@@ -94,7 +100,7 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
     {progress.state !== 'ready' && <div className="radar-job" data-radar-job={progress.state}><HygieneJob progress={progress} /></div>}
   </>;
   return <div ref={root} className="hygiene-radar" data-radar-section={route.section} data-radar-resource={resource.state}>
-    {route.section === 'boundaries' ? <EvidenceSection header={header} title={t.hygiene.text.moduleBoundaries} note={t.hygiene.text.boundaryNote}>
+    {route.section === 'boundaries' ? <EvidenceSection header={header} title={t.hygiene.text.moduleBoundaries} graph={moduleReport}>
       <Boundaries {...graph} askable={meta.assistants.length > 0} />
     </EvidenceSection> : route.section === 'drift' ? <DriftSection {...drift} header={header} route={route} meta={meta} rescanning={rescanning} />
       : route.section === 'hotspots' ? <Hotspots {...space} route={route} header={header} zones={zones} />
@@ -103,7 +109,7 @@ export default function Hygiene({ params, meta }: { params: URLSearchParams; met
       <section className="work-main radar-page" aria-label={t.hygiene.text.healthRadar}>{header}
         {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="panel" label={t.hygiene.text.loadingHealth} />}
       </section>
-      <Panel label={t.hygiene.text.clueDetails} className="radar-panel"><PanelHeading kicker={t.hygiene.text.reviewNotes}>{t.hygiene.text.clueDetails}</PanelHeading></Panel>
+      <Panel label={t.hygiene.text.clueDetails} className="radar-panel"><PanelHeading>{t.hygiene.text.clueDetails}</PanelHeading></Panel>
     </>}
   </div>;
 }

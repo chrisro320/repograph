@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { RefObject } from 'react';
-import { ArrowDown, ArrowRight, ArrowUp, FolderGit2, GitBranch, GitCommitHorizontal, GitMerge, Search } from 'lucide-react';
+import type { CSSProperties, RefObject } from 'react';
+import { ArrowDown, ArrowRight, ArrowUp, Check, FileDiff, FilePlus2, FolderGit2, GitBranch, GitCommitHorizontal, GitMerge, Search } from 'lucide-react';
 import type { GitLog, GitSummary } from '@contract';
 import { useGitHistory, useHeld, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { Empty, PageHeading, Panel, PanelHeading } from '../../design/ui';
-import { fullDate, shortDate, t } from '../../i18n';
+import { fullDate, number, shortDate, t } from '../../i18n';
 import { parseHash } from '../../routes';
-import { Delta, Pending, Unavailable, unavailable } from './GitState';
+import { Delta, FileTotal, Pending, Unavailable, unavailable } from './GitState';
 import { useCommitPreview } from './CommitPreview';
 import { commitGraph } from './CommitGraph';
 import { gitHref, HISTORY_LIMIT, logQuery, readGitLocation, WORKTREE } from './gitRoutes';
@@ -84,31 +84,34 @@ function Timeline({ data, route, head, request }: {
     }
     focusIndex.current = null;
   }, [data, fetching]);
-  return <><header className="git-section-title"><h2>{graph ? t.git.commitGraph : t.git.searchResults}</h2>{data.commits.length > 0 &&
-    <small>{t.git.commitRange(skip + 1, skip + data.commits.length)}</small>}</header>
-    {q && <p className="git-filtered">{t.git.flatMatches} <a href={gitHref({ scope })}>{t.git.clearSearch}</a></p>}
+  return <><header className="git-section-title"><h2>{graph ? t.git.commitGraph : t.git.searchResults}</h2></header>
+    {q && <p className="git-filtered"><span className="visually-hidden">{t.git.flatMatches} </span><a href={gitHref({ scope })}>{t.git.clearSearch}</a></p>}
     {skip > 0 && data.commits.length > 0 && <nav className="git-pages" aria-label={t.git.commitPages}>
       <a data-git="newer" href={gitHref({ skip: Math.max(0, skip - HISTORY_LIMIT), scope, q })}><ArrowUp size={16} aria-hidden="true" />{t.git.newerCommits}</a>
     </nav>}
     {data.commits.length === 0 ? <Empty title={skip ? t.git.noCommitsPage : q ? t.git.noMatches : t.git.noCommits}>
       {skip > 0 && <a className="arrow-link" href={gitHref({ scope, q })}>{t.git.latestCommits}</a>}</Empty> :
-      <ol className="git-timeline" ref={list}>{data.commits.map((c, i) => {
+      <ol className="git-timeline" data-has-refs={data.commits.some(commit => commit.decorations) || undefined} ref={list}>{data.commits.map((c, i) => {
         const time = new Date(c.date);
         const refs = c.decorations ? c.decorations.split(', ') : [];
         return <li key={c.sha}>
-          <a data-git="commit" data-sha={c.sha} data-commit-id={c.sha} href={gitHref({ rev: c.sha, skip, scope, q })} className="git-entry" {...trigger(c.sha)}>
-            {graph?.[i]}
+          <a data-git="commit" data-sha={c.sha} data-commit-id={c.sha} data-graph={graph ? '' : undefined}
+            style={graph ? { '--git-lane-color': graph[i].color } as CSSProperties : undefined}
+            href={gitHref({ rev: c.sha, skip, scope, q })} className="git-entry" {...trigger(c.sha)}>
+            {graph?.[i].node}
+            <span className="git-entry-refs">
+              {refs.slice(0, 2).map((ref, index) =>
+                <code className="git-ref" data-head={c.sha === head && ref.startsWith('HEAD') || undefined} key={index}>{ref}</code>)}
+              {refs.length > 2 && <span className="git-more-refs" role="img" aria-label={refs.slice(2).join(', ')}>…</span>}
+            </span>
             <span className="git-entry-body">
               <span className="git-entry-subject">
-                {c.parents.length > 1 && <><GitMerge size={16} aria-hidden="true" />
+                {c.parents.length > 1 && <>{!graph && <GitMerge size={16} aria-hidden="true" />}
                   <span className="visually-hidden">{t.git.mergeParents(c.parents.map(id => id.slice(0, 8)).join(', '))}</span></>}
-                {refs.slice(0, 2).map((ref, index) =>
-                  <code className="git-ref" data-head={c.sha === head && ref.startsWith('HEAD') || undefined} key={index}>{ref}</code>)}
-                {refs.length > 2 && <span className="git-more-refs">…</span>}
                 <strong>{c.subject || t.git.noCommitSubject}</strong>
               </span>
-              <span className="git-entry-meta"><span>{c.author}</span>
-                <span>{t.git.fileCount(c.files_changed)}</span><Delta added={c.insertions} deleted={c.deletions} hints={false} /></span>
+              <span className="git-entry-meta"><span className="git-entry-author">{c.author}</span>
+                <span className="git-entry-counts"><FileTotal total={c.files_changed} /><Delta added={c.insertions} deleted={c.deletions} hints={false} /></span></span>
             </span>
             <span className="git-entry-id"><code>{c.short}</code>
               <time dateTime={c.date} aria-label={fullDate.format(time)}>{shortDate.format(time)}</time></span>
@@ -127,10 +130,29 @@ function Timeline({ data, route, head, request }: {
   </>;
 }
 
+function WorktreeSignal({ repo }: { repo: GitSummary }) {
+  const changed = repo.changed || repo.untracked;
+  return <span className="git-worktree-status">
+    <span className="git-current-branch">
+      {repo.branch ? <><GitBranch size={16} aria-hidden="true" /><code>{repo.branch}</code></> :
+        repo.head ? <><GitCommitHorizontal size={16} aria-hidden="true" /><code>{repo.head.short}</code><span className="visually-hidden">{t.git.viewingRevision}</span></> :
+          <><GitBranch size={16} aria-hidden="true" /><span className="visually-hidden">{t.git.notConfigured}</span></>}
+    </span>
+    {changed ? <>
+      <span className="git-worktree-count" data-kind="changed" role="img" aria-label={`${t.git.changedFiles}: ${number.format(repo.changed)}`}>
+        <FileDiff size={16} aria-hidden="true" /><b aria-hidden="true">{number.format(repo.changed)}</b>
+      </span>
+      <span className="git-worktree-count" data-kind="untracked" role="img" aria-label={`${t.git.untracked}: ${number.format(repo.untracked)}`}>
+        <FilePlus2 size={16} aria-hidden="true" /><b aria-hidden="true">{number.format(repo.untracked)}</b>
+      </span>
+    </> : <span className="git-worktree-clean" role="img" aria-label={t.git.noUncommitted}><Check size={20} strokeWidth={2.5} aria-hidden="true" /></span>}
+  </span>;
+}
+
 function BranchInfo({ summary, route }: { summary: GitSummary; route: HistoryLocation }) {
   const { branch, upstream, ahead, behind, head } = summary;
-  return <><PanelHeading kicker={t.git.versionHistory}>{t.git.currentVersion}</PanelHeading>
-    <section className="git-tip"><div className="kicker">{t.git.latestCommit}</div>{head ? <>
+  return <><PanelHeading>{t.git.currentVersion}</PanelHeading>
+    <section className="git-tip" aria-label={t.git.latestCommit}>{head ? <>
       <a className="git-tip-link" data-git="tip" data-sha={head.sha} data-commit-id={head.sha} href={gitHref({ ...route, rev: head.sha })}><GitCommitHorizontal size={16} aria-hidden="true" />{t.git.viewChanges}
         <ArrowRight size={16} aria-hidden="true" /></a><h3 data-commit-id={head.sha}>{head.subject || t.git.noCommitSubject}</h3>
       <p className="git-notes">{head.author} · <time dateTime={head.date}>{fullDate.format(new Date(head.date))}</time></p>
@@ -168,10 +190,8 @@ export function History({ route, returnPoint }: { route: HistoryLocation; return
   useSwitchMotion(timeline, shownKey);
   if (summary.resource.state === 'error' && unavailable(summary.resource.error)) return <section className="work-main git-view" id="git-start">
     <PageHeading name={t.git.projectVersion} title={t.git.title} /><Unavailable retry={summary.retry} /></section>;
-  const status = repo ? [repo.branch, repo.changed || repo.untracked
-    ? t.git.statusSummary(repo.changed, repo.untracked) : t.git.noUncommitted].filter(Boolean).join(' · ') : t.git.projectVersion;
   return <><section ref={page} className="work-main git-view" id="git-start">
-    <PageHeading name={status} title={t.git.title} tools={
+    <PageHeading name={repo ? <WorktreeSignal repo={repo} /> : undefined} title={t.git.title} tools={
       <a data-git="worktree" href={gitHref({ ...route, rev: WORKTREE })} className="button quiet"><FolderGit2 size={16} aria-hidden="true" />
         {t.git.uncommittedChanges}<ArrowRight size={14} aria-hidden="true" /></a>
     } />

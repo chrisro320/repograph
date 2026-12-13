@@ -11,6 +11,7 @@ export const tree: Messages['tree'] = {
   displayOptions: "Display options",
   more: "More",
   moreOptions: "Structure actions and display",
+  expandNextLevel: "Expand next level",
   collapseFolders: "Collapse folders",
   locateFile: "Locate current file",
   locatingFile: "Locating current file…",

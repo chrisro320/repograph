@@ -29,7 +29,7 @@
 .tree-page a.tree-row, .tree-page .tree-item[aria-expanded] > .tree-row { cursor: pointer; }
 .tree-page .tree-row-content { display: flex; }
 .tree-page .tree-icon { flex: none; color: var(--muted); }
-.tree-page .tree-loading { flex: none; color: var(--muted); font-size: var(--xs); }
+.tree-page .tree-loading { display: inline-flex; flex: none; color: var(--muted); }
 .tree-page .tree-item[aria-current] > .tree-row .tree-icon { color: var(--accent); }
 .tree-page .tree-name { font-family: var(--font-code); }
 .tree-page .tree-item[data-directory] > .tree-row .tree-name { font-weight: 600; }

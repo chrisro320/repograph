@@ -20,7 +20,7 @@ import { BinaryDiff } from './BinaryDiff';
 import { changeLabel, filename, revisionFiles, selectedRevisionPath, sideUrl, version, worktreeGroups } from './changes';
 import type { ChangedFile } from './changes';
 import { FileList } from './FileList';
-import { Delta, Pending } from './GitState';
+import { Delta, FileTotal, Pending } from './GitState';
 import { gitHref, WORKTREE } from './gitRoutes';
 import type { GitLocation, HistoryLocation } from './gitRoutes';
 import { explain, stopExplaining, useNoteRun } from './commitNotes';
@@ -146,7 +146,7 @@ function CommitSummary({ commit, history, motionRef }: { commit: CommitDetail; h
         <code className="git-commit-id" title={commit.sha} data-commit-id={commit.sha} tabIndex={0}>{commit.short}</code>
         <span>{commit.author} · <time dateTime={commit.date}>{fullDate.format(new Date(commit.date))}</time></span>
       </div>
-      <div className="git-totals"><span>{t.git.commitFiles(commit.files_changed, commit.files.length)}</span><Delta added={commit.insertions} deleted={commit.deletions} /></div>
+      <div className="git-totals"><FileTotal total={commit.files_changed} listed={commit.files.length} /><Delta added={commit.insertions} deleted={commit.deletions} /></div>
       {body ? <section className="git-summary-body" aria-label={t.git.versionDescription}><CommitText text={body} /></section> : <NoteBody sha={commit.sha} />}
       <footer>
         <div><span>{t.git.comparisonBase}</span>{commit.parents.length ? commit.parents.map(parent =>

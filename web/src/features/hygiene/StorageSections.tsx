@@ -13,6 +13,7 @@ import { exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, PathLinks } fro
 import { managedEntries } from './model';
 import { RadarImagePreview, radarImage, radarRaster } from './RadarMedia';
 import { RadarSection } from './RadarSection';
+import { Mark } from './Signals';
 import type { SectionProps } from './RadarSection';
 import { radarHref } from './route';
 
@@ -27,7 +28,10 @@ export function Hotspots({ route, header, zones, resource, retry }: Omit<Section
     {parts.map((name, i) => <span key={i}>/ <a href={radarHref(route, { dir: parts.slice(0, i + 1).join('/') })} aria-current={i === parts.length - 1 ? 'location' : undefined}>{name}</a></span>)}
   </nav>;
   return <RadarSection header={header} route={route} report={{ state: 'ready' }} items={items} identify={item => item.path} isFolder={item => item.directory}
-    title={t.hygiene.text.folderSpace} count={level ? `${bytes(total)} · ${t.hygiene.dynamic.files(files)}` : ''} note={trail}
+    title={t.hygiene.text.folderSpace} measures={level ? [
+      { kind: 'space', value: total, label: `${t.hygiene.text.folderSpace} ${bytes(total)}` },
+      { kind: 'files', value: files, label: t.hygiene.dynamic.files(files) },
+    ] : undefined} note={trail}
     placeholder={resource.state === 'loading' ? <Skeleton variant="rows" label={t.hygiene.text.folderSpace} /> : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : null}
     filters={level && <NoiseToggle route={route} count={level.noise_files} unit={t.hygiene.dynamic.shortFiles} />}
     columns={[t.hygiene.text.filePath, t.hygiene.text.fileCount, t.hygiene.text.fileSize]} empty={t.hygiene.text.noHotspots}
@@ -36,7 +40,7 @@ export function Hotspots({ route, header, zones, resource, retry }: Omit<Section
     detail={item => <><PathHeading label={t.hygiene.text.folderSpace} path={item.path} />
       {!item.directory && radarImage(item.path) && <RadarImagePreview key={item.path} path={item.path} />}
       <Facts entries={[
-        [item.directory ? t.hygiene.text.directorySize : t.hygiene.text.fileSize, <><strong>{bytes(item.bytes)}</strong><small>{exactBytes(item.bytes)}</small></>],
+        [item.directory ? t.hygiene.text.directorySize : t.hygiene.text.fileSize, <strong title={exactBytes(item.bytes)}>{bytes(item.bytes)}</strong>],
         [t.hygiene.text.includedFiles, t.hygiene.dynamic.files(item.files)], [t.hygiene.text.zone, zoneName(zones, item.zone)],
         [t.hygiene.text.role, item.role ? <RoleLabel role={item.role} /> : t.hygiene.text.unspecified],
         [t.hygiene.text.scope, item.noise ? t.hygiene.text.noiseScope : route.noise ? t.hygiene.text.includeWorking : t.hygiene.text.managedContent],
@@ -52,10 +56,13 @@ export function Duplicates(props: SectionProps & { duplicateAccess: DuplicateAcc
   const { items, noise } = useMemo(() => managedEntries(duplicates, route.noise), [duplicates, route.noise]);
   const wasted = useMemo(() => items.reduce((sum, group) => sum + group.wasted, 0), [items]);
   return <RadarSection {...props} items={items} identify={item => item.hash} title={t.hygiene.text.findDuplicates}
-    count={`${t.hygiene.dynamic.groups(items.length)} · ${t.hygiene.text.reclaimable} ${bytes(wasted)}`}
+    measures={[
+      { kind: 'groups', value: items.length, label: t.hygiene.dynamic.groups(items.length) },
+      { kind: 'reclaim', value: wasted, label: `${t.hygiene.text.reclaimable} ${bytes(wasted)}` },
+    ]}
     filters={<NoiseToggle route={route} count={noise} unit={t.hygiene.dynamic.groups} />} columns={[t.hygiene.text.representativePath, t.hygiene.text.identicalFiles, t.hygiene.text.wastedSpace]} empty={t.hygiene.text.noIdenticalFiles}
     row={group => <><PathLabel path={group.paths.find(path => radarRaster(path)) ?? group.paths[0] ?? group.hash} noise={group.noise} />
-      <span className="radar-meta">{t.hygiene.dynamic.copies(group.paths.length)}</span>
-      <strong className="radar-value" title={exactBytes(group.wasted)}>{bytes(group.wasted)}</strong></>}
+      <span className="radar-meta"><Mark kind="copies" value={group.paths.length} label={t.hygiene.dynamic.copies(group.paths.length)} /></span>
+      <span className="radar-value"><strong title={exactBytes(group.wasted)}>{bytes(group.wasted)}</strong></span></>}
     detailMotion={false} detail={(group, route, position) => <DuplicateEvidence group={group} route={route} position={position} zones={props.zones} access={props.duplicateAccess} />} />;
 }

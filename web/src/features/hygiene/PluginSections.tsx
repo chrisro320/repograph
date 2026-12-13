@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react';
+import { CircleAlert, CircleCheck, LoaderCircle } from 'lucide-react';
 import { t } from '../../i18n';
 import type { FindingSeverity, PluginCheck } from '@contract';
 import { errorMessage } from '../../api/hooks';
@@ -19,16 +20,21 @@ const none: readonly PluginCheck[] = [];
 function checkStatus(check: PluginCheck) {
   const state = check.state === 'running' ? t.hygiene.text.checking : check.state === 'error' ? check.error ?? t.hygiene.text.checkFailed : t.hygiene.dynamic.checkCompleted(check.findings.length);
   const missing = check.missing_tools.length ? t.hygiene.dynamic.missingTools(t.hygiene.dynamic.list(check.missing_tools)) : '';
-  return t.hygiene.dynamic.checkStatus(check.name, state, missing);
+  const Icon = check.state === 'running' ? LoaderCircle : check.state === 'error' || missing ? CircleAlert : CircleCheck;
+  return <span className="signal-check" key={check.id} data-state={missing ? 'error' : check.state} role="status" aria-label={t.hygiene.dynamic.checkStatus(check.name, state, missing)}>
+    <Icon size={16} aria-hidden="true" className={Icon === LoaderCircle ? 'spinning' : undefined} />{check.name}
+    {check.state === 'error' ? <span>{state}</span> : <b>{check.findings.length}</b>}{missing && <span>{missing}</span>}
+  </span>;
 }
 
 export function PluginChecks({ checks, error, ...props }: SectionProps & { checks: readonly PluginCheck[] | null; error: unknown }) {
   const list = checks ?? none;
   const { groups, total } = useMemo(() => groupFindings(list), [list]);
   const running = error === undefined && (checks === null || list.some(check => check.state === 'running'));
-  const status = error !== undefined ? errorMessage(error) : list.length ? list.map(checkStatus).join(' ') : undefined;
+  const status = error !== undefined ? errorMessage(error) : list.length ? list.map(checkStatus) : undefined;
   return <RadarSection {...props} items={groups} identify={source => source.path} title={t.hygiene.text.pluginResults}
-    count={t.hygiene.dynamic.findingFiles(total, groups.length)} note={status}
+    measures={[{ kind: 'findings', value: total, label: t.hygiene.dynamic.findings(total) },
+      { kind: 'files', value: groups.length, label: t.hygiene.dynamic.files(groups.length) }]} note={status}
     columns={[t.hygiene.text.filePath, t.hygiene.text.mostSevere, t.hygiene.text.issueCount]}
     empty={running ? t.hygiene.text.pluginChecking : error !== undefined ? t.hygiene.text.pluginUnavailable : list.length ? t.hygiene.text.pluginNoIssues : t.hygiene.text.noPlugin}
     row={source => <><PathLabel path={source.path} /><span className="radar-meta">{severityLabel[source.worst]}</span>

@@ -1,10 +1,11 @@
 .skip-link:not(:focus-visible) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip-link { position: fixed; inset: var(--space-2) auto auto var(--space-2); z-index: var(--z-skip); background: var(--ink); color: var(--paper); padding: var(--space-2) var(--space-4); }
 :is(.project-search-keys, .shortcut-map) kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: var(--panel); color: var(--muted); font-size: var(--xs); }
-.scan-tag { display: flex; align-items: center; gap: 6px; flex: none; color: var(--ok); font-size: var(--xs); }
+.scan-tag { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ok); font-size: var(--body); }
+.scan-data { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); color: var(--ink); font-variant-numeric: tabular-nums; }
+.scan-data svg { color: var(--muted); }
+.scan-data svg + svg { margin-inline-start: var(--space-2); }
 .scan-tag.failed { color: var(--alert-ink); }
-.scan-dot { background: var(--ok); border-radius: 50%; inline-size: 7px; block-size: 7px; }
-.scan-dot.running { background: var(--torch); }
 .scan-tag:has(.running) { color: var(--pending); }
 .scan-progress { display: grid; gap: var(--space-2); color: var(--muted); }
 .scan-progress progress { inline-size: min(360px, 100%); accent-color: var(--accent); }

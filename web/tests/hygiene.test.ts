@@ -173,7 +173,9 @@ test('duplicates have bounded group and copy pages and exact byte counts', () =>
   assert.match(html, /2,049 位元組/);
   assert.match(html, /24,588 位元組/);
   assert.match(html, /重複占用/);
-  assert.match(html, /最多可回收/);
+  assert.match(html, /aria-label="最多可回收 /);
+  assert.doesNotMatch(html, /同一份內容|>最多可回收|>每份大小/);
+  assert.match(html, /copy-stack.*data-measure="copies" role="img" aria-label="13 份"/);
   assert.doesNotMatch(html, /radar-visual|volume-bar|<progress/);
   assert.match(html, /重複路徑分頁：上一頁/);
 });
@@ -234,10 +236,10 @@ test('large orphan and naming lists stay bounded with full paths, measures and r
   assert.match(html, /data-radar-inspect="art\/unused-8.png"/);
   assert.match(html, /17 件/);
   assert.match(html, /已分析來源中未發現引用/);
-  assert.match(html, /<details class="radar-coverage"><summary>已分析：.*未分析：/);
-  assert.doesNotMatch(html, /radar-visual|<progress/);
-  assert.ok(html.includes(`已分析：${ref_scope.analysed.map(({ ext, files }) => `${ext} ${files}`).join('、')}`));
-  assert.match(html, /未分析：toml 1（副檔名未設定）、json 1（超過 2 MiB）/);
+  assert.match(html, /<details class="radar-coverage"><summary aria-label="已分析：.*未分析：/);
+  assert.doesNotMatch(html, />已分析：|>未分析：|<progress/);
+  for (const { ext, files } of ref_scope.analysed) assert.ok(html.includes(`<code>${ext}</code><b>${files}</b>`));
+  assert.match(html, /toml<\/code><b>1<\/b><span>副檔名未設定.*json<\/code><b>1<\/b><span>超過 2 MiB/);
   assert.match(html, /僅資料夾或過程檔/);
   assert.match(html, /<span>含過程檔與第三方<\/span><small>1 件<\/small>/);
   assert.match(html, /href="#\/assets\?path=art%2Funused-8.png&amp;preview=1"/);
@@ -246,6 +248,25 @@ test('large orphan and naming lists stay bounded with full paths, measures and r
   assert.equal((end.match(/data-radar-row=/g) ?? []).length, 1);
   assert.match(end, /data-radar-inspect="art\/unused-16.png"/);
   assert.match(end, /\^IMG_\[0-9\]\+\$/);
+});
+
+test('inline signals keep distinct filtered totals and true coverage without summary sentences', () => {
+  const report = { ...real, ref_scope: { analysed: [{ ext: 'ts', files: 699 }], skipped: [{ ext: 'json', files: 355, reason: 'too_large' as const }] } };
+  const html = render(Broken, report, '#/hygiene?section=broken');
+  assert.match(html, /data-measure="broken" role="img" aria-label="失效連結 4 處"/);
+  assert.match(html, /data-measure="files" role="img" aria-label="來源檔案 3 個檔案"/);
+  assert.match(html, /aria-label="已分析：699 檔 · 未分析：355 檔"/);
+  assert.doesNotMatch(html, />已分析：|>未分析：|處斷鏈 ·/);
+  assert.match(html, /signal-bar.*width:66\./);
+  assert.doesNotMatch(render(Broken, empty('running'), '#/hygiene?section=broken'), /signal-bar|NaN/);
+  for (const [files, skipped] of [[34, 25], [9999, 1], [10, 0], [0, 10]]) {
+    const ref_scope = { analysed: [{ ext: 'md', files }], skipped: [{ ext: 'exe', files: skipped, reason: 'extension' as const }] };
+    const coverage = render(Broken, { ...report, ref_scope }, '#/hygiene?section=broken');
+    assert.ok(coverage.includes(`width:${100 * files / (files + skipped)}%`));
+  }
+  const withNoise = render(Broken, report, '#/hygiene?section=broken&noise=1');
+  assert.match(withNoise, /aria-label="失效連結 5 處"/);
+  assert.match(withNoise, /aria-label="來源檔案 4 個檔案"/);
 });
 
 test('only configured checks appear, findings outrank passed checks and space is separate', () => {
@@ -277,7 +298,7 @@ test('space links reset incompatible selection, preserve noise, and expose an un
       { path: 'art/photos/readme.txt', directory: false, bytes: 50, files: 1, zone: 'art', role: null, noise: false, managed_media: false },
     ] } },
   }));
-  assert.match(html, /350 B · 4 個檔案/);
+  assert.match(html, /data-measure="space".*350 B.*data-measure="files".*4 個檔案/);
   assert.match(html, /href="#\/hygiene\?section=hotspots&amp;noise=1&amp;dir=art">art/);
   assert.match(html, /href="#\/hygiene\?section=hotspots&amp;noise=1&amp;dir=art%2Fphotos%2Fsky"/);
   assert.match(html, /href="#\/assets\?q=art%2Fphotos%2Fsky%2F"/);

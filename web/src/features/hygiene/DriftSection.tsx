@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { FileCheck2, LoaderCircle, LockKeyhole } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { DocDrift, DriftFinding, DriftReport, Meta } from '@contract';
 import { api } from '../../api';
@@ -82,15 +83,18 @@ export function DriftSection({ header, route, meta, rescanning, resource, retry,
   const status = resource.state === 'loading' ? <Skeleton variant="rows" label={t.hygiene.text.loadingDrift} />
     : resource.state === 'error' ? <Failure error={resource.error} retry={retry} />
     : report?.state === 'error' ? <p role="alert">{t.hygiene.text.driftFailed} <Button className="quiet" onClick={retry}>{t.common.retry}</Button></p>
-    : report?.state !== 'ready' ? <p className="radar-note" role="status">{t.hygiene.text.checkingDrift}</p> : null;
+    : report?.state !== 'ready' ? <span className="signal-check" role="status" aria-label={t.hygiene.text.checkingDrift}>
+      <LoaderCircle size={20} className="spinning" aria-hidden="true" />
+    </span> : null;
   return <><RadarSection header={header} route={route} report={{ state: report?.state ?? 'pending' }} items={groups[route.drift]} identify={doc => doc.path}
-    title={t.hygiene.text.documentDrift} count="" placeholder={status}
+    title={t.hygiene.text.documentDrift} placeholder={status}
     filters={report?.state === 'ready' && <SlidingSelection as="nav" className="radar-partition" aria-label={t.hygiene.text.documentDrift}>
       {(['all', 'confirmed', 'possible'] as const).map(key => <a key={key} className="select-row" href={radarHref(route, { drift: key })} aria-current={route.drift === key ? 'true' : undefined}>
         {labels[key]} <b>{number.format(groups[key].length)}</b></a>)}
     </SlidingSelection>}
     note={report?.state === 'ready' && <>{!report.git && <p>{t.hygiene.text.noGitHistory}</p>}{!report.complete && <p>{t.hygiene.text.incompleteCheck}</p>}
-      {report.dismissed > 0 && <p>{t.hygiene.dynamic.reviewedDocs(report.dismissed)}</p>}</>}
+      {report.dismissed > 0 && <span className="signal-check" data-state="ready" role="img" aria-label={t.hygiene.dynamic.reviewedDocs(report.dismissed)}>
+        <FileCheck2 size={16} aria-hidden="true" />{number.format(report.dismissed)}</span>}</>}
     columns={[t.app.sections.docs, t.hygiene.text.documentDrift, t.hygiene.text.issueCount]}
     empty={groups.all.length ? t.hygiene.text.noDriftInFilter : report?.complete ? t.hygiene.text.noPendingDocs : t.hygiene.text.checkedNoIssues}
     row={doc => <><PathLabel path={doc.path} kind="doc" name={doc.title} />
@@ -103,7 +107,7 @@ export function DriftSection({ header, route, meta, rescanning, resource, retry,
       const unique = rename && renames.every(f => f.old_path === rename.old_path && f.new_path === rename.new_path);
       return <><PathHeading path={doc.path} label={t.hygiene.text.documentDrift} />
         <div className="radar-drift-actions"><ArrowLink to={href('docs', { path: doc.path })}>{t.hygiene.text.openDocument}</ArrowLink>
-          {meta.read_only ? <small>{t.shared.general.readOnly}</small> : <>
+          {meta.read_only ? <LockKeyhole size={16} role="img" aria-label={t.shared.general.readOnly} /> : <>
             {meta.catalog_writable && <Button className="quiet" disabled={blocked || !revision || !doc.basis} onClick={() => void change(doc)}>{pending === 'ack' ? t.docs.confirming : t.docs.acknowledged}</Button>}
             {unique && doc.sha256 && <div className="radar-rename"><code>{rename.old_path}</code>
               <Button disabled={blocked} onClick={() => void change(doc, rename)}>{pending === 'rewrite' ? t.docs.updatingPath : t.docs.changeTo(rename.new_path)}</Button></div>}

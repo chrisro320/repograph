@@ -10,6 +10,7 @@ export const tree = {
   displayOptions: "顯示選項",
   more: "更多",
   moreOptions: "專案結構操作與顯示",
+  expandNextLevel: "展開下一層",
   collapseFolders: "收合資料夾",
   locateFile: "定位目前檔案",
   locatingFile: "正在定位目前檔案…",

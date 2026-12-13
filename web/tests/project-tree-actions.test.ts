@@ -296,6 +296,7 @@ test('module More retains its contextual document setting and reports clipboard 
   assert.ok(menu.textContent?.includes('顯示文件連結'));
   assert.equal(menu.textContent?.includes('顯示隱藏檔案'), false);
   assert.equal(menu.textContent?.includes('收合資料夾'), false);
+  assert.equal(menu.textContent?.includes('展開下一層'), false);
   assert.equal(menu.textContent?.includes('定位目前檔案'), false);
   assert.equal(menu.textContent?.includes('複製目前相對路徑'), false);
   await click(button('複製專案根目錄'));

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { CircleAlert, ScanLine } from 'lucide-react';
+import { CircleAlert, CircleCheck, Files, FolderSymlink, HardDrive, LoaderCircle, ScanLine } from 'lucide-react';
 import type { Meta } from '@contract';
 import { UserFacingError } from '../api';
 import { PageHeading } from '../design/ui';
 import { errorMessage } from '../api/hooks';
-import { locale, t } from '../i18n';
+import { locale, number, t } from '../i18n';
 import { bytes } from '../shared/format';
 import { Failure } from '../shared/ui';
 
@@ -16,16 +16,22 @@ function CompletedScan({ scan }: { scan: Meta['scan'] }) {
     const timer = window.setTimeout(() => setElapsed(true), 6000);
     return () => window.clearTimeout(timer);
   }, [scan.carried]);
-  return <span className="scan-tag" role="status" title={t.app.scan.filesSize(scan.files, bytes(scan.bytes))}><span className="scan-dot" />
-    {scan.carried && !elapsed ? t.app.scan.carried(scan.carried) : t.app.scan.completed}</span>;
+  return <span className="scan-tag" role="status">
+    <CircleCheck size={20} aria-hidden="true" />
+    <span className="visually-hidden">{t.app.scan.completed} {t.app.scan.filesSize(scan.files, bytes(scan.bytes))}</span>
+    {scan.carried && !elapsed ? <><FolderSymlink size={16} aria-hidden="true" /><span aria-hidden="true">{number.format(scan.carried)}</span>
+      <span className="visually-hidden">{t.app.scan.carried(scan.carried)}</span></> :
+      <span className="scan-data" aria-hidden="true"><Files size={16} />{number.format(scan.files)}<HardDrive size={16} />{bytes(scan.bytes)}</span>}
+  </span>;
 }
 
 export function ScanIndicator({ meta }: { meta: Meta | null }) {
-  if (!meta) return <span className="scan-tag muted" role="status"><ScanLine size={14} />{t.app.scan.connecting}</span>;
+  if (!meta) return <span className="scan-tag muted" role="status" aria-label={t.app.scan.connecting}><ScanLine size={20} aria-hidden="true" /></span>;
   const { scan } = meta;
   if (scan.state === 'error') return <span className="scan-tag failed" role="status" title={scan.error ?? undefined}><CircleAlert size={14} />{t.app.scan.failed}</span>;
-  if (scan.state !== 'ready') return <span className="scan-tag" role="status"><span className="scan-dot running" />{scan.version > 0
-    ? t.app.scan.updating : t.app.scan.scanning(<span key="files" className="scan-files">{t.app.scan.fileCount(scan.files)}</span>)}</span>;
+  if (scan.state !== 'ready') return <span className="scan-tag" role="status"><LoaderCircle size={20} className="running spinning" aria-hidden="true" />
+    <span className="visually-hidden">{scan.version > 0 ? t.app.scan.updating : t.app.scan.scanning(t.app.scan.fileCount(scan.files))}</span>
+    <span className="scan-data" aria-hidden="true"><Files size={16} />{number.format(scan.files)}</span></span>;
   return <CompletedScan key={scan.version} scan={scan} />;
 }
 

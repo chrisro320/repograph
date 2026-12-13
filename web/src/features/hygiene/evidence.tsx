@@ -32,8 +32,10 @@ function breakable(text: string) {
 
 export function PathHeading({ path, label }: { path: string; label: string }) {
   const i = path.lastIndexOf('/'), name = path.slice(i + 1);
-  return <><PanelHeading kicker={label}><code>{name ? breakable(name) : t.hygiene.text.projectRoot}</code></PanelHeading>
-    {i >= 0 ? <code className="radar-full-path">{breakable(path)}</code> : <span className="radar-full-path">{t.hygiene.text.projectRoot}</span>}</>;
+  return <PanelHeading><span className="visually-hidden">{label} </span><span className="radar-path-pair">
+    {i >= 0 && <code className="radar-full-path">{breakable(path.slice(0, i + 1))}</code>}
+    <code>{name ? breakable(name) : t.hygiene.text.projectRoot}</code>
+  </span></PanelHeading>;
 }
 
 export function Facts({ entries }: { entries: [string, ReactNode][] }) {
@@ -59,5 +61,5 @@ export function NoiseToggle({ route, count, unit }: { route: RadarRoute; count: 
 }
 
 export function DetailHeading({ children, count }: { children: ReactNode; count?: string }) {
-  return <h3 className="radar-detail-heading">{children}{count && <small>{count}</small>}</h3>;
+  return <h3 className="radar-detail-heading">{children}{count && <b>{count}</b>}</h3>;
 }

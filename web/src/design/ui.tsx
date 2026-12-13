@@ -27,7 +27,7 @@ export function Stamp({ label, positive = false }: { label: string; positive?: b
 
 export const DirectoryToggle = createContext<{ open: boolean; toggle: () => void; controls: string } | null>(null);
 
-export function PageHeading({ name, title, tools }: { name: string; title: ReactNode; tools?: ReactNode }) {
+export function PageHeading({ name, title, tools }: { name?: ReactNode; title: ReactNode; tools?: ReactNode }) {
   const directory = useContext(DirectoryToggle);
   return <header className="page-heading">
     {directory && <button type="button" className="icon-button directory-toggle" aria-expanded={directory.open} aria-controls={directory.controls}
@@ -36,7 +36,7 @@ export function PageHeading({ name, title, tools }: { name: string; title: React
     </button>}
     <div className="page-heading-title">
       <h1>{title}</h1>
-      {name !== title && <span className="page-collection">{name}</span>}
+      {name != null && name !== title && <span className="page-collection">{name}</span>}
     </div>{tools && <div className="heading-tools">{tools}</div>}</header>;
 }
 

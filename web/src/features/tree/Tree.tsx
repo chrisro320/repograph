@@ -1,6 +1,6 @@
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
-import { ArrowDownToLine, ArrowUpRight, ChevronRight, ChevronsUp, Copy, Ellipsis, FileImage, FileText, Folder, FolderInput, FolderOpen, LocateFixed, Wand2 } from 'lucide-react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react';
+import { ArrowDownToLine, ArrowUpRight, ChevronRight, ChevronsDown, ChevronsUp, Copy, Ellipsis, FileImage, FileText, Folder, FolderInput, FolderOpen, LoaderCircle, LocateFixed, Wand2 } from 'lucide-react';
 import type { ChangeBatch, FileActionPlugin, Meta, Overview, TextFile, TreeNode, TreeResponse } from '@contract';
 import { api, fileUrl, loadRead } from '../../api';
 import { errorMessage, useHeld, useMeta, useRead } from '../../api/hooks';
@@ -51,6 +51,7 @@ const gitState = { tracked: t.tree.tracked, ignored: t.tree.ignored, untracked: 
 const fileTabs = ['summary', 'preview', 'inbound', 'outbound', 'impact'] as const;
 type FileTab = (typeof fileTabs)[number];
 const hasStructure = (node?: TreeNode) => node?.type === 'file' && /^(?:toml|json|ya?ml)$/.test(extension(node.path));
+const folderDepth = (path: string) => path ? path.split('/').length : 0;
 type ChangeNotice = ManageNotice & { batch?: string; label?: string; basketChange?: BasketChange };
 
 function treeHref(path: string, heading: string) {
@@ -107,9 +108,47 @@ function ProjectTree({ params, meta, root, overview }: {
 
   const annotations = useMemo(() => zoneAnnotations(overview?.zones ?? []), [overview]);
   const tree = useRef<HTMLUListElement>(null);
+  const suppressExpansionScroll = useRef(false);
+  useLayoutEffect(() => { suppressExpansionScroll.current = false; }, [layout.open]);
+  const visibleFolders = useRef(new Set<string>());
+  const [, setVisibleRevision] = useState(0);
+  const registerFolder = useCallback((path: string) => {
+    visibleFolders.current.add(path);
+    setVisibleRevision(current => current + 1);
+    return () => {
+      visibleFolders.current.delete(path);
+      setVisibleRevision(current => current + 1);
+    };
+  }, []);
+  const loadingBranches = useRef(new Set<string>());
+  const registerLoadingBranch = useCallback((path: string) => {
+    loadingBranches.current.add(path);
+    setVisibleRevision(current => current + 1);
+    return () => {
+      loadingBranches.current.delete(path);
+      setVisibleRevision(current => current + 1);
+    };
+  }, []);
   const pendingFolders = useRef(new Map<string, symbol>());
   const [, setPendingRevision] = useState(0);
   const pendingFolderCount = pendingFolders.current.size;
+  const [folderFailures, setFolderFailures] = useState<ReadonlyMap<string, unknown>>(() => new Map());
+  const clearFolderFailure = useCallback((path: string) => {
+    setFolderFailures(current => {
+      if (!current.has(path)) return current;
+      const next = new Map(current);
+      next.delete(path);
+      return next;
+    });
+  }, []);
+  const expansionEpoch = useRef(0);
+  const activeExpansion = useRef<Map<string, symbol> | null>(null);
+  const expansionReads = useRef({ active: 0, waiting: [] as Array<() => void> });
+  const [expanding, setExpanding] = useState(false);
+  const expansionContext = JSON.stringify([navigation, target, zone, includeNoise]);
+  const currentExpansionContext = useRef(expansionContext);
+  const previousExpansionContext = useRef(expansionContext);
+  currentExpansionContext.current = expansionContext;
   const locateEpoch = useRef(0);
   const currentNavigation = useRef(navigation);
   currentNavigation.current = navigation;
@@ -120,7 +159,7 @@ function ProjectTree({ params, meta, root, overview }: {
     setLocating(false);
     setLocateTarget(null);
   }, [navigation]);
-  useEffect(() => () => { locateEpoch.current++; pendingFolders.current.clear(); }, []);
+  useEffect(() => () => { locateEpoch.current++; expansionEpoch.current++; pendingFolders.current.clear(); }, []);
   const panelBody = useRef<HTMLDivElement>(null);
   useSwitchMotion(panelBody, selected && !syntaxLanguage('', selected) ? 'selection' : 'empty');
   const [focusPath, setFocusPath] = useState('');
@@ -140,7 +179,27 @@ function ProjectTree({ params, meta, root, overview }: {
       if (parent === undefined || isUnder(path, parent)) pendingFolders.current.delete(path);
     }
     if (pendingFolders.current.size !== count) setPendingRevision(current => current + 1);
+    if (activeExpansion.current) {
+      for (const [path, token] of activeExpansion.current) {
+        if (pendingFolders.current.get(path) !== token) activeExpansion.current.delete(path);
+      }
+      if (!activeExpansion.current.size) {
+        activeExpansion.current = null;
+        setExpanding(false);
+      }
+    }
   };
+  const cancelExpansion = () => {
+    expansionEpoch.current++;
+    suppressExpansionScroll.current = false;
+    setExpanding(false);
+    cancelPending();
+  };
+  useLayoutEffect(() => {
+    if (previousExpansionContext.current === expansionContext) return;
+    previousExpansionContext.current = expansionContext;
+    cancelExpansion();
+  }, [expansionContext]);
   const toggle = (path: string) => {
     cancelLocate();
     if (pendingFolders.current.has(path)) {
@@ -161,15 +220,89 @@ function ProjectTree({ params, meta, root, overview }: {
     const token = Symbol(path);
     pendingFolders.current.set(path, token);
     setPendingRevision(current => current + 1);
-    const reveal = () => {
+    const reveal = (failure?: { error: unknown }) => {
       if (pendingFolders.current.get(path) !== token) return;
       pendingFolders.current.delete(path);
       setPendingRevision(current => current + 1);
+      if (failure) setFolderFailures(current => new Map(current).set(path, failure.error));
+      else clearFolderFailure(path);
       open();
     };
-    void loadRead('tree', [path, true]).then(reveal, reveal);
+    void loadRead('tree', [path, true]).then(() => reveal(), error => reveal({ error }));
   };
   const noiseFolder = path && node?.type === 'dir' && node.noise ? target : undefined;
+  const rootHasVisibleChildren = root.some(child => visibleTreeNode(child, { includeNoise, target, noiseFolder },
+    zone === UNZONED && !(target && isUnder(target, child.path))));
+  const collapsedFolders = [...visibleFolders.current].filter(folder => !layout.open.has(folder) && (folder !== '' || rootHasVisibleChildren));
+  const nextDepth = collapsedFolders.reduce((depth, folder) => Math.min(depth, folderDepth(folder)), Infinity);
+  const nextFolders = collapsedFolders.filter(folder => folderDepth(folder) === nextDepth);
+  const waitingForLevel = [...loadingBranches.current].some(folder => folderDepth(folder) + 1 <= nextDepth);
+  const acquireExpansionRead = () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const acquire = () => { expansionReads.current.active++; resolve(); };
+    if (expansionReads.current.active < 6) acquire();
+    else expansionReads.current.waiting.push(acquire);
+    return promise;
+  };
+  const releaseExpansionRead = () => {
+    expansionReads.current.active--;
+    expansionReads.current.waiting.shift()?.();
+  };
+  async function expandNextLevel() {
+    if (expanding || locating || waitingForLevel || !nextFolders.length) return;
+    cancelLocate();
+    const request = ++expansionEpoch.current;
+    const context = expansionContext;
+    const folders = nextFolders.map(folder => {
+      const token = Symbol(folder);
+      pendingFolders.current.set(folder, token);
+      return { folder, token };
+    });
+    const tokens = new Map(folders.map(({ folder, token }) => [folder, token]));
+    activeExpansion.current = tokens;
+    setPendingRevision(current => current + 1);
+    setExpanding(true);
+    let index = 0;
+    async function worker() {
+      while (index < folders.length && request === expansionEpoch.current && context === currentExpansionContext.current) {
+        const { folder, token } = folders[index++];
+        if (pendingFolders.current.get(folder) !== token) continue;
+        let failed = false;
+        let failure: unknown;
+        if (folder) {
+          await acquireExpansionRead();
+          if (request !== expansionEpoch.current || context !== currentExpansionContext.current || pendingFolders.current.get(folder) !== token) {
+            releaseExpansionRead();
+            continue;
+          }
+          try { await loadRead('tree', [folder, true]); } catch (error) { failed = true; failure = error; }
+          finally { releaseExpansionRead(); }
+        }
+        if (request !== expansionEpoch.current || context !== currentExpansionContext.current || pendingFolders.current.get(folder) !== token) continue;
+        pendingFolders.current.delete(folder);
+        tokens.delete(folder);
+        if (!tokens.size && activeExpansion.current === tokens) {
+          activeExpansion.current = null;
+          setExpanding(false);
+        }
+        setPendingRevision(current => current + 1);
+        if (failed) setFolderFailures(current => new Map(current).set(folder, failure));
+        else clearFolderFailure(folder);
+        suppressExpansionScroll.current = true;
+        setLayout(current => {
+          if (request !== expansionEpoch.current || context !== currentExpansionContext.current) return current;
+          const open = new Set([...current.open].filter(path => !isUnder(path, folder)));
+          open.add(folder);
+          return { ...current, open };
+        });
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(6, folders.length) }, worker));
+    if (request === expansionEpoch.current && context === currentExpansionContext.current) {
+      if (activeExpansion.current === tokens) activeExpansion.current = null;
+      setExpanding(false);
+    }
+  }
   const [change, setChange] = useState<ChangeTarget | null>(null);
   const [notice, setNotice] = useState<ChangeNotice | null>(null);
   const [undoing, setUndoing] = useState(false);
@@ -225,7 +358,8 @@ function ProjectTree({ params, meta, root, overview }: {
       setUndoing(false);
     }
   }
-  const branch: BranchProps = { includeNoise, target, noiseFolder, open: layout.open, pending: pendingFolders.current, focusPath, annotations, toggle, link,
+  const branch: BranchProps = { includeNoise, target, noiseFolder, open: layout.open, pending: pendingFolders.current, focusPath, annotations, toggle, link, registerFolder,
+    pendingBatch: activeExpansion.current, registerLoadingBranch, folderFailures, clearFolderFailure, suppressExpansionScroll,
     importTo: importer ? (folder: string) => setChange({ kind: 'import', importer, dest: folder }) : undefined };
   const location = target ? target.split('/') : [];
   useCommandSection({
@@ -248,14 +382,18 @@ function ProjectTree({ params, meta, root, overview }: {
         </nav>
         <TreeViewSwitch modules={false} />
         <TreeDisplay root={meta.repo_root} onNotice={setNotice} busy={locating} actions={close => <>
-          {root.length > 0 && zoneMeta?.files !== 0 && (layout.open.size !== 1 || !layout.open.has('') || pendingFolderCount > 0 || locating) &&
+          {zoneMeta?.files !== 0 && nextFolders.length > 0 && <Button className="quiet tree-menu-action" disabled={expanding || locating || waitingForLevel} onClick={() => {
+            close();
+            void expandNextLevel();
+          }}><ChevronsDown size={16} aria-hidden="true" />{t.tree.expandNextLevel}</Button>}
+          {root.length > 0 && zoneMeta?.files !== 0 && (layout.open.size !== 1 || !layout.open.has('') || pendingFolderCount > 0 || locating || expanding) &&
             <Button className="quiet tree-menu-action" onClick={() => {
               cancelLocate();
-              cancelPending();
+              cancelExpansion();
               setLayout(current => ({ ...current, open: new Set(['']) }));
               close();
             }}><ChevronsUp size={16} aria-hidden="true" />{t.tree.collapseFolders}</Button>}
-          {selected && node?.type === 'file' && zoneMeta?.files !== 0 && <Button className="quiet tree-menu-action" disabled={locating} onClick={() => {
+          {selected && node?.type === 'file' && zoneMeta?.files !== 0 && <Button className="quiet tree-menu-action" disabled={locating || expanding} onClick={() => {
             close();
             void locateCurrent();
           }}><LocateFixed size={16} aria-hidden="true" />{locating ? t.tree.locatingFile : t.tree.locateFile}</Button>}
@@ -314,8 +452,14 @@ interface BranchProps {
   noiseFolder?: string;
   open: ReadonlySet<string>;
   pending: ReadonlyMap<string, symbol>;
+  pendingBatch: ReadonlyMap<string, symbol> | null;
   focusPath: string;
   annotations: ZoneAnnotations;
+  registerFolder: (path: string) => () => void;
+  registerLoadingBranch: (path: string) => () => void;
+  folderFailures: ReadonlyMap<string, unknown>;
+  clearFolderFailure: (path: string) => void;
+  suppressExpansionScroll: RefObject<boolean>;
   toggle: (path: string) => void;
   link: (path: string) => string;
   importTo?: (path: string) => void;
@@ -329,7 +473,7 @@ function moveInTree(event: KeyboardEvent<HTMLUListElement>) {
   let destination: HTMLElement | null | undefined;
   switch (event.key) {
     case 'ArrowRight':
-      if (expanded === 'false') row?.click();
+      if (expanded === 'false' && item.getAttribute('aria-busy') !== 'true') row?.click();
       else if (expanded === 'true') destination = item.querySelector<HTMLElement>(':scope > [role="group"] > [role="treeitem"]');
       break;
     case 'ArrowLeft':
@@ -366,10 +510,14 @@ function moveInTree(event: KeyboardEvent<HTMLUListElement>) {
 }
 
 function TreeBranch({ path, parentZone, level, ...props }: BranchProps & { path: string; parentZone: string | null; level: number }) {
-  const { resource, retry } = useRead('tree', [path, true]);
-  if (resource.state === 'ready') return <TreeChildren {...props} nodes={resource.data.children} level={level} parentZone={parentZone} />;
+  const failed = props.folderFailures.has(path);
+  const { resource, retry } = useRead('tree', failed ? null : [path, true]);
+  useLayoutEffect(() => !failed && resource.state === 'loading' ? props.registerLoadingBranch(path) : undefined,
+    [failed, path, props.registerLoadingBranch, resource.state]);
+  if (!failed && resource.state === 'ready') return <TreeChildren {...props} nodes={resource.data.children} level={level} parentZone={parentZone} />;
   return <ul className="atlas-directory-list tree-group" role="group"><li role="none">
-    {resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="tree" count={3} label={t.tree.loadingFolder} />}
+    {failed ? <Failure error={props.folderFailures.get(path)} retry={() => props.clearFolderFailure(path)} />
+      : resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="tree" count={3} label={t.tree.loadingFolder} />}
   </li></ul>;
 }
 
@@ -393,11 +541,12 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
 }) {
   const item = useRef<HTMLLIElement>(null);
   const actionId = useId();
+  useLayoutEffect(() => expandable ? props.registerFolder(path) : undefined, [expandable, path, props.registerFolder]);
   const current = !!path && props.target === path;
   const open = expandable && props.open.has(path);
   const Icon = folder ? open ? FolderOpen : Folder : iconForKind[kind ?? 'other'];
   useLayoutEffect(() => {
-    if (current) item.current?.firstElementChild?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (current && !props.suppressExpansionScroll.current) item.current?.firstElementChild?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [current]);
   const content = <>
     <span className="atlas-directory-disclosure" aria-hidden="true">{expandable && <ChevronRight size={14} className="disclosure" data-open={open || undefined} />}</span>
@@ -407,7 +556,8 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
         onClick={event => event.stopPropagation()}>{name}</a> : <span className="atlas-directory-label tree-name" title={name}>{name}</span>}
       {annotation && <span className="tree-purpose" data-kind={annotation.kind} title={annotation.title}>{annotation.text}</span>}
     </span>
-    {props.pending.has(path) && <span className="tree-loading" role="status">{t.tree.loadingFolder}</span>}
+    {props.pending.has(path) && <span className="tree-loading" role={props.pendingBatch?.get(path) === props.pending.get(path) ? undefined : 'status'}><LoaderCircle size={14} className="spinning" aria-hidden="true" />
+      <span className="visually-hidden">{t.tree.loadingFolder}</span></span>}
     {folder && path && props.importTo && <>
       <button type="button" className="atlas-directory-action" tabIndex={props.focusPath === path ? 0 : -1} title={t.tree.folderActions} aria-label={t.tree.quotedActions(name)}
         popoverTarget={actionId} onClick={event => event.stopPropagation()}><Ellipsis size={16} aria-hidden="true" /></button>

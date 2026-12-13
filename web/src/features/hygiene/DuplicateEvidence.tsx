@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { t } from '../../i18n';
-import { Archive, Files, LockKeyhole } from 'lucide-react';
+import { Archive, CheckSquare, Files, LockKeyhole, ShieldCheck } from 'lucide-react';
 import type { DuplicateGroup, ReviewField } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useHeld, useMeta } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
-import { ArrowLink, Button, PanelHeading, Skeleton } from '../../design/ui';
+import { ArrowLink, Button, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { AccessNote, accessIssue } from '../../shared/AccessNote';
-import { bytes, roles } from '../../shared/format';
+import { bytes, number, roles } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { ContactImage } from '../../shared/previews';
@@ -18,7 +18,8 @@ import { UndoBar } from '../../shared/UndoBar';
 import { zoneName } from '../../shared/zones';
 import { duplicateSelection, duplicateThumb, prepareDuplicates, preparedDuplicates, suggestedCopy } from './duplicateData';
 import type { DuplicateContext, DuplicateCopy, Evidence } from './duplicateData';
-import { DetailHeading, exactBytes } from './evidence';
+import { exactBytes } from './evidence';
+import { Mark } from './Signals';
 import { DETAIL_SIZE, paginate } from './model';
 import { RadarFileVisual, RadarImagePreview } from './RadarMedia';
 import { Pager } from './RadarSection';
@@ -130,22 +131,26 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
   }
 
   return <div className="radar-duplicates">
-    <PanelHeading kicker={t.hygiene.text.duplicateFiles}>{t.hygiene.dynamic.sameContent(group.paths.length)}</PanelHeading>
+    <h2 className="visually-hidden">{t.hygiene.text.duplicateFiles}</h2>
     <div className="radar-duplicate-summary">
-      {fresh && cover?.kind === 'image' ? <RadarImagePreview key={cover.path} path={cover.path} />
+      <div className="copy-stack">
+        <div className="copy-layer" aria-hidden="true" />
+        {group.paths.length > 2 && <div className="copy-layer" aria-hidden="true" />}
+        {fresh && cover?.kind === 'image' ? <RadarImagePreview key={cover.path} path={cover.path} />
         : <div className="radar-duplicate-thumb" role="img" aria-label={fresh && cover ? t.hygiene.dynamic.thumbnail(cover.name) : data && fresh ? t.hygiene.text.noThumbnail : t.hygiene.text.thumbnailPreparing}>
           {fresh && cover?.kind === 'video'
             ? <ContactImage path={cover.path} kind={cover.kind} mtime={cover.mtime} w={duplicateThumb} eager /> : <Files size={24} aria-hidden="true" />}
         </div>}
+        <Mark kind="copies" value={page.total} label={t.hygiene.dynamic.copies(page.total)} />
+      </div>
       <div className="radar-duplicate-measures">
-        <div>{t.hygiene.dynamic.eachSize} <strong title={exactBytes(group.size)}>{bytes(group.size)}</strong></div>
-        <div>{t.hygiene.text.wastedSpace} <strong title={exactBytes(group.wasted)}>{bytes(group.wasted)}</strong></div>
+        <Mark kind="file" value={group.size} label={`${t.hygiene.dynamic.eachSize} ${bytes(group.size)}`} />
+        <Mark kind="reclaim" value={group.wasted} label={`${t.hygiene.text.wastedSpace} ${bytes(group.wasted)}`} />
         {comparison.length >= 2 && <ComparisonTrigger items={comparison} className="quiet" />}
       </div>
     </div>
-    <DetailHeading count={t.hygiene.dynamic.copies(page.total)}>{t.hygiene.text.copiesHeading}</DetailHeading>
     {!data && <Skeleton variant="rows" count={3} label={t.hygiene.text.loadingDuplicates} />}
-    <ol ref={list} className="radar-duplicate-copies" start={page.start + 1} data-radar-copies>
+    <ol ref={list} className="radar-duplicate-copies" start={page.start + 1} aria-label={t.hygiene.text.copiesHeading} data-radar-copies>
       {page.items.map(path => {
         const copy = copies?.get(path);
         const checked = picked.has(path) && selected.eligible.has(path);
@@ -166,7 +171,8 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
     <Pager {...page} label={t.hygiene.text.duplicatePaging} link={detailPage => radarHref(route, { detailPage })} />
     <div className="radar-duplicate-actions">
       <div className="radar-duplicate-action-line">
-        <div aria-live="polite" aria-atomic="true"><span>{t.hygiene.dynamic.selectedCopies(selected.paths.length)}</span>
+        <div aria-live="polite" aria-atomic="true"><span className="visually-hidden">{t.hygiene.dynamic.selectedCopies(selected.paths.length)}</span>
+          <CheckSquare size={16} aria-hidden="true" /><b aria-hidden="true">{number.format(selected.paths.length)}</b>
           <strong title={exactBytes(selectedBytes)}>{bytes(selectedBytes)}</strong></div>
         {selected.paths.length === group.paths.length && selected.paths.length > 0 && <p>{t.hygiene.text.allCopies}</p>}
         <Button className="primary" disabled={!canAdd} onClick={() => void add()}><Archive size={16} aria-hidden="true" />{t.hygiene.text.addBasket}</Button>
@@ -200,20 +206,22 @@ function CopyDetails({ path, copy, keep, zones, reviewFields, rejection }: {
   ].filter(Boolean));
   return <div className="radar-duplicate-location">
     <div className="radar-duplicate-location-head">
-      <strong>{path.slice(path.lastIndexOf('/') + 1)}</strong>
-      {keep && <span className="radar-duplicate-keep">{t.hygiene.text.suggestKeep}</span>}
-      {asset?.cleanup === 'to_clean' && <span className="radar-duplicate-in-basket">{t.hygiene.text.inBasket}</span>}
+      <a className="radar-file-link" href={href('tree', { path, noise: file?.noise ? 1 : null })} aria-label={t.hygiene.dynamic.openLocation(path)}>
+        {path.includes('/') && <code>{path.slice(0, path.lastIndexOf('/') + 1)}</code>}
+        <strong>{path.slice(path.lastIndexOf('/') + 1)}</strong>
+      </a>
+      {keep && <ShieldCheck size={20} className="radar-duplicate-keep" aria-label={t.hygiene.text.suggestKeep} />}
+      {asset?.cleanup === 'to_clean' && <Archive size={16} className="radar-duplicate-in-basket" aria-label={t.hygiene.text.inBasket} />}
     </div>
-    <a className="radar-file-link" href={href('tree', { path, noise: file?.noise ? 1 : null })} title={t.hygiene.dynamic.openLocation(path)}><code>{path}</code></a>
-    {(zone || role) && <p className="radar-duplicate-ref">{zone ? zoneName(zones, zone) : role ? roles[role] : ''}</p>}
     {rejection && <p className="radar-duplicate-reason" role="alert">{rejection}</p>}
     {reasons && <p className="radar-duplicate-reason">{reasons}</p>}
-    {!!refs?.length && <p className="radar-duplicate-ref">{[
-      exact.length ? t.hygiene.dynamic.directMentions(exact.length) : '',
-      process.length ? t.hygiene.dynamic.workingMentions(process.length) : '',
-      folders.length ? t.hygiene.dynamic.directoryMentions(folders.length) : '',
-    ].filter(Boolean).join(' · ')}</p>}
+    <div className="radar-duplicate-ref">
+      {(zone || role) && <span>{zone ? zoneName(zones, zone) : role ? roles[role] : ''}</span>}
+      {exact.length > 0 && <Mark kind="direct" value={exact.length} label={t.hygiene.dynamic.directMentions(exact.length)} />}
+      {process.length > 0 && <Mark kind="process" value={process.length} label={t.hygiene.dynamic.workingMentions(process.length)} />}
+      {folders.length > 0 && <Mark kind="indirect" value={folders.length} label={t.hygiene.dynamic.directoryMentions(folders.length)} />}
+      {asset && !reasons && refs?.length === 0 && <Mark kind="direct" value={0} label={t.hygiene.text.noAnalyzedRefs} />}
+    </div>
     {copy && !asset && (file ? !reasons : true) && <p className="radar-duplicate-ref">{file ? t.hygiene.text.cannotConfirmAsset : t.hygiene.text.cannotVerifyLocation}</p>}
-    {asset && !reasons && !refs?.length && <p className="radar-duplicate-ref">{t.hygiene.text.noAnalyzedRefs}</p>}
   </div>;
 }
