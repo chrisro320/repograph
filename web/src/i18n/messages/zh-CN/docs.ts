@@ -106,7 +106,6 @@ export const docs: Messages['docs'] = {
   loadingPage: "正在读取本页文档…",
   batchComplete: "这批建议已处理完毕",
   viewOtherUnsorted: "查看其他待分类文档",
-  noDirectDocs: "本层无直接文档。",
   noMaturityMatches: "没有符合此成熟度的文档",
   noDocs: "目前没有文档",
   clearMaturity: "清除成熟度筛选",

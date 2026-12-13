@@ -474,7 +474,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const folders = !plannedOnly && !query.q && !filterCount && (branch.length || unsorted)
     ? <GalleryFolders key={category} nodes={branch} unsorted={unsorted} sample={firstPage?.items} params={params} drag={drag}
         onDropAssets={writable && catalog ? handleDropAssets : undefined}
-        assetsLabel={!category ? t.assets.taxonomy.allAssets : query.descendants === false ? t.assets.gallery.thisCategoryOnly : t.assets.shared.assets} />
+        assetsLabel={page && !page.total && !plans.length && assetQuery.descendants === false ? undefined
+          : !category ? t.assets.taxonomy.allAssets : query.descendants === false ? t.assets.gallery.thisCategoryOnly : t.assets.shared.assets} />
     : null;
   useCommandSection({
     title: t.assets.gallery.galleryView,

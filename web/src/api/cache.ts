@@ -1,9 +1,9 @@
-import { hashKey, QueriesObserver, QueryCache, QueryClient, QueryObserver, notifyManager } from '@tanstack/query-core';
+import { hashKey, InfiniteQueryObserver, QueriesObserver, QueryCache, QueryClient, QueryObserver, notifyManager } from '@tanstack/query-core';
 import type { QueryFunctionContext, QueryKey } from '@tanstack/query-core';
-import type { AssetDetail, AssetItem, AssetPage, JudgeBatch, Meta } from '@contract';
+import type { AssetDetail, AssetItem, AssetPage, GitLog, JudgeBatch, Meta } from '@contract';
 import { t } from '../i18n';
 import { RequestError, UserFacingError } from './client';
-import type { AssetQuery, Client, ReadArgs, ReadData, ReadMethod } from './client';
+import type { AssetQuery, Client, LogQuery, ReadArgs, ReadData, ReadMethod } from './client';
 import { ScanStore } from './scan';
 
 type Scope = 'catalog' | 'hygiene' | 'trash' | 'checks' | 'extracts' | 'views';
@@ -24,6 +24,7 @@ type Readers = { [M in ReadMethod]: (args: ReadArgs<M>, signal: AbortSignal) => 
 
 export type CatalogPage = AssetPage & { revision: string | null; generation: number };
 type PageAddress = Pick<AssetQuery, 'offset' | 'limit' | 'layout' | 'path_at' | 'set_at'>;
+type HistoryCursor = { skip: number; after?: string };
 
 export function createApiState(transport: Client) {
   const queries = new QueryCache();
@@ -294,6 +295,24 @@ export function createApiState(transport: Client) {
     return { items, revision: token };
   }
 
+  function historyOptions(query: LogQuery) {
+    return {
+      queryKey: ['gitLog', 'history', query],
+      initialPageParam: { skip: query.skip ?? 0 } as HistoryCursor,
+      staleTime: 1_000,
+      queryFn: async ({ pageParam: { skip, after }, signal }: QueryFunctionContext<QueryKey, HistoryCursor>) => {
+        if (!after) return transport.gitLog(query, signal);
+        const page = await transport.gitLog({ ...query, skip: skip - 1, limit: (query.limit ?? 50) + 1 }, signal);
+        if (page.commits[0]?.sha !== after) throw new UserFacingError(t.git.historyChanged);
+        return { ...page, commits: page.commits.slice(1) };
+      },
+      getNextPageParam: (page: GitLog, _pages: GitLog[], cursor: HistoryCursor) => {
+        const last = page.commits.at(-1);
+        return page.has_more && last ? { skip: cursor.skip + page.commits.length, after: last.sha } : undefined;
+      },
+    };
+  }
+
   function assetPageOptions(query: AssetQuery, address: PageAddress) {
     return {
       queryKey: ['assetPages', hashKey([query]), address],
@@ -334,6 +353,8 @@ export function createApiState(transport: Client) {
     },
     read: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => new QueryObserver(cache, options(name, args)),
     loadRead: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => cache.fetchQuery({ ...options(name, args), staleTime: name === 'plugins' || judgeReads[name] ? 0 : Infinity }),
+    history: (query: LogQuery) => new InfiniteQueryObserver(cache, historyOptions(query)),
+    loadHistory: (query: LogQuery) => cache.infiniteQuery({ ...historyOptions(query), staleTime: Infinity }),
     review: (path: string) => new QueryObserver(cache, reviewOptions(path)),
     loadReview: (path: string) => cache.fetchQuery({ ...reviewOptions(path), staleTime: Infinity }),
     cachedRead: <M extends ReadMethod>(name: M, args: ReadArgs<M>) => {

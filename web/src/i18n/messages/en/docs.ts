@@ -106,7 +106,6 @@ export const docs: Messages['docs'] = {
   loadingPage: "Loading documents on this page…",
   batchComplete: "These suggestions have been processed",
   viewOtherUnsorted: "View other documents to classify",
-  noDirectDocs: "No documents directly at this level.",
   noMaturityMatches: "No documents match this maturity",
   noDocs: "No documents yet",
   clearMaturity: "Clear maturity filter",

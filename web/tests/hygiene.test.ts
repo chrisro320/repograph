@@ -7,17 +7,17 @@ import type { ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { BrokenRef, FormatMismatch, Hygiene, JobState, ModuleGraph, Orphan } from '@contract';
 import { parseHash } from '../src/routes/index';
-import { Broken, Formats, Naming } from '../src/features/hygiene/IssueSections';
 import { duplicateSelection, suggestedCopy } from '../src/features/hygiene/duplicateData';
 import type { DuplicateCopy } from '../src/features/hygiene/duplicateData';
 import type { DuplicateAccess } from '../src/features/hygiene/DuplicateEvidence';
-import { DETAIL_SIZE, groupBroken, jobProgress, LIST_SIZE, managedEntries, paginate, partitionOrphans, selectPage, triageTabs } from '../src/features/hygiene/model';
+import { DETAIL_SIZE, groupBroken, jobProgress, LIST_SIZE, managedEntries, paginate, partitionOrphans, radarCapacity, selectPage, triageTabs } from '../src/features/hygiene/model';
 import type { SectionProps } from '../src/features/hygiene/RadarSection';
 import { radarHref, readRoute } from '../src/features/hygiene/route';
 
 const css = registerHooks({ load(url, context, next) {
   return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context);
 } });
+const { Broken, Formats, Naming } = await import('../src/features/hygiene/IssueSections');
 const { Duplicates, Hotspots } = await import('../src/features/hygiene/StorageSections');
 const { Orphans } = await import('../src/features/hygiene/Orphans');
 css.deregister();
@@ -133,6 +133,30 @@ test('selection and both page levels round-trip; section/filter changes reset in
   assert.equal(paginate(all, 999, LIST_SIZE).page, 3);
   assert.equal(route('#/hygiene?section=toString&page=-2&detailPage=NaN').section, 'broken');
   assert.equal(route('#/hygiene?page=-2&detailPage=NaN').detailPage, 1);
+});
+
+test('radar fills tall lists, keeping the file and filter stable as page capacity changes', () => {
+  const items = Array.from({ length: 87 }, (_, i) => `art/${i}.jpg`);
+  const base = route('#/hygiene?section=orphans&orphan=indirect');
+  const rows = radarCapacity(1260, 80);
+  assert.equal(rows, 15);
+  assert.equal(radarCapacity(1260, 104), 12);
+  assert.equal(radarCapacity(300, 80), LIST_SIZE);
+  assert.equal(radarCapacity(0, 0), LIST_SIZE);
+  const page = (requested: typeof base, limit: number) => selectPage(items, name => name, requested, limit);
+  const third = route(radarHref({ ...base, rows }, { page: 3 }));
+  assert.equal(page(third, rows).start, 30);
+  assert.equal(page(third, rows).items.length, rows);
+  assert.equal(page(third, 12).selection, items[30]);
+  assert.equal(page(third, 12).page, 3);
+  assert.equal(page(third, 20).page, 2);
+  assert.equal(page(third, 20).selection, items[30]);
+  assert.equal(page({ ...third, selected: items[43] }, 12).page, 4);
+  assert.equal(page({ ...third, selected: items[43] }, 12).selection, items[43]);
+  assert.equal(page({ ...base, page: 3 }, rows).selection, items[2 * LIST_SIZE]);
+  assert.deepEqual(route(radarHref(third, { orphan: 'silent' })), { ...base, orphan: 'silent' });
+  const all = Array.from({ length: page(base, rows).pages }, (_, i) => page({ ...base, rows, page: i + 1 }, rows).items);
+  assert.deepEqual(all.flat(), items);
 });
 
 test('duplicates have bounded group and copy pages and exact byte counts', () => {

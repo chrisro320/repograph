@@ -1,6 +1,6 @@
 import { href } from '../../routes';
 
-export const HISTORY_LIMIT = 6;
+export const HISTORY_LIMIT = 32;
 export const WORKTREE = 'WORKTREE';
 export interface GitLocation {
   rev: string | null;

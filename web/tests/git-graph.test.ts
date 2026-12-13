@@ -10,8 +10,9 @@ import { gitHref, HISTORY_LIMIT, logQuery, readGitLocation } from '../src/featur
 import { parseHash } from '../src/routes';
 
 test('a merge spans pages with the same lane positions, edges and colors as an uninterrupted walk', () => {
-  const first = mockLog({ scope: 'all', limit: HISTORY_LIMIT });
-  const second = mockLog({ scope: 'all', limit: HISTORY_LIMIT, skip: HISTORY_LIMIT });
+  const split = 6;
+  const first = mockLog({ scope: 'all', limit: split });
+  const second = mockLog({ scope: 'all', limit: split, skip: split });
   assert.equal(first.has_more, true);
   assert.equal(second.has_more, false);
   assert.equal(first.commits[0].parents.length, 2);
@@ -29,6 +30,45 @@ test('a merge spans pages with the same lane positions, edges and colors as an u
   assert.doesNotMatch(render(full).at(-1)!, /data-git-parent-lane/);
   assert.deepEqual(first.lanes, []);
   for (const commit of full.commits) assert.deepEqual(commitOf(commit.sha).parents, commit.parents);
+});
+
+test('history appends bounded requests with verified overlap, preserving scope, graph, cache and search', async () => {
+  const requests: unknown[] = [];
+  const state = createApiState({ ...api, gitLog: async query => { requests.push(query); return mockLog(query); } });
+  for (const q of ['', 'review']) {
+    const query = { scope: 'all', q, skip: 0, limit: q ? 1 : 6 };
+    const full = mockLog({ scope: 'all', q });
+    await state.loadHistory(query);
+    const observer = state.history(query);
+    const first = observer.getCurrentResult();
+    assert.ok(first.hasNextPage);
+    const next = await observer.fetchNextPage();
+    assert.deepEqual(requests.at(-1), { ...query, skip: query.limit - 1, limit: query.limit + 1 });
+    assert.equal(next.data?.pages[0], first.data?.pages[0]);
+    while (observer.getCurrentResult().hasNextPage) {
+      const result = await observer.fetchNextPage({ throwOnError: true });
+      assert.ok(result.data!.pages.length <= full.commits.length);
+    }
+    const pages = observer.getCurrentResult().data!.pages;
+    assert.deepEqual(pages.flatMap(page => page.commits), full.commits);
+    assert.deepEqual(pages[0].lanes, full.lanes);
+    assert.deepEqual(state.history(query).getCurrentResult().data?.pages, pages);
+  }
+});
+
+test('a moved Git boundary cannot silently splice in repeated or missing commits', async () => {
+  let moved = false;
+  const state = createApiState({ ...api, gitLog: async query =>
+    mockLog({ ...query, skip: (query?.skip ?? 0) + Number(moved) }) });
+  const observer = state.history({ scope: 'all', skip: 1, limit: 3 });
+  const start = await observer.refetch();
+  moved = true;
+  const failed = await observer.fetchNextPage();
+  assert.ok(failed.isFetchNextPageError);
+  assert.deepEqual(failed.data, start.data);
+  const reloaded = await observer.refetch();
+  assert.notDeepEqual(reloaded.data, start.data);
+  assert.equal((await observer.fetchNextPage()).data?.pages.length, 2);
 });
 
 test('lane holes are reused without connecting independent roots or changing live colors', () => {

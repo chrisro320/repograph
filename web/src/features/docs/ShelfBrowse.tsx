@@ -8,11 +8,13 @@ import { useSwitchMotion } from '../../design/motion';
 import { ArrowLink, Button, Empty, PageHeading, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { maturityKeys, maturityLabels } from '../../shared/documentMaturity';
+import { folderKeys } from '../../shared/folderKeys';
 import { JudgeEntryButton } from '../../shared/JudgeEntryButton';
 import { useSavedViewControls } from '../../shared/SaveViewDialog';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Failure } from '../../shared/ui';
 import { DocShelf } from './DocShelf';
+import { DocDirectoryPreview, useDocDirectoryPreview } from './DocDirectoryPreview';
 import { docPageQuery, docPageSize, shelfCount, shelfKey, shelfSection, useListPosition } from './groups';
 import type { DocLocation, DocSection } from './groups';
 
@@ -75,6 +77,8 @@ export function ShelfBrowse({ sections, index, location, params, meta, taxonomy,
   const directLabel = scope?.scope === 'uncategorized' ? t.docs.uncategorizedDocs : selected?.children.length ? t.docs.thisLevelDocs : t.docs.documents;
   const children = useRef<HTMLDivElement>(null);
   const results = useRef<HTMLDivElement>(null);
+  const preview = useDocDirectoryPreview(maturity, shelf, sections);
+  const childOnly = visibleChildren.length > 0 && (!scope || (data?.total === 0 && held.state !== 'error'));
   const showingResults = scope ? !!data : !visibleChildren.length;
   useSwitchMotion(children, sectionKey);
   useSwitchMotion(results, showingResults ? `${sectionKey}:${current}:${compact}` : undefined);
@@ -116,23 +120,39 @@ export function ShelfBrowse({ sections, index, location, params, meta, taxonomy,
     {savedViews.dialog}
     <div ref={visibleChildren.length || suggestedTotal ? children : undefined}>
     {visibleChildren.length > 0 && <section className="doc-subsection"><h2 className="doc-section-label">{scope?.scope === 'uncategorized' ? t.docs.categorySuggestions : t.docs.subcategories}</h2>
-      <ul className="doc-subcategories">{visibleChildren.map(child => <li key={child.id}><a href={href('docs', { shelf: shelfKey(shelf, child.id), maturity })}>
-        <Folder size={16} strokeWidth={1.5} aria-hidden="true" /><span>{child.label}</span><small>{t.docs.count(shelfCount(child.counts, maturity))}</small><ChevronRight size={14} /></a></li>)}</ul></section>}
+      <ul className="doc-subcategories" onKeyDown={folderKeys}>{visibleChildren.map(child => {
+        const key = shelfKey(shelf, child.id);
+        const count = shelfCount(child.counts, maturity);
+        const latest = !maturity || count === shelfCount(child.counts) ? child.latest : undefined;
+        const states = maturity ? [maturity] : maturityKeys.filter(state => child.counts[state] > 0);
+        return <li key={child.id}><a href={href('docs', { shelf: key, maturity })}
+          onPointerEnter={event => preview.enter({ group: child, key, anchor: event.currentTarget }, event)}
+          onPointerLeave={() => preview.scheduleClose()}
+          onFocus={event => { if (event.currentTarget.matches(':focus-visible')) preview.enter({ group: child, key, anchor: event.currentTarget }, { pointerType: 'mouse', buttons: 0 }); }}
+          onBlur={() => preview.scheduleClose()} onClick={preview.dismiss}>
+          <span className="doc-subcategory-meta"><Folder size={20} strokeWidth={1.5} aria-hidden="true" /><span>{t.docs.count(count)}</span></span>
+          <strong className="doc-subcategory-name">{child.label}</strong>
+          {latest && <span className="doc-subcategory-latest">{t.docs.recentValue(latest)}</span>}
+          {states.length > 0 && <span className="doc-subcategory-states">{states.map(state => <span key={state}>
+            {maturityLabels[state]}{!maturity && ` ${number.format(child.counts[state])}`}
+          </span>)}</span>}
+        </a></li>;
+      })}</ul></section>}
     {scope?.scope === 'category' && suggestedTotal > 0 && <a className="doc-group-link" href={href('docs', { shelf: shelfKey('uncategorized', `suggested:${scope.id}`), maturity })}>
       {t.docs.viewSuggested(suggestedTotal)}<ArrowUpRight size={14} /></a>}
+    <DocDirectoryPreview controller={preview} maturity={maturity} containerRef={children} />
     </div>
-    <section aria-label={scope ? directLabel : undefined}>
+    {!childOnly && <section aria-label={scope ? directLabel : undefined}>
       {scope && <div className="doc-list-heading"><h2 className="doc-section-label">{directLabel}{data && <small>{t.docs.browseCount((current - 1) * docPageSize + 1, Math.min(current * docPageSize, data.total), data.total, data.total > docPageSize, !maturity && !!counts?.settled)}</small>}</h2></div>}
       <div ref={showingResults ? results : undefined}>{scope ?
         held.state === 'error' ? <Failure error={held.error} retry={page.retry} /> : !data ? <Skeleton variant={compact ? 'rows' : 'cards'} count={6} label={t.docs.loadingPage} />
         : data.total ? <DocShelf docs={data.docs} {...shownLocation} list={compact} />
         : scope.scope === 'suggested' ? <Empty page icon={BookOpen} title={t.docs.batchComplete} action={<ArrowLink to={href('docs', { shelf: 'uncategorized', maturity })}>{t.docs.viewOtherUnsorted}</ArrowLink>} />
-        : selected?.children.length && visibleChildren.length ? <p className="doc-empty-note">{t.docs.noDirectDocs}</p>
         : <Empty page icon={maturity ? SearchX : BookOpen} title={maturity ? t.docs.noMaturityMatches : t.docs.noDocs}
           action={maturity && <ArrowLink to={href('docs', { shelf, all: shelf ? undefined : 1 })}>{t.docs.clearMaturity}</ArrowLink>} />
         : !visibleChildren.length && <Empty page icon={SearchX} title={selected ? t.docs.noMatchingDocs : t.docs.emptyCategory}
           action={maturity && selected ? <ArrowLink to={href('docs', { shelf })}>{t.docs.clearMaturity}</ArrowLink> : <ArrowLink to={href('docs')}>{t.docs.backShelf}</ArrowLink>} />}</div>
       {!!data?.total && <DocPagination total={data.total} location={shownLocation} />}
-    </section>
+    </section>}
   </>;
 }

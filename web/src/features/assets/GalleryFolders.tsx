@@ -1,9 +1,10 @@
 import { Fragment, useRef } from 'react';
-import type { KeyboardEvent } from 'react';
 import { ChevronRight, Folder, FolderOpen } from 'lucide-react';
 import type { AssetItem, TaxNode } from '@contract';
 import { number, t } from '../../i18n';
 import { CategoryPreviewPopover, useCategoryPreview } from '../../shared/CategoryPreviewPopover';
+import { folderKeys } from '../../shared/folderKeys';
+import { ContactImage } from '../../shared/previews';
 import { pointerDropLabel, usePointerDrop } from '../../shared/pointerDrag';
 import { categoryPath, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { CategoryIndex } from '../../shared/taxonomy';
@@ -23,31 +24,9 @@ export function GalleryPath({ category, categories, params }: {
   </span>;
 }
 
-function folderKeys(event: KeyboardEvent<HTMLElement>) {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
-  const link = event.target;
-  if (!(link instanceof HTMLAnchorElement)) return;
-  if (event.key === ' ') {
-    event.preventDefault();
-    if (!event.repeat) link.click();
-    return;
-  }
-  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
-  const links = [...event.currentTarget.querySelectorAll('a')];
-  const index = links.indexOf(link);
-  const columns = links.findIndex(item => item.offsetTop !== links[0].offsetTop);
-  const stride = columns < 0 ? links.length : columns;
-  const next = { ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index - stride, ArrowDown: index + stride,
-    Home: 0, End: links.length - 1 }[event.key];
-  if (next !== undefined && links[next]) {
-    event.preventDefault();
-    links[next].focus();
-  }
-}
-
 export function GalleryFolders({ nodes, unsorted, sample, params, drag, onDropAssets, assetsLabel }: {
   nodes: readonly TaxNode[]; unsorted: number; sample?: readonly AssetItem[]; params: URLSearchParams; drag: DragPayload | null;
-  onDropAssets?: (category: string | null, payload: AssetDragPayload) => Promise<void>; assetsLabel: string;
+  onDropAssets?: (category: string | null, payload: AssetDragPayload) => Promise<void>; assetsLabel?: string;
 }) {
   const root = useRef<HTMLElement>(null);
   const preview = useCategoryPreview(!!drag);
@@ -58,24 +37,35 @@ export function GalleryFolders({ nodes, unsorted, sample, params, drag, onDropAs
   function card(node: TaxNode) {
     const { id, label, count } = node;
     const Icon = id === UNCATEGORIZED ? FolderOpen : Folder;
+    const covers: TaxNode['previews'] = [];
+    for (const image of [node.cover, ...node.previews, ...node.children.map(child => child.cover)]) {
+      if (image && !covers.some(cover => cover.path === image.path)) covers.push(image);
+      if (covers.length === 3) break;
+    }
     return <a key={id} className="gallery-folder" href={categoryUrl(params, id)} draggable={false}
-      aria-label={`${label} · ${t.overview.assetCount(count)}`} data-pointer-drop={moving ? id : undefined}
+      aria-label={`${label} · ${t.assets.gallery.folderTotalAccessible(count)}`} data-pointer-drop={moving ? id : undefined}
       onPointerEnter={event => preview.enter({ node, anchor: event.currentTarget }, event)}
       onPointerLeave={event => preview.leave(event.currentTarget)}
       onFocus={event => { if (event.currentTarget.matches(':focus-visible')) preview.enter({ node, anchor: event.currentTarget }); }}
       onBlur={event => preview.leave(event.currentTarget)} onClick={preview.dismiss}>
-      <Icon size={24} strokeWidth={1.5} aria-hidden="true" />
-      <span className="gallery-folder-name">{label}</span>
-      <span className="gallery-folder-count">{number.format(count)}</span>
+      <span className="gallery-folder-art" data-covers={covers.length} aria-hidden="true">
+        {covers.length ? covers.map(image => <span className="gallery-folder-image" key={image.path}>
+          <ContactImage path={image.path} kind="image" mtime={image.mtime} w={320} />
+        </span>) : <Icon size={32} strokeWidth={1.5} />}
+      </span>
+      <span className="gallery-folder-info">
+        <span className="gallery-folder-name">{label}</span>
+        <span className="gallery-folder-count">{t.assets.gallery.folderTotal(count)}</span>
+      </span>
       {moving && <span className="category-drop-label" data-pointer-feedback>{pointerDropLabel({ action: 'rehome', target: label, count: moving.count })}</span>}
     </a>;
   }
   return <>
-    <nav className="gallery-folders" aria-label={t.assets.gallery.folders} ref={root} data-pointer-zone="" onKeyDown={folderKeys}
+    <nav className="gallery-folders" aria-label={t.assets.gallery.folders} ref={root} data-pointer-zone=""
       onFocus={event => { if (event.target.closest('[data-category-preview]')) preview.keepOpen(); }}
       onBlur={event => { if (event.target.closest('[data-category-preview]')) preview.scheduleClose(); }}>
       <h2>{t.assets.gallery.folders} <span>{number.format(nodes.length + Number(unsorted > 0))}</span></h2>
-      <div className="gallery-folder-grid">
+      <div className="gallery-folder-grid" onKeyDown={folderKeys}>
         {nodes.map(card)}
         {unsorted > 0 && card({ id: UNCATEGORIZED, label: t.assets.shared.unsorted, count: unsorted,
           children: [], note: '', suggested: 0, oversized: false, cover: null,
@@ -84,6 +74,6 @@ export function GalleryFolders({ nodes, unsorted, sample, params, drag, onDropAs
       </div>
       <CategoryPreviewPopover controller={preview} onSelect={entry => { window.location.hash = categoryUrl(params, entry.id); }} />
     </nav>
-    <h2>{assetsLabel}</h2>
+    {assetsLabel && <h2>{assetsLabel}</h2>}
   </>;
 }

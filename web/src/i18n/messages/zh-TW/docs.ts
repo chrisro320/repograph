@@ -105,7 +105,6 @@ export const docs = {
   loadingPage: "讀取這一頁文件…",
   batchComplete: "這批建議已處理完畢",
   viewOtherUnsorted: "查看其他待分類文件",
-  noDirectDocs: "本層無直接文件。",
   noMaturityMatches: "沒有符合此成熟度的文件",
   noDocs: "目前沒有文件",
   clearMaturity: "清除成熟度篩選",

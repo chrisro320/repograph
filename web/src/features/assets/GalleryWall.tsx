@@ -766,9 +766,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       <div className="gallery-folder-region" ref={folderRegion}>{folders}</div>
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label={t.assets.wall.loadingAssets} />)}
       {page && !plates && planned && <Empty page icon={SearchX} title={t.assets.gallery.noMatchingPlan(planLabel)} />}
-      {page && !plates && !planned && (folders && query.descendants === false
-        ? <p className="muted">{t.assets.gallery.noDirectAssets}</p>
-        : medialess
+      {page && !plates && !planned && !(folders && query.descendants === false) && (medialess
         ? <Empty page icon={Images} title={t.assets.wall.thisProjectHasNoImagesOrMediaFiles} action={<ArrowLink to={href('tree')}>{t.assets.wall.browseProjectStructure}</ArrowLink>}>
           {medialess.ignored > 0 && t.assets.gallery.ignoredFolders(medialess.ignored)}</Empty>
         : tagClearHref

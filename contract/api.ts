@@ -1278,7 +1278,7 @@ export interface DocShelfCategory {
   id: string;
   label: string;
   direct: DocMaturityCounts; // directly assigned non-unit documents only
-  latest?: string; // latest title in a top-level category or its descendants
+  latest?: string;
 }
 /** GET /api/docs/shelves */
 export interface DocShelves {

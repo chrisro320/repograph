@@ -1,19 +1,28 @@
 import { useId } from 'react';
 import { t } from '../../i18n';
 import type { ReactNode } from 'react';
+import type { FileKind } from '@contract';
 import { SlidersHorizontal } from 'lucide-react';
 import { ArrowLink, Button, PanelHeading } from '../../design/ui';
 import { href } from '../../routes';
+import { RadarFileVisual } from './RadarMedia';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
 
 export const exactBytes = (value: number) => t.hygiene.dynamic.bytes(value);
 
-export function PathLabel({ path, noise }: { path: string; noise?: boolean }) {
+export function PathLabel({ path, noise, kind, directory, name, secondary, thumbnail }: {
+  path: string; noise?: boolean; kind?: FileKind; directory?: boolean; name?: string; secondary?: ReactNode; thumbnail?: boolean;
+}) {
   const i = path.lastIndexOf('/');
-  return <span className="radar-path-label" title={path}>
-    <code>{path.slice(i + 1) || t.hygiene.text.projectRoot}</code>
-    <span className="radar-parent">{noise && <span className="radar-noise-tag">{t.hygiene.text.noise}</span>}{i >= 0 ? <code>{path.slice(0, i + 1)}</code> : t.hygiene.text.projectRoot}</span>
+  const filename = path.slice(i + 1) || t.hygiene.text.projectRoot;
+  return <span className="radar-path-label">
+    <RadarFileVisual path={path} kind={kind} directory={directory} thumbnail={thumbnail} />
+    <span className="radar-path-text">
+      <code>{name ?? `${filename}${directory ? '/' : ''}`}</code>
+      <span className="radar-parent">{noise && <span className="radar-noise-tag">{t.hygiene.text.noise}</span>}
+        {name ? <code>{path}</code> : i >= 0 ? <code>{path.slice(0, i + 1)}</code> : t.hygiene.text.projectRoot}{secondary && <> · {secondary}</>}</span>
+    </span>
   </span>;
 }
 

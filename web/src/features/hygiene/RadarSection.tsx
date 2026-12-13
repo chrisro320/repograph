@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../i18n';
 import type { ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -7,7 +7,7 @@ import { useSwitchMotion } from '../../design/motion';
 import { Empty, Panel, PanelHeading } from '../../design/ui';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { number } from '../../shared/format';
-import { selectPage } from './model';
+import { LIST_SIZE, radarCapacity, selectPage } from './model';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
 
@@ -62,13 +62,32 @@ interface ListProps<T> extends Pick<SectionProps, 'header' | 'route'> {
 }
 
 export function RadarSection<T>({ header, report, route, items, identify, title, count, note, filters, scope, isFolder, placeholder, columns, empty, row, detail, detailMotion = true }: ListProps<T>) {
-  const list = selectPage(items, identify, route);
-  const current = { ...route, page: list.page };
+  const [rows, setRows] = useState(LIST_SIZE);
+  const list = selectPage(items, identify, route, rows);
+  const current = { ...route, page: list.page, rows };
   const selected = list.selection === undefined ? null : identify(list.selection);
   const folder = list.selection !== undefined && isFolder?.(list.selection);
   const file = route.section !== 'duplicates';
   const listContent = useRef<HTMLDivElement>(null);
   const panelTop = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const container = listContent.current;
+    const first = container?.querySelector<HTMLElement>('[data-radar-row]');
+    if (!container || !first) return;
+    const measure = () => {
+      const rect = first.getBoundingClientRect();
+      setRows(radarCapacity(window.innerHeight - window.scrollY - rect.top, rect.height));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(first);
+    observer.observe(container.closest('.radar-page')!);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [list.start, items.length, route.section, placeholder, rows]);
   const position = list.selection === undefined ? undefined : list.start + list.items.indexOf(list.selection);
   useSwitchMotion(listContent, `${route.orphan}:${route.noise}:${route.drift}:${route.dir}:${list.page}`);
   useSwitchMotion(panelTop, detailMotion ? selected !== null ? `item:${selected}` : route.selected ? `missing:${route.selected}` : null : undefined);

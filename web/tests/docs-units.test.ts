@@ -76,7 +76,7 @@ test('shelf metadata alone builds the directory, with descendants, unit groups a
   const summary: DocShelves = { counts: { ...none, none: 7, settled: 1 }, recent: [], current: [],
     categories: [
       { id: 'methods', label: '方法', direct: { ...none, none: 1 }, latest: '訪談' },
-      { id: 'methods/field', label: '田野', direct: { ...none, settled: 1 } },
+      { id: 'methods/field', label: '田野', direct: { ...none, settled: 1 }, latest: '田野手札' },
       { id: 'findings', label: '發現', direct: none },
     ], units: { [first.id]: { ...none, none: 2 }, [second.id]: { ...none, none: 1 } },
     removed: { 'old/id': { ...none, none: 1 } }, uncategorized: { ...none, none: 2 },
@@ -86,6 +86,7 @@ test('shelf metadata alone builds the directory, with descendants, unit groups a
     [['方法', 2], ['發現', 0], ['未分類', 2], ['已移除的類別', 1], ['踏查場次', 3], ['照片集', 0]]);
   assert.deepEqual(sections[0].scope, { scope: 'category', id: 'methods' });
   assert.equal(sections[0].latest, '訪談');
+  assert.equal(sections[0].children[0].latest, '田野手札');
   assert.equal(shelfCount(sections[0].counts, 'settled'), 1);
   for (const [parts, expected] of [
     [['category:methods', 'category:methods/field'], { scope: 'category', id: 'methods/field' }],

@@ -441,8 +441,13 @@ impl Index {
                 shelves.units.entry(&unit.id).or_default()
             } else if let Some(id) = entry.category {
                 if let Some(&index) = indices.get(id) {
-                    let root = id.split_once('/').map_or(index, |(root, _)| indices[root]);
-                    shelves.categories[root].latest.get_or_insert_with(|| self.docs.title(&f.path).unwrap());
+                    let mut current = index;
+                    while shelves.categories[current].latest.is_none() {
+                        let category = &mut shelves.categories[current];
+                        category.latest = self.docs.title(&f.path);
+                        let Some((parent, _)) = category.id.rsplit_once('/') else { break };
+                        current = indices[parent];
+                    }
                     &mut shelves.categories[index].direct
                 } else {
                     shelves.removed.entry(id).or_default()
@@ -569,8 +574,8 @@ mod shelf_tests {
         let root = tmp.path();
         fs::write(root.join("repograph.toml"), r#"
             [taxonomy]
-            docs = [{id="notes",label="筆記"},{id="notes/field",label="觀察"},{id="manual",label="指引"}]
-            rules = [{scope="docs",glob="leaf*.md",category="notes/field"}, {scope="docs",glob="note*.md",category="notes"}]
+            docs = [{id="notes",label="筆記"},{id="notes/field",label="觀察"},{id="notes/field/site",label="測站"},{id="manual",label="指引"}]
+            rules = [{scope="docs",glob="leaf*.md",category="notes/field/site"}, {scope="docs",glob="note*.md",category="notes"}]
         "#).unwrap();
         for name in (0..52).map(|n| format!("note-{n:02}.md"))
             .chain(["leaf.md".into(), "pending.md".into(), "removed.md".into()]) {
@@ -596,8 +601,11 @@ mod shelf_tests {
         assert_eq!(shelves.categories[0].latest, Some("leaf.md"));
         assert_eq!(shelves.categories[0].direct.none, 51);
         assert_eq!(shelves.categories[0].direct.archived, 1);
-        assert_eq!(shelves.categories[1].direct.none, 1);
-        assert!(shelves.categories[2].latest.is_none());
+        assert_eq!(shelves.categories[1].latest, Some("leaf.md"));
+        assert_eq!(shelves.categories[1].direct.none, 0);
+        assert_eq!(shelves.categories[2].latest, Some("leaf.md"));
+        assert_eq!(shelves.categories[2].direct.none, 1);
+        assert!(shelves.categories[3].latest.is_none());
         assert_eq!(shelves.uncategorized.none, 1);
         assert_eq!(shelves.removed["gone"].none, 1);
         assert_eq!(shelves.suggestions["notes"].none, 1);

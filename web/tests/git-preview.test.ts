@@ -44,7 +44,7 @@ test('history previews use log data after dwell or keyboard focus, never load di
   second.cached_summary = 'Saved only <img src="invalid">';
   const summary = await mock.gitSummary();
   const logs = t.mock.method(api, 'gitLog', async (query: Parameters<typeof api.gitLog>[0]) =>
-    query?.scope || query?.q ? mock.gitLog(query) : log);
+    query?.scope || query?.q || query?.skip ? mock.gitLog(query) : log);
   t.mock.method(api, 'gitSummary', async () => summary);
   const unexpected = (['gitDiff', 'gitCommit', 'gitNote', 'explainCommit'] as const).map(name =>
     t.mock.method(api, name, async () => { throw new Error(name); }));
@@ -113,7 +113,8 @@ test('history previews use log data after dwell or keyboard focus, never load di
   };
   await renderRoute();
   assert.equal(mount.querySelectorAll('a[data-git="commit"]')[0].querySelectorAll('[data-git-parent-lane]').length, 2);
-  assert.match(mount.querySelector('[data-git="older"]')!.getAttribute('href')!, /scope=all/);
+  assert.equal(mount.querySelector('[data-git="older"]'), null);
+  assert.equal(mount.querySelectorAll('a[data-git="commit"]').length, (await mock.gitLog({ scope: 'all' })).commits.length);
   const search = mount.querySelector('input')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(search, 'review');
@@ -126,22 +127,36 @@ test('history previews use log data after dwell or keyboard focus, never load di
   assert.equal(mount.querySelector('[data-git-lane]'), null);
   assert.match(mount.querySelector('a[data-git="commit"]')!.getAttribute('href')!, /scope=all&q=review/);
   assert.equal(mount.querySelector('.git-filtered a')!.getAttribute('href'), '#/git?scope=all');
+  win.location.hash = '#/git';
+  await renderRoute();
+  const older = mount.querySelector('[data-git="older"]')!;
+  await act(async () => { older.focus(); older.click(); });
+  const appended = mount.querySelectorAll('a[data-git="commit"]');
+  assert.deepEqual([...appended].map(row => row.getAttribute('data-sha')), (await mock.gitLog()).commits.map(row => row.sha));
+  assert.equal(doc.activeElement, appended[2]);
+  assert.equal(mount.querySelector('[data-git="older"]'), null);
   assert.deepEqual(unexpected.map(method => method.mock.callCount()), [0, 0, 0, 0]);
 });
 
 test('an explicitly saved explanation invalidates history previews and the detail note together', async () => {
   const { api } = await import('../src/api/fetch');
+  const { mockLog } = await import('../src/api/mock/gitHistory');
   let saved = false;
-  const state = createApiState({ ...api, gitLog: async () => ({ commits: [], has_more: false, branches: [], lanes: [] }),
-    gitNote: async () => null, explainCommit: async () => { saved = true; } });
-  const query = { skip: 6, limit: 6 };
+  const state = createApiState({ ...api, gitLog: async query => {
+    const log = mockLog(query);
+    return { ...log, commits: log.commits.map(commit => ({ ...commit, cached_summary: saved ? 'Saved note' : null })) };
+  }, gitNote: async () => null, explainCommit: async () => { saved = true; } });
+  const query = { skip: 0, limit: 2 };
   await state.loadRead('gitLog', [query]);
-  await state.loadRead('gitNote', ['abc']);
+  const [first] = (await state.loadHistory(query)).pages[0].commits;
+  assert.equal(first.cached_summary, null);
+  await state.loadRead('gitNote', [first.sha]);
   assert.ok(state.cachedRead('gitLog', [query]));
-  assert.equal(state.cachedRead('gitNote', ['abc']), null);
+  assert.equal(state.cachedRead('gitNote', [first.sha]), null);
   assert.equal(saved, false);
-  await state.api.explainCommit('abc', { plugin: 'test', revision: '1' }, () => {}, new AbortController().signal);
+  await state.api.explainCommit(first.sha, { plugin: 'test', revision: '1' }, () => {}, new AbortController().signal);
   assert.equal(saved, true);
   assert.equal(state.cachedRead('gitLog', [query]), undefined);
-  assert.equal(state.cachedRead('gitNote', ['abc']), undefined);
+  assert.equal((await state.loadHistory(query)).pages[0].commits[0].cached_summary, 'Saved note');
+  assert.equal(state.cachedRead('gitNote', [first.sha]), undefined);
 });

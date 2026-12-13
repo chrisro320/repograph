@@ -73,11 +73,19 @@
 :where(.gallery-feature) .gallery-folder-region { display: flow-root; }
 :where(.gallery-feature) .gallery-folder-region h2 { font: 600 var(--sm)/1.5 var(--font-ui); margin: 0 0 var(--space-2); }
 :where(.gallery-feature) .gallery-folders { margin-block-end: var(--space-4); }
-:where(.gallery-feature) .gallery-folders h2 span, :where(.gallery-feature) .gallery-folder-count { color: var(--muted); font-size: var(--xs); font-weight: 400; font-variant-numeric: tabular-nums; }
-:where(.gallery-feature) .gallery-folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: var(--space-2); }
-:where(.gallery-feature) .gallery-folder { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); min-block-size: 48px; padding: var(--space-2) var(--space-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius); }
-:where(.gallery-feature) .gallery-folder > svg { color: var(--accent); fill: var(--accent-wash); }
-:where(.gallery-feature) .gallery-folder-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--body)/1.4 var(--font-ui); }
+:where(.gallery-feature) .gallery-folders h2 span { color: var(--muted); font-size: var(--xs); font-weight: 400; font-variant-numeric: tabular-nums; }
+:where(.gallery-feature) .gallery-folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: var(--space-2); }
+:where(.gallery-feature) .gallery-folder { position: relative; display: grid; grid-template-columns: min(40%, 8rem) minmax(0, 1fr); align-items: stretch; gap: var(--space-3); min-block-size: 120px; padding: var(--space-2); background: var(--surface); border: 1px solid var(--line); border-radius: var(--card-radius); }
+:where(.gallery-feature) .gallery-folder-art { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-inline-size: 0; block-size: 102px; overflow: hidden; border-radius: var(--radius); background: var(--wash); color: var(--muted); place-items: center; }
+:where(.gallery-feature) .gallery-folder-art[data-covers='2'], :where(.gallery-feature) .gallery-folder-art[data-covers='3'] { grid-template-columns: 2fr 1fr; gap: 2px; }
+:where(.gallery-feature) .gallery-folder-art[data-covers='3'] { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+:where(.gallery-feature) .gallery-folder-art[data-covers='3'] > :first-child { grid-row: span 2; }
+:where(.gallery-feature) .gallery-folder-image { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; align-self: stretch; justify-self: stretch; min-inline-size: 0; min-block-size: 0; overflow: hidden; container-type: size; }
+:where(.gallery-feature) .gallery-folder-image > img { display: block; inline-size: var(--still-inline, 100%); block-size: var(--still-block, 100%); object-fit: contain; background: var(--still-ground, none); }
+:where(.gallery-feature) .gallery-folder-image > .contact-missing { min-block-size: 0; inline-size: 100%; block-size: 100%; }
+:where(.gallery-feature) .gallery-folder-info { display: flex; flex-direction: column; justify-content: center; align-items: start; gap: var(--space-1); min-inline-size: 0; padding-block: var(--space-1); }
+:where(.gallery-feature) .gallery-folder-name { font: 600 var(--body)/1.4 var(--font-ui); overflow-wrap: anywhere; }
+:where(.gallery-feature) .gallery-folder-count { color: var(--muted); font: 400 var(--sm)/1.4 var(--font-ui); font-variant-numeric: tabular-nums; }
 :where(.gallery-feature) .gallery-folder:is(:hover, :focus-visible) { background: var(--wash); border-color: var(--line-strong); color: var(--accent); }
 :where(.gallery-feature) .gallery-folder:focus-visible { outline-offset: -2px; }
 :where(.gallery-feature) .gallery-folder[data-pointer-over] { background: var(--ok-wash); outline: 2px dashed var(--ok); outline-offset: -2px; }

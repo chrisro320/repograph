@@ -2,7 +2,7 @@ import { hashKey } from '@tanstack/query-core';
 import type { QueryObserverResult } from '@tanstack/query-core';
 import type { CatalogPage } from './cache';
 import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import type { AssetQuery, ReadArgs, ReadData, ReadMethod } from './client';
+import type { AssetQuery, LogQuery, ReadArgs, ReadData, ReadMethod } from './client';
 import { state } from './runtime';
 
 export type { CatalogPage } from './cache';
@@ -35,6 +35,19 @@ export function useRead<M extends ReadMethod>(name: M, args: ReadArgs<M> | null)
   const result = useResult(observer);
   const retry = useCallback(() => { void observer?.refetch({ cancelRefetch: false }); }, [observer]);
   return { resource: resource<ReadData<M>>(result), retry, fetching: result?.isFetching ?? false };
+}
+
+export function useGitHistory(query: LogQuery) {
+  const key = hashKey([query]);
+  const observer = useMemo(() => state.history(query), [key]);
+  const result = useResult(observer)!;
+  const pages = result.data?.pages;
+  const data = useMemo(() => pages && {
+    ...pages[0], commits: pages.flatMap(page => page.commits), has_more: pages.at(-1)!.has_more,
+  }, [pages]);
+  const retry = useCallback(() => { void observer.refetch({ cancelRefetch: false }); }, [observer]);
+  const more = useCallback(() => { void observer.fetchNextPage({ cancelRefetch: false }); }, [observer]);
+  return { data, error: result.error, fetching: result.isFetching, retry, more };
 }
 
 export function useCatalogRevision() {

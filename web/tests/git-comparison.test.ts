@@ -30,10 +30,9 @@ test('historical and dirty-worktree comparisons read four real images from their
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(3000);
   const { sha } = contourCommit;
-  const first = await api.gitLog({ limit: HISTORY_LIMIT, skip: 0 });
-  assert.equal(first.has_more, true);
-  const second = await api.gitLog({ limit: HISTORY_LIMIT, skip: HISTORY_LIMIT });
-  assert.ok(second.commits.some(commit => commit.sha === sha));
+  const history = await api.gitLog({ limit: HISTORY_LIMIT, skip: 0 });
+  assert.equal(history.has_more, false);
+  assert.ok(history.commits.some(commit => commit.sha === sha));
   const historical = await api.gitDiff(contourPath, sha);
   const [{ path: workingPath, staged }] = (await api.gitStatus()).changes;
   assert.equal(staged, false);

@@ -30,10 +30,15 @@ export function paginate<T>(items: readonly T[], requested: number, size: number
   return { items: items.slice(start, start + size), start, page, pages, total: items.length };
 }
 
-export function selectPage<T>(items: readonly T[], key: (item: T) => string, route: RadarRoute) {
-  const index = route.selected === null ? -1 : items.findIndex(item => key(item) === route.selected);
-  const visible = paginate(items, index < 0 ? route.page : 1 + Math.floor(index / LIST_SIZE), LIST_SIZE);
-  const selection = route.selected === null ? visible.items[0] : index < 0 ? undefined : items[index];
+export function radarCapacity(available: number, rowHeight: number) {
+  return rowHeight > 0 ? Math.max(LIST_SIZE, Math.floor(available / rowHeight)) : LIST_SIZE;
+}
+
+export function selectPage<T>(items: readonly T[], key: (item: T) => string, route: RadarRoute, size = LIST_SIZE) {
+  const start = (route.page - 1) * (route.rows ?? LIST_SIZE);
+  const index = route.selected === null ? start : items.findIndex(item => key(item) === route.selected);
+  const visible = paginate(items, 1 + Math.floor((index < 0 ? start : index) / size), size);
+  const selection = route.selected === null ? items[start] ?? visible.items[0] : items[index];
   return { ...visible, selection };
 }
 

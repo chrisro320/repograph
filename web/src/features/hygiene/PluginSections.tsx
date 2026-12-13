@@ -7,6 +7,7 @@ import { useSwitchMotion } from '../../design/motion';
 import { DetailHeading, Facts, PathHeading, PathLabel, PathLinks } from './evidence';
 import { DETAIL_SIZE, groupFindings, paginate } from './model';
 import type { FindingSource } from './model';
+import { RadarImagePreview, radarImage } from './RadarMedia';
 import { Pager, RadarSection } from './RadarSection';
 import type { SectionProps } from './RadarSection';
 import { radarHref } from './route';
@@ -40,6 +41,7 @@ function FindingEvidence({ source, route }: { source: FindingSource; route: Rada
   const list = useRef<HTMLOListElement>(null);
   useSwitchMotion(list, `${findings.page}`);
   return <><PathHeading label={t.hygiene.text.pluginHealth} path={source.path} />
+    {radarImage(source.path) && <RadarImagePreview key={source.path} path={source.path} />}
     <Facts entries={[[t.hygiene.text.mostSevere, severityLabel[source.worst]], [t.hygiene.text.sourcePlugin, t.hygiene.dynamic.list(source.plugins)]]} />
     <DetailHeading count={t.hygiene.dynamic.findings(findings.total)}>{t.hygiene.text.goToIssue}</DetailHeading>
     <ol ref={list} className="radar-reference-list" start={findings.start + 1} data-radar-refs>

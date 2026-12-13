@@ -45,7 +45,12 @@ function docShelves(): DocShelves {
       if (doc.suggestion?.category) (summary.suggestions[doc.suggestion.category] ??= emptyCounts())[key]++;
     } else if (byId.has(doc.category)) {
       byId.get(doc.category)!.direct[key]++;
-      byId.get(doc.category.split('/')[0])!.latest ??= doc.title;
+      let category = byId.get(doc.category);
+      while (category && category.latest === undefined) {
+        category.latest = doc.title;
+        const slash = category.id.lastIndexOf('/');
+        category = slash < 0 ? undefined : byId.get(category.id.slice(0, slash));
+      }
     } else (summary.removed[doc.category] ??= emptyCounts())[key]++;
   }
   return summary;

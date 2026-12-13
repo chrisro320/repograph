@@ -15,6 +15,7 @@ export interface RadarRoute {
   drift: DriftFilter;
   dir: string;
   page: number;
+  rows?: number;
   selected: string | null;
   detailPage: number;
 }
@@ -37,6 +38,7 @@ export function readRoute(params: URLSearchParams, fallback: Section = 'broken')
     drift: drift === 'confirmed' || drift === 'possible' ? drift : 'all',
     dir: section === 'hotspots' ? params.get('dir') ?? selected?.slice(0, Math.max(0, selected.lastIndexOf('/'))) ?? '' : '',
     page: positivePage(params.get('page')), selected, detailPage: positivePage(params.get('detailPage')),
+    ...(params.has('rows') && { rows: positivePage(params.get('rows')) }),
   };
 }
 
@@ -54,6 +56,7 @@ export function radarHref(current: RadarRoute, to: Destination) {
     orphan: next.section === 'orphans' ? next.orphan : null,
     drift: next.section === 'drift' && next.drift !== 'all' ? next.drift : null,
     dir: next.section === 'hotspots' && next.dir ? next.dir : null,
-    page: next.page > 1 ? next.page : null, selected: next.selected, detailPage: next.detailPage > 1 ? next.detailPage : null,
+    page: next.page > 1 ? next.page : null, rows: next.page > 1 ? next.rows : null,
+    selected: next.selected, detailPage: next.detailPage > 1 ? next.detailPage : null,
   });
 }

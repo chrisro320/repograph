@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, FolderGit2, GitBranch, GitCommitHorizontal, GitMerge, Search } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, FolderGit2, GitBranch, GitCommitHorizontal, GitMerge, Search } from 'lucide-react';
 import type { GitLog, GitSummary } from '@contract';
-import { useHeld, useRead } from '../../api/hooks';
+import { useGitHistory, useHeld, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
 import { Empty, PageHeading, Panel, PanelHeading } from '../../design/ui';
 import { fullDate, shortDate, t } from '../../i18n';
@@ -58,16 +58,41 @@ function HistoryControls({ route, branches, repo }: { route: HistoryLocation; br
   </form>;
 }
 
-function Timeline({ data, route, head }: { data: GitLog; route: HistoryLocation; head?: string }) {
+function Timeline({ data, route, head, request }: {
+  data: GitLog; route: HistoryLocation; head?: string; request: ReturnType<typeof useGitHistory>;
+}) {
   const { trigger, preview } = useCommitPreview(data.commits);
-  const graph = commitGraph(data);
+  const graph = useMemo(() => commitGraph(data), [data]);
   const { skip, scope, q } = route;
+  const { more, fetching, error, retry } = request;
+  const list = useRef<HTMLOListElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const focusIndex = useRef<number | null>(null);
+  useEffect(() => {
+    if (!button.current || fetching || error || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) more();
+    }, { rootMargin: '0px 0px 400px' });
+    observer.observe(button.current);
+    return () => observer.disconnect();
+  }, [more, fetching, error, data]);
+  useLayoutEffect(() => {
+    if (focusIndex.current === null || fetching) return;
+    const row = list.current?.children[focusIndex.current];
+    if (row && (document.activeElement === button.current || document.activeElement === document.body)) {
+      row.querySelector('a')?.focus();
+    }
+    focusIndex.current = null;
+  }, [data, fetching]);
   return <><header className="git-section-title"><h2>{graph ? t.git.commitGraph : t.git.searchResults}</h2>{data.commits.length > 0 &&
     <small>{t.git.commitRange(skip + 1, skip + data.commits.length)}</small>}</header>
     {q && <p className="git-filtered">{t.git.flatMatches} <a href={gitHref({ scope })}>{t.git.clearSearch}</a></p>}
+    {skip > 0 && data.commits.length > 0 && <nav className="git-pages" aria-label={t.git.commitPages}>
+      <a data-git="newer" href={gitHref({ skip: Math.max(0, skip - HISTORY_LIMIT), scope, q })}><ArrowUp size={16} aria-hidden="true" />{t.git.newerCommits}</a>
+    </nav>}
     {data.commits.length === 0 ? <Empty title={skip ? t.git.noCommitsPage : q ? t.git.noMatches : t.git.noCommits}>
       {skip > 0 && <a className="arrow-link" href={gitHref({ scope, q })}>{t.git.latestCommits}</a>}</Empty> :
-      <ol className="git-timeline">{data.commits.map((c, i) => {
+      <ol className="git-timeline" ref={list}>{data.commits.map((c, i) => {
         const time = new Date(c.date);
         const refs = c.decorations ? c.decorations.split(', ') : [];
         return <li key={c.sha}>
@@ -91,10 +116,14 @@ function Timeline({ data, route, head }: { data: GitLog; route: HistoryLocation;
         </li>;
       })}</ol>}
     {preview}
-    {(skip > 0 || data.has_more) && <nav className="git-pages" aria-label={t.git.commitPages}>
-      {skip > 0 && <a data-git="newer" href={gitHref({ skip: Math.max(0, skip - HISTORY_LIMIT), scope, q })}><ArrowLeft size={16} aria-hidden="true" />{t.git.newerCommits}</a>}
-      {data.has_more && <a data-git="older" href={gitHref({ skip: skip + HISTORY_LIMIT, scope, q })}>{t.git.olderCommits}<ArrowRight size={16} aria-hidden="true" /></a>}
-    </nav>}
+    {error ? <Pending resource={{ state: 'error', error }} retry={retry} label={t.git.loadingTimeline} />
+      : data.has_more && <div className="git-pages">
+        <button ref={button} className="button quiet" type="button" data-git="older" aria-disabled={fetching} onClick={() => {
+          if (fetching) return;
+          focusIndex.current = data.commits.length;
+          more();
+        }}>{fetching ? t.git.loadingTimeline : t.git.olderCommits}<ArrowDown size={16} aria-hidden="true" /></button>
+      </div>}
   </>;
 }
 
@@ -117,13 +146,12 @@ function BranchInfo({ summary, route }: { summary: GitSummary; route: HistoryLoc
 
 export function History({ route, returnPoint }: { route: HistoryLocation; returnPoint: RefObject<HistoryReturn | null> }) {
   const summary = useRead('gitSummary', []);
-  const log = useRead('gitLog', [logQuery(route)]);
-  const held = useHeld(log.resource.state === 'ready' ? { state: 'ready', data: { log: log.resource.data, route } } : log.resource);
-  const shown = held.state === 'ready' && held.data.route.scope === route.scope && held.data.route.q === route.q ? held.data : null;
+  const log = useGitHistory(logQuery(route));
+  const held = useHeld(log.data ? { state: 'ready', data: log.data.branches } : { state: 'loading' });
   const repo = summary.resource.state === 'ready' ? summary.resource.data : null;
   const page = useRef<HTMLElement>(null);
   const timeline = useRef<HTMLDivElement>(null);
-  const shownKey = shown && gitHref(shown.route);
+  const shownKey = log.data && gitHref(route);
   const handled = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (!shownKey || handled.current === shownKey) return;
@@ -144,12 +172,12 @@ export function History({ route, returnPoint }: { route: HistoryLocation; return
     ? t.git.statusSummary(repo.changed, repo.untracked) : t.git.noUncommitted].filter(Boolean).join(' · ') : t.git.projectVersion;
   return <><section ref={page} className="work-main git-view" id="git-start">
     <PageHeading name={status} title={t.git.title} tools={
-      <a data-git="worktree" href={gitHref({ ...(shown?.route ?? route), rev: WORKTREE })} className="button quiet"><FolderGit2 size={16} aria-hidden="true" />
+      <a data-git="worktree" href={gitHref({ ...route, rev: WORKTREE })} className="button quiet"><FolderGit2 size={16} aria-hidden="true" />
         {t.git.uncommittedChanges}<ArrowRight size={14} aria-hidden="true" /></a>
     } />
-    <HistoryControls route={route} branches={held.state === 'ready' ? held.data.log.branches : []} repo={repo} />
-    <div ref={shown ? timeline : undefined} aria-busy={log.fetching}>{shown ? <Timeline data={shown.log} route={shown.route} head={repo?.head?.sha} />
-      : <Pending resource={held.state === 'ready' ? { state: 'loading' } : held} retry={log.retry} label={t.git.loadingTimeline} />}</div></section>
-    <Panel label={t.git.branchInfo} className="git-view git-panel">{summary.resource.state === 'ready' ? <BranchInfo summary={summary.resource.data} route={shown?.route ?? route} />
+    <HistoryControls route={route} branches={held.state === 'ready' ? held.data : []} repo={repo} />
+    <div ref={log.data ? timeline : undefined} aria-busy={log.fetching}>{log.data ? <Timeline key={shownKey} data={log.data} route={route} request={log} head={repo?.head?.sha} />
+      : <Pending resource={log.error ? { state: 'error', error: log.error } : { state: 'loading' }} retry={log.retry} label={t.git.loadingTimeline} />}</div></section>
+    <Panel label={t.git.branchInfo} className="git-view git-panel">{summary.resource.state === 'ready' ? <BranchInfo summary={summary.resource.data} route={route} />
       : <Pending resource={summary.resource} retry={summary.retry} label={t.git.loadingBranch} />}</Panel></>;
 }

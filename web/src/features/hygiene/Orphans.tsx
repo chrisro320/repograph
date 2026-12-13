@@ -15,6 +15,7 @@ import type { BasketChange } from '../../shared/BasketAction';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { DetailHeading, exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, PathLinks } from './evidence';
 import { DETAIL_SIZE, paginate, partitionOrphans } from './model';
+import { RadarImagePreview } from './RadarMedia';
 import { Pager, RadarSection } from './RadarSection';
 import type { SectionProps } from './RadarSection';
 import { radarHref } from './route';
@@ -34,7 +35,7 @@ export function Orphans(props: SectionProps) {
         {(['silent', 'indirect'] as const).map(key => <a className="select-row" key={key} data-radar-orphan={key} href={radarHref(route, { orphan: key })} aria-current={key === route.orphan ? 'true' : undefined}>
           {key === 'silent' ? t.hygiene.text.noClues : t.hygiene.text.indirectClues} <b data-empty={groups[key].length === 0 ? '' : undefined}>{t.hygiene.dynamic.items(groups[key].length)}</b></a>)}
       </SlidingSelection><NoiseToggle route={route} count={groups.noise} unit={t.hygiene.dynamic.items} /></div>}
-    row={item => <><PathLabel path={item.path} noise={item.noise} />
+    row={item => <><PathLabel path={item.path} noise={item.noise} kind={item.kind} />
       <span className="radar-meta">{route.orphan === 'silent' ? zoneName(zones, item.zone)
         : <>{t.hygiene.dynamic.folderMentions(item.via_dir)}<small>{t.hygiene.dynamic.workingMentions(item.ephemeral_refs)}</small></>}</span>
       <span className="radar-value"><strong>{bytes(item.size)}</strong><small>{kinds[item.kind]}</small></span></>}
@@ -48,6 +49,7 @@ export function Orphans(props: SectionProps) {
 function OrphanFacts({ item, zones, report, children }: { item: Orphan; zones: ReadonlyMap<string, string>; report: Report; children?: ReactNode }) {
   const indirect = item.via_dir > 0 || item.ephemeral_refs > 0;
   return <><PathHeading label={t.hygiene.text.orphanAssets} path={item.path} />
+    {item.kind === 'image' && <RadarImagePreview key={item.path} path={item.path} />}
     <Facts entries={[
       [t.hygiene.text.usage, orphanLabels[indirect ? 'indirect' : 'silent']], [t.hygiene.text.folderReferences, t.hygiene.dynamic.findings(item.via_dir)], [t.hygiene.text.workingReferences, t.hygiene.dynamic.findings(item.ephemeral_refs)],
       [t.hygiene.text.assetType, kinds[item.kind]], [t.hygiene.text.fileSize, <><strong>{bytes(item.size)}</strong><small>{exactBytes(item.size)}</small></>],

@@ -20,6 +20,7 @@ import { duplicateSelection, duplicateThumb, prepareDuplicates, preparedDuplicat
 import type { DuplicateContext, DuplicateCopy, Evidence } from './duplicateData';
 import { DetailHeading, exactBytes } from './evidence';
 import { DETAIL_SIZE, paginate } from './model';
+import { RadarFileVisual, RadarImagePreview } from './RadarMedia';
 import { Pager } from './RadarSection';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
@@ -39,10 +40,10 @@ export function DuplicateEvidence({ group, route, zones, access, position }: Evi
   }, [group, revision, scanVersion]);
   const requested = { group, route, position, data };
   const held = useHeld(data ? { state: 'ready', data: requested } : { state: 'loading' });
-  const shown = held.state === 'ready' ? held.data : requested;
-  const transitioning = shown.group.hash !== group.hash;
+  const transitioning = held.state === 'ready' && held.data.group.hash !== group.hash;
+  const shown = held.state === 'ready' && !transitioning ? held.data : requested;
   const content = useRef<HTMLDivElement>(null);
-  useSwitchMotion(content, held.state === 'ready' ? shown.group.hash : undefined);
+  useSwitchMotion(content, shown.data ? shown.group.hash : undefined);
   return <div ref={held.state === 'ready' ? content : undefined}><DuplicateContent key={shown.group.hash} group={shown.group} route={shown.route} zones={zones}
     access={access} data={shown.data} fresh={!transitioning && fresh} transitioning={transitioning} redraw={redraw} /></div>;
 }
@@ -131,10 +132,11 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
   return <div className="radar-duplicates">
     <PanelHeading kicker={t.hygiene.text.duplicateFiles}>{t.hygiene.dynamic.sameContent(group.paths.length)}</PanelHeading>
     <div className="radar-duplicate-summary">
-      <div className="radar-duplicate-thumb" role="img" aria-label={cover ? t.hygiene.dynamic.thumbnail(cover.name) : data ? t.hygiene.text.noThumbnail : t.hygiene.text.thumbnailPreparing}>
-        {cover?.kind === 'image' || cover?.kind === 'video'
-          ? <ContactImage path={cover.path} kind={cover.kind} mtime={cover.mtime} w={duplicateThumb} eager /> : <Files size={24} aria-hidden="true" />}
-      </div>
+      {fresh && cover?.kind === 'image' ? <RadarImagePreview key={cover.path} path={cover.path} />
+        : <div className="radar-duplicate-thumb" role="img" aria-label={fresh && cover ? t.hygiene.dynamic.thumbnail(cover.name) : data && fresh ? t.hygiene.text.noThumbnail : t.hygiene.text.thumbnailPreparing}>
+          {fresh && cover?.kind === 'video'
+            ? <ContactImage path={cover.path} kind={cover.kind} mtime={cover.mtime} w={duplicateThumb} eager /> : <Files size={24} aria-hidden="true" />}
+        </div>}
       <div className="radar-duplicate-measures">
         <div>{t.hygiene.dynamic.eachSize} <strong title={exactBytes(group.size)}>{bytes(group.size)}</strong></div>
         <div>{t.hygiene.text.wastedSpace} <strong title={exactBytes(group.wasted)}>{bytes(group.wasted)}</strong></div>
@@ -156,6 +158,7 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
               setPicked(previous => { const next = new Set(previous); if (on) next.add(path); else next.delete(path); return next; });
             }} /> : copy?.asset?.protect.length || (!copy?.asset && (copy?.file?.role === 'canonical' || copy?.file?.role === 'production' || copy?.file?.role === 'code'))
             ? <LockKeyhole className="radar-duplicate-lock" aria-label={t.hygiene.text.cannotAddBasket} size={16} /> : <span aria-hidden="true" />}
+          <RadarFileVisual path={path} kind={copy?.asset?.kind ?? copy?.file?.kind ?? undefined} />
           <CopyDetails path={path} copy={copy} keep={path === keep} zones={zones} reviewFields={reviewFields} rejection={rejections.get(path)} />
         </li>;
       })}
@@ -197,11 +200,12 @@ function CopyDetails({ path, copy, keep, zones, reviewFields, rejection }: {
   ].filter(Boolean));
   return <div className="radar-duplicate-location">
     <div className="radar-duplicate-location-head">
-      <strong>{zone ? zoneName(zones, zone) : role ? roles[role] : path.split('/').at(-1)}</strong>
+      <strong>{path.slice(path.lastIndexOf('/') + 1)}</strong>
       {keep && <span className="radar-duplicate-keep">{t.hygiene.text.suggestKeep}</span>}
       {asset?.cleanup === 'to_clean' && <span className="radar-duplicate-in-basket">{t.hygiene.text.inBasket}</span>}
     </div>
     <a className="radar-file-link" href={href('tree', { path, noise: file?.noise ? 1 : null })} title={t.hygiene.dynamic.openLocation(path)}><code>{path}</code></a>
+    {(zone || role) && <p className="radar-duplicate-ref">{zone ? zoneName(zones, zone) : role ? roles[role] : ''}</p>}
     {rejection && <p className="radar-duplicate-reason" role="alert">{rejection}</p>}
     {reasons && <p className="radar-duplicate-reason">{reasons}</p>}
     {!!refs?.length && <p className="radar-duplicate-ref">{[

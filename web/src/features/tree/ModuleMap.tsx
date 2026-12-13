@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
-import { ArrowRight, ChevronRight, FolderTree, Network, SlidersHorizontal } from 'lucide-react';
+import { ArrowRight, ChevronRight, Copy, Ellipsis, FolderTree, LoaderCircle, Network } from 'lucide-react';
 import type { BoundaryRule, Meta, ModuleEdge, ModuleGraph, ModuleNode } from '@contract';
 import { api, UserFacingError } from '../../api';
 import { errorMessage, useHeld, useRead } from '../../api/hooks';
@@ -15,6 +15,7 @@ import { number, t } from '../../i18n';
 import { PendingStatus, useDelayedPending } from '../../shared/PendingStatus';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { canOrganize, requireProjectConfig } from '../../shared/projectConfig';
+import { copyText } from '../../shared/contextMenuSupport';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Failure } from '../../shared/ui';
 import { UndoBar } from '../../shared/UndoBar';
@@ -30,11 +31,37 @@ export function TreeViewSwitch({ modules, scope, docs = false }: { modules: bool
   </SlidingSelection>;
 }
 
-export function TreeDisplay({ children }: { children: ReactNode }) {
+export function TreeDisplay({ children, root, onNotice, actions, busy = false }: {
+  children: ReactNode; root: string; onNotice: (notice: ManageNotice) => void; actions?: (close: () => void) => ReactNode; busy?: boolean;
+}) {
   const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const close = () => {
+    menu.current?.hidePopover();
+    trigger.current?.focus({ preventScroll: true });
+  };
   return <>
-    <Button className="quiet tree-display-trigger" popoverTarget={id}><SlidersHorizontal size={16} aria-hidden="true" />{t.tree.display}</Button>
-    <div className="tree-display-menu" id={id} popover="auto" aria-label={t.tree.displayOptions}>{children}</div>
+    <button ref={trigger} type="button" className="button quiet tree-display-trigger" popoverTarget={id}>
+      {busy ? <LoaderCircle className="spinning" size={16} aria-hidden="true" /> : <Ellipsis size={16} aria-hidden="true" />}{t.tree.more}
+      <span className="visually-hidden" role="status">{busy && t.tree.locatingFile}</span>
+    </button>
+    <div ref={menu} className="tree-display-menu" id={id} popover="auto" role="group" aria-label={t.tree.moreOptions} onKeyDown={event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }}>
+      <div className="tree-menu-actions">
+        {actions?.(close)}
+        {root && <Button className="quiet tree-menu-action" onClick={() => {
+          const copied = copyText(root);
+          close();
+          void copied.then(ok => onNotice({ message: ok ? t.tree.projectRootCopied : t.tree.copyProjectRootFailed, tone: ok ? undefined : 'error', undoable: false }));
+        }}><Copy size={16} aria-hidden="true" />{t.tree.copyProjectRoot}</Button>}
+      </div>
+      <fieldset className="tree-menu-display"><legend>{t.tree.display}</legend>{children}</fieldset>
+    </div>
   </>;
 }
 
@@ -392,7 +419,7 @@ export function ModuleMap({ scope, docs, meta }: { scope?: string; docs: boolean
         <nav className="breadcrumbs" aria-label={t.tree.moduleScope}><a href={moduleHref(undefined, docs)} aria-current={scope ? undefined : 'page'}>{t.tree.allModules}</a>
           {scope && <span><ChevronRight size={14} aria-hidden="true" /><strong aria-current="page" title={scope}>{scopeNode ? moduleLabel(scopeNode) : scope.split('/').at(-1)?.replace(/^group:/, '')}</strong></span>}</nav>
         <TreeViewSwitch modules scope={scope} docs={docs} />
-        <TreeDisplay><label className="toggle"><input type="checkbox" checked={docs} onChange={event => { window.location.hash = moduleHref(scope, event.target.checked); }} />{t.tree.showDocLinks}</label></TreeDisplay>
+        <TreeDisplay root={meta.repo_root} onNotice={setNotice}><label className="toggle"><input type="checkbox" checked={docs} onChange={event => { window.location.hash = moduleHref(scope, event.target.checked); }} />{t.tree.showDocLinks}</label></TreeDisplay>
       </div>
       <ul className="module-legend" aria-label={t.tree.legend}>
         <li><i data-tone="normal" />{t.tree.referenceDirection}</li><li><i data-tone="cycle" />{t.tree.cycle}</li><li><i data-tone="violation" />{t.tree.boundaryViolation}</li>

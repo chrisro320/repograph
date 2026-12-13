@@ -9,6 +9,7 @@ import type { ReactElement } from 'react';
 import type { TaxNode, Taxonomy } from '@contract';
 import type { GalleryCategoryRail as GalleryCategoryRailComponent } from '../src/features/assets/GalleryTaxonomy';
 import type { DocDirectory as DocDirectoryComponent } from '../src/features/docs/DocDirectory';
+import type { ShelfBrowse as ShelfBrowseComponent } from '../src/features/docs/ShelfBrowse';
 import { shelfKey } from '../src/features/docs/groups';
 import { href } from '../src/routes';
 import type { RehomePopover as RehomePopoverComponent } from '../src/features/assets/RehomePopover';
@@ -24,6 +25,7 @@ const doc = win.document;
 let createRoot: typeof createRootFunction;
 let GalleryCategoryRail: typeof GalleryCategoryRailComponent;
 let DocDirectory: typeof DocDirectoryComponent;
+let ShelfBrowse: typeof ShelfBrowseComponent;
 let RehomePopover: typeof RehomePopoverComponent;
 let usePointerDrag: typeof usePointerDragHook;
 let Inbox: typeof InboxComponent;
@@ -75,6 +77,7 @@ before(async () => {
   createRoot = (await import('react-dom/client')).createRoot;
   GalleryCategoryRail = (await import('../src/features/assets/GalleryTaxonomy')).GalleryCategoryRail;
   DocDirectory = (await import('../src/features/docs/DocDirectory')).DocDirectory;
+  ShelfBrowse = (await import('../src/features/docs/ShelfBrowse')).ShelfBrowse;
   RehomePopover = (await import('../src/features/assets/RehomePopover')).RehomePopover;
   usePointerDrag = (await import('../src/shared/pointerDrag')).usePointerDrag;
   Inbox = (await import('../src/features/assets/Inbox')).default;
@@ -207,6 +210,52 @@ test('asset drags keep destination feedback without a general drag instruction',
   assert.equal(mount.querySelector('.category-rail-guide')?.textContent, '');
   assert.equal(mount.querySelector('[data-category-id="props"] [data-pointer-feedback]')?.textContent, '移入「道具」（1 件）');
   assert.ok(mount.querySelector('[data-category-id="props"][data-pointer-drop="props"]'));
+});
+
+test('folder cards show up to three distinct covers, total count and a fallback without asset indices', async () => {
+  const { GalleryFolders } = await import('../src/features/assets/GalleryFolders');
+  const previews = ['one.jpg', 'two.png', 'three.jpg', 'four.jpg'].map(path => ({ path, mtime: 'v1' }));
+  await render(createElement(GalleryFolders, { nodes: [{ ...tree[0], cover: previews[0], previews }, tree[1]],
+    unsorted: 0, params: new URLSearchParams(), drag: null }));
+  const cards = mount.querySelectorAll('.gallery-folder');
+  assert.equal(cards.length, 2);
+  assert.equal(cards[0].querySelector('.gallery-folder-count')?.textContent, '共 8 件');
+  assert.deepEqual([...cards[0].querySelectorAll('img')].map(img => new URL(img.src, win.location.href).searchParams.get('path')),
+    ['one.jpg', 'two.png', 'three.jpg']);
+  assert.ok(cards[1].querySelector('.gallery-folder-art[data-covers="0"] svg'));
+  assert.equal(mount.querySelector('[data-index], [data-plate-path], .gallery-folder-region > h2'), null);
+});
+
+test('document subcategories preserve direct-only results and do not show mismatched latest titles under filters', async t => {
+  const { directorySections } = await import('../src/features/docs/groups');
+  const zero = { discussing: 0, settled: 0, archived: 0, none: 0 };
+  const index = { ...await mock.docShelves(), suggestions: {}, categories: [
+    { id: 'methods', label: '方法', direct: zero },
+    { id: 'methods/mixed', label: '田野', direct: { ...zero, settled: 2, archived: 1 }, latest: '舊版' },
+    { id: 'methods/approved', label: '訪談', direct: { ...zero, settled: 1 }, latest: '提問順序' },
+    { id: 'methods/archive', label: '歷史', direct: { ...zero, archived: 1 }, latest: '原始表單' },
+  ] };
+  const sections = directorySections(index, []);
+  const meta = { ...await mock.meta(), read_only: true };
+  const shelf = shelfKey('', sections[0].id);
+  t.mock.method(transport, 'docPage', async () => ({ docs: [], total: 0, revision: '1' }));
+  const browse = (maturity: 'settled' | null) => createElement(ShelfBrowse, {
+    index, sections, meta, location: { shelf, view: null, maturity }, params: new URLSearchParams({ shelf }),
+    taxonomy: null, accessIssue: null, onNotice() {},
+  });
+  await render(browse(null));
+  const cards = () => [...mount.querySelectorAll('.doc-subcategories a')];
+  assert.equal(cards().length, 3);
+  assert.match(cards()[0].textContent!, /舊版/);
+  await act(async () => root!.render(browse('settled')));
+  for (let i = 0; i < 40 && mount.querySelector('.doc-list-heading'); i++) await act(async () => { await delay(10); });
+  assert.equal(mount.querySelector('.doc-list-heading, .doc-list-row, [role="alert"]'), null);
+  assert.equal(cards().length, 2);
+  assert.equal(cards()[0].querySelector('.doc-subcategory-latest'), null);
+  assert.match(cards()[1].textContent!, /提問順序/);
+  assert.match(cards()[0].getAttribute('href')!, /maturity=settled/);
+  await act(async () => { cards()[0].focus(); cards()[0].dispatchEvent(new win.KeyboardEvent('keydown', { key: 'End', bubbles: true })); });
+  assert.equal(doc.activeElement, cards()[1]);
 });
 
 test('folder navigation is separate from assets; only writable asset, set and selection drags can reclassify', async () => {

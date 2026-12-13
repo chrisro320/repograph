@@ -13,7 +13,7 @@ import type { ManageNotice } from '../../shared/manageNotice';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { Failure } from '../../shared/ui';
 import { UndoBar } from '../../shared/UndoBar';
-import { DetailHeading, PathHeading } from './evidence';
+import { DetailHeading, PathHeading, PathLabel } from './evidence';
 import { DETAIL_SIZE, paginate } from './model';
 import { Pager, RadarSection } from './RadarSection';
 import { radarHref } from './route';
@@ -93,7 +93,7 @@ export function DriftSection({ header, route, meta, rescanning, resource, retry,
       {report.dismissed > 0 && <p>{t.hygiene.dynamic.reviewedDocs(report.dismissed)}</p>}</>}
     columns={[t.app.sections.docs, t.hygiene.text.documentDrift, t.hygiene.text.issueCount]}
     empty={groups.all.length ? t.hygiene.text.noDriftInFilter : report?.complete ? t.hygiene.text.noPendingDocs : t.hygiene.text.checkedNoIssues}
-    row={doc => <><span className="radar-path-label"><strong>{doc.title}</strong><code className="radar-parent">{doc.path}</code></span>
+    row={doc => <><PathLabel path={doc.path} kind="doc" name={doc.title} />
       <span className="radar-meta">{doc.findings.some(f => f.kind !== 'changed_after') ? labels.confirmed : labels.possible}</span>
       <strong className="radar-value">{t.hygiene.dynamic.findings(doc.findings.length)}</strong></>}
     detail={(doc, current) => {
