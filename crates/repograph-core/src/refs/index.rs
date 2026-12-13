@@ -172,6 +172,28 @@ impl RefIndex {
         Ok(result)
     }
 
+    pub(crate) fn project_move(&self, repo: &mut Repo, ordinal: usize, dest: &str) -> Result<()> {
+        let files = &mut repo.inventory_mut().files;
+        anyhow::ensure!(self.lexed.len() == files.len() && ordinal < files.len(), crate::error::conflict(crate::tr!("repair.stale")));
+        let old = std::mem::replace(&mut files[ordinal].path, dest.into());
+        files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        let roots = Roots::new(repo);
+        for file in &repo.files {
+            let Some(tokens) = &self.lexed[file.ordinal] else { continue; };
+            let before = self.outbound_file(&file.path);
+            if before.is_empty() || before.iter().any(|r| r.target.as_ref() == Some(&old)) { continue; }
+            let after = resolve_all(repo, &file.path, tokens, &roots);
+            for r in before.iter().filter(|r| matches!(r.target_type, TargetType::File | TargetType::Dir)) {
+                let pos = after.partition_point(|row| (row.line, row.col) < (r.line, r.col));
+                if after.get(pos) != Some(r) {
+                    return Err(crate::error::invalid(crate::tr!("repair.unresolved", path = r.from, line = r.line)));
+                }
+            }
+        }
+        for (n, file) in repo.inventory_mut().files.iter_mut().enumerate() { file.ordinal = n; }
+        Ok(())
+    }
+
     pub fn scan_cached(repo: &Repo) -> Result<Arc<Self>> {
         Ok(Arc::new(Self::scan_sources(repo, |_| None, super::extracted::cached_edges(repo)?, None, false)?))
     }

@@ -1,0 +1,125 @@
+import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
+import { Undo2 } from 'lucide-react';
+import type { CleanupSkip, DeduplicateInput, DriftReport, HygieneRepairInput, Meta } from '@contract';
+import { api } from '../../api';
+import { errorMessage } from '../../api/hooks';
+import { Button } from '../../design/ui';
+import { t } from '../../i18n';
+import { UndoBar } from '../../shared/UndoBar';
+import type { ManageNotice } from '../../shared/manageNotice';
+import { radarHref } from './route';
+import type { RadarRoute } from './route';
+
+interface Actions {
+  writable: boolean;
+  enabled: boolean;
+  busy: boolean;
+  drift: DriftReport | null;
+  repair(input: HygieneRepairInput): Promise<boolean>;
+  deduplicate(input: DeduplicateInput): Promise<boolean>;
+  undoButton: ReactNode;
+}
+
+const Context = createContext<Actions | null>(null);
+export function useRadarRepairs() {
+  const actions = useContext(Context);
+  return actions ?? { writable: false, enabled: false, busy: false, drift: null, undoButton: null,
+    repair: () => Promise.reject(new Error(t.hygiene.text.catalogUnavailable)),
+    deduplicate: () => Promise.reject(new Error(t.hygiene.text.catalogUnavailable)) };
+}
+
+type Receipt = { id: string; kind: 'trash' | 'tx'; label: string };
+interface State { busy: boolean; history: Receipt[]; notice: ManageNotice | null }
+
+function repairSession(id: string) {
+  let state: State = { busy: false, history: [], notice: null };
+  const subscribers = new Set<() => void>();
+  return {
+    id, snapshot: () => state,
+    subscribe(fn: () => void) { subscribers.add(fn); return () => { subscribers.delete(fn); }; },
+    set(update: Partial<State>) {
+      state = { ...state, ...update };
+      for (const notify of subscribers) notify();
+    },
+  };
+}
+
+let session: ReturnType<typeof repairSession> | undefined;
+const receipt = t.cleanup.receipt;
+function skipped(items: CleanupSkip[]) {
+  if (!items.length) return '';
+  const first = items[0];
+  return ` · ${receipt.skipped(items.length)} · ${first.path} · ${t.cleanup.skipReasons[first.reason]}`;
+}
+
+export function RadarRepairs({ meta, route, ready, drift, retry, children }: {
+  meta: Meta; route: RadarRoute; ready: boolean; drift: DriftReport | null; retry: () => void; children: ReactNode;
+}) {
+  const store = useMemo(() => {
+    if (!session || session.id !== meta.project_session) session = repairSession(meta.project_session);
+    return session;
+  }, [meta.project_session]);
+  const { busy, notice, history } = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
+  const writable = !meta.read_only && meta.catalog_writable;
+  const enabled = writable && ready && !meta.extracts.running;
+  const last = history.at(-1);
+  const canUndo = writable && !!last;
+
+  async function perform(run: () => Promise<{ change?: Receipt; message: string; skips?: CleanupSkip[] }>) {
+    if (!enabled || store.snapshot().busy) return false;
+    const origin = window.location.hash;
+    store.set({ busy: true, notice: null });
+    try {
+      const { change, message, skips = [] } = await run();
+      store.set({ history: change ? [...history, change] : history,
+        notice: { message: message + skipped(skips), undoable: !!change, tone: skips.length || !change ? 'error' : undefined } });
+      if (change && origin === window.location.hash && route.selected) window.location.replace(radarHref(route, { selected: null }));
+      return !!change;
+    } catch (error) {
+      store.set({ notice: { message: errorMessage(error), tone: 'error', undoable: false } });
+      retry();
+      return false;
+    } finally { store.set({ busy: false }); }
+  }
+
+  const repair = (input: HygieneRepairInput) => perform(async () => {
+    const { batch_id } = await api.repairHygiene(input);
+    const message = input.kind === 'broken' ? t.hygiene.text.updatedLink : t.hygiene.text.updatedFormat;
+    return { change: { id: batch_id, kind: 'tx', label: input.path }, message };
+  });
+  const deduplicate = (input: DeduplicateInput) => perform(async () => {
+    const { batch, skipped: skips } = await api.deduplicate(input);
+    return { change: batch ? { id: batch.id, kind: 'trash', label: receipt.moved(batch.items.length) } : undefined,
+      message: batch ? receipt.moved(batch.items.length) : receipt.noneMoved, skips };
+  });
+
+  async function undo() {
+    if (!last || !canUndo || store.snapshot().busy || store.snapshot().history.at(-1) !== last) return;
+    store.set({ busy: true });
+    try {
+      let message = t.hygiene.text.undone;
+      if (last.kind === 'trash') {
+        const result = await api.restoreTrash({ batch_id: last.id });
+        message = result.restored.length ? receipt.restored(result.restored.length) : receipt.noneRestored;
+        if (result.skipped.length) {
+          store.set({ notice: { message: message + skipped(result.skipped), tone: 'error', undoable: true } });
+          return;
+        }
+      } else await api.undoChange(last.id);
+      store.set({ history: history.slice(0, -1), notice: { message, undoable: false } });
+    } catch (error) {
+      store.set({ notice: { message: errorMessage(error), tone: 'error', undoable: true } });
+    } finally { store.set({ busy: false }); }
+  }
+
+  const undoButton = canUndo && !notice?.undoable && <Button className="quiet" data-repair-undo disabled={busy} onClick={() => void undo()}
+    title={`${t.hygiene.text.undoRepair} · ${last.label}`}><Undo2 size={16} aria-hidden="true" />{t.hygiene.text.undoRepair}</Button>;
+  return <Context.Provider value={{ writable, enabled, busy, repair, deduplicate, undoButton, drift }}>
+    {children}
+    <UndoBar notice={notice} canUndo={canUndo && !!notice?.undoable} canJudge={false} undoing={busy}
+      onUndo={() => void undo()} onDismiss={() => store.set({ notice: null })} />
+  </Context.Provider>;
+}
+
+export function RepairUndo() { return useRadarRepairs().undoButton; }

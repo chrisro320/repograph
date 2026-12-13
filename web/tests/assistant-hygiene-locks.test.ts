@@ -62,7 +62,8 @@ before(async () => {
     getAnimations: { value: () => [] }, animate: { value: () => ({ cancel() {} }) },
   });
   transport.meta = async () => transportMeta;
-  transport.tree = async path => ({ path, children: [...assets.keys()].map(name => ({ path: name, type: 'file', kind: 'audio' })) }) as never;
+  transport.tree = async path => ({ path, children: [...assets.keys()].map(name => ({ path: name, type: 'file', kind: 'audio', size: group.size, noise: false })) }) as never;
+  transport.planned = async () => ({ revision: 'r1', items: [] });
   transport.asset = async path => assets.get(path) as never;
   transport.assistantTopics = async () => [topic];
   transport.assistantMessages = async () => records;
@@ -108,7 +109,7 @@ async function click(element: { click(): void }) {
   await act(async () => element.click());
 }
 
-test('all duplicate copies can be selected, unselected, and added to the reversible basket', async () => {
+test('the duplicate basket leaves at least one copy, including when selection changes', async () => {
   const requests: string[][] = [];
   api.patchAssets = async input => {
     requests.push(input.paths);
@@ -119,19 +120,47 @@ test('all duplicate copies can be selected, unselected, and added to the reversi
     access: { revision: 'r1', scanVersion: 0, writable: true, reviewFields: [] }, position: 0,
   }));
   await settle(() => mount.querySelectorAll('input[type=checkbox]').length === 2);
-  await click(button('加入清理籃'));
-  assert.match(mount.textContent!, /請選取副本/);
+  assert.equal(button('加入清理籃').disabled, true);
   const [first, last] = [...mount.querySelectorAll('input[type=checkbox]')];
+  await click(first);
+  assert.equal(last.disabled, true);
   await click(first);
   assert.equal(last.disabled, false);
   await click(last);
-  assert.match(mount.textContent!, /將移入全部副本/);
-  assert.match(mount.textContent!, /4(?:,|，)098 位元組|4(?:,|\.)0(?:0)? KB|4 KB/i);
-  await click(first);
-  assert.doesNotMatch(mount.textContent!, /將移入全部副本/);
-  await click(first);
+  assert.equal(first.disabled, true);
   await click(button('加入清理籃'));
-  assert.deepEqual([...requests[0]].sort(), ['lab/a.ogg', 'lab/b.ogg']);
+  assert.deepEqual(requests, [['lab/b.ogg']]);
+});
+
+test('ambiguous duplicate repair requires a keeper and sends only the other path', async () => {
+  const { RadarRepairs } = await import('../src/features/hygiene/RadarRepairs');
+  const requests: unknown[] = [];
+  api.deduplicate = async input => {
+    requests.push(input);
+    return { batch: null, skipped: [] };
+  };
+  const selected = route.readRoute(new URLSearchParams('section=duplicates'));
+  const screen = (ready: boolean) => createElement(RadarRepairs, {
+    meta: { ...meta, project_session: 'copies' }, route: selected, ready, drift: null, retry() {},
+    children: createElement(DuplicateEvidence, {
+      group, route: selected, zones: new Map(), position: 0,
+      access: { revision: 'r1', scanVersion: 0, writable: true, reviewFields: [] },
+    }),
+  });
+  await render(screen(true));
+  await settle(() => mount.querySelectorAll('.radar-keep-copy').length === 2);
+  const recycle = mount.querySelector<HTMLButtonElement>('.radar-recycle-line button')!;
+  assert.equal(recycle.disabled, true);
+  assert.equal(mount.querySelector('.radar-keeper code'), null);
+  await click(mount.querySelector<HTMLButtonElement>('.radar-keep-copy')!);
+  assert.equal(mount.querySelector('.radar-keeper code')?.textContent, group.paths[0]);
+  assert.equal(mount.querySelectorAll('input[type=checkbox]').length, 1);
+  assert.equal(recycle.disabled, false);
+  await act(async () => root!.render(screen(false)));
+  assert.equal(recycle.disabled, true);
+  await act(async () => root!.render(screen(true)));
+  await click(recycle);
+  assert.deepEqual(requests, [{ hash: group.hash, keep: group.paths[0], paths: [group.paths[1]] }]);
 });
 
 test('a basket rejection appears on the affected duplicate row', async () => {

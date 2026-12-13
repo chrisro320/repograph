@@ -1,5 +1,8 @@
 mod apply;
 mod basket;
+mod deduplicate;
+#[cfg(test)]
+mod deduplicate_tests;
 mod disk;
 mod journal;
 #[cfg(test)]
@@ -15,6 +18,7 @@ mod tx;
 pub use tx::{TxBatch, TxEngine, TxKind, TxOperation};
 pub use apply::apply;
 pub use basket::{patch_many, patch_one};
+pub use deduplicate::{DeduplicateInput, deduplicate};
 pub use plan::plan;
 pub(crate) use protection::{evidence, reasons};
 pub(crate) use trash::held_paths;

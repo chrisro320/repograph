@@ -16,6 +16,7 @@ undo_not_enabled = "undo journal is not enabled"
 unit_move_no_history = "unit moves require an undo journal"
 
 [cleanup]
+duplicate_files = "重複檔案"
 approved = "此資產已通過審閱。"
 backup_failed = "無法備份原檔，已停止交易。"
 backup_missing = "「{path}」的交易備份遺失或已損壞，已停止復原。"
@@ -213,6 +214,16 @@ no_preview = "這種檔案沒有預覽圖。"
 poster_failed = "無法產生影片封面：{error}"
 poster_limit = "video poster exceeds output limit"
 poster_timeout = "video poster timed out"
+
+[repair]
+broken = "修復失效連結"
+format = "更正副檔名"
+stale = "檔案或引用已變更"
+unsafe = "無法安全修改此路徑：{path}"
+unresolved = "無法安全改寫引用：{path}:{line}"
+sidecars = "檔案有關聯的附屬檔案"
+catalog = "無法確定清冊紀錄的歸屬"
+pending = "引用掃描未完成"
 
 [units]
 bad_move_rule = "設定的進入規則無法將單元歸入目的群組"

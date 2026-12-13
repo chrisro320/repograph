@@ -1,0 +1,23 @@
+.radar-broken-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.radar-broken-link .signal-target { min-inline-size: 0; }
+.radar-relink { color: var(--accent); }
+.radar-target-picker { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-2); background: var(--wash); border-radius: var(--radius); }
+.radar-target-search { display: flex; gap: var(--space-2); align-items: center; padding-inline-start: var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface-solid); color: var(--muted); }
+.radar-target-search:focus-within { border-color: var(--accent); }
+.radar-target-search input { min-inline-size: 0; flex: 1; color: var(--ink); background: transparent; padding: 0; border: 0; outline: none; }
+.radar-target-picker code, .radar-target-options strong, .radar-extension-fix { overflow-wrap: anywhere; white-space: normal; }
+.radar-target-options, .radar-extension-fix details > div { max-block-size: min(36vh, 320px); overflow: auto; overscroll-behavior: contain; }
+.radar-target-row { display: flex; align-items: center; }
+.radar-target-row > .select-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; flex: 1; min-inline-size: 0; gap: var(--space-2); align-items: center; text-align: start; border-radius: var(--radius); padding: var(--space-2); color: var(--ink); }
+.radar-target-row > .select-row:is(:hover, :focus-visible) { background: var(--surface-solid); }
+.radar-target-row code { display: block; color: var(--muted); }
+.radar-target-row > .select-row > svg { color: var(--accent); }
+.radar-extension-fix { display: grid; gap: var(--space-2); margin-block-start: var(--space-4); }
+.radar-extension-fix .button { min-inline-size: 0; white-space: normal; flex-wrap: wrap; }
+.radar-extension-fix code { min-inline-size: 0; overflow-wrap: anywhere; }
+.radar-extension-fix summary { cursor: pointer; color: var(--muted); }
+.radar-extension-fix details a { display: block; padding-block: var(--space-1); color: var(--accent); }
+@container (max-width: 340px) {
+  .radar-broken-link { grid-template-columns: minmax(0, 1fr); }
+  .radar-relink { justify-self: end; }
+}

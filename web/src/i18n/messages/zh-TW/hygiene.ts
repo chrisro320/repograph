@@ -2,6 +2,16 @@ import { number } from '../../locale';
 
 export const hygiene = {
   text: {
+    keepCopy: '保留這份',
+    keepSelected: '已選擇保留',
+    relink: '重新連結',
+    linkTarget: '選取連結目標',
+    noTarget: '找不到相符的路徑',
+    fixExtension: '更正副檔名',
+    updatedLink: '已更新連結',
+    updatedFormat: '已更正副檔名',
+    undone: '已復原修正',
+    undoRepair: '復原修正',
     error: '錯誤',
     warning: '警告',
     info: '提示',
@@ -165,6 +175,9 @@ export const hygiene = {
     reviewNotes: '檢視筆記 / 06',
   },
   dynamic: {
+    recycleCopies: (n: number) => `回收 ${number.format(n)} 份副本`,
+    skipCopies: (n: number) => `略過 ${number.format(n)} 份副本`,
+    updateLinks: (n: number) => `同步更新 ${number.format(n)} 處引用`,
     bytes: (n: number) => `${number.format(n)} 位元組`,
     shortFiles: (n: number) => `${number.format(n)} 檔`,
     files: (n: number) => `${number.format(n)} 個檔案`,

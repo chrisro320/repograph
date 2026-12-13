@@ -20,8 +20,10 @@ const none: readonly PluginCheck[] = [];
 function checkStatus(check: PluginCheck) {
   const state = check.state === 'running' ? t.hygiene.text.checking : check.state === 'error' ? check.error ?? t.hygiene.text.checkFailed : t.hygiene.dynamic.checkCompleted(check.findings.length);
   const missing = check.missing_tools.length ? t.hygiene.dynamic.missingTools(t.hygiene.dynamic.list(check.missing_tools)) : '';
-  const Icon = check.state === 'running' ? LoaderCircle : check.state === 'error' || missing ? CircleAlert : CircleCheck;
-  return <span className="signal-check" key={check.id} data-state={missing ? 'error' : check.state} role="status" aria-label={t.hygiene.dynamic.checkStatus(check.name, state, missing)}>
+  const status = check.state === 'running' ? 'running' : check.state === 'error' || missing || check.findings.some(f => f.severity === 'error') ? 'error'
+    : check.findings.length ? 'findings' : 'ready';
+  const Icon = status === 'running' ? LoaderCircle : status === 'ready' ? CircleCheck : CircleAlert;
+  return <span className="signal-check" key={check.id} data-state={status} role="status" aria-label={t.hygiene.dynamic.checkStatus(check.name, state, missing)}>
     <Icon size={16} aria-hidden="true" className={Icon === LoaderCircle ? 'spinning' : undefined} />{check.name}
     {check.state === 'error' ? <span>{state}</span> : <b>{check.findings.length}</b>}{missing && <span>{missing}</span>}
   </span>;

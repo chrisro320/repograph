@@ -114,6 +114,12 @@ static PRINTF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"%[0-9]*[sd]").unw
 pub(super) fn templated(raw: &str) -> bool {
     raw.contains(['<', '>', '{', '}', '*']) || PRINTF.is_match(raw)
 }
+pub(super) fn trim_punctuation(raw: &str) -> &str {
+    raw.trim_end_matches([
+        '.', ',', ';', ':', '!', '?', ')', ']', '\'', '"', '。', '，', '、', '；', '：', '！',
+        '？', '）', '」', '』',
+    ])
+}
 type Resolution = (Option<Arc<str>>, TargetType, Option<String>, bool);
 const PROBE: [&str; 6] = ["ts", "tsx", "js", "jsx", "mjs", "json"];
 
@@ -135,10 +141,7 @@ pub(super) fn resolve(
     let mapped = mapping.is_some_and(|(r, _)| r.prefix != "/");
     let pattern = matches!(kind, RefKind::Pattern(_));
     let raw = if mention || pattern || mapped {
-        raw.trim_end_matches([
-            '.', ',', ';', ':', '!', '?', ')', ']', '\'', '"', '。', '，', '、', '；', '：', '！',
-            '？', '）', '」', '』',
-        ])
+        trim_punctuation(raw)
     } else {
         raw
     };

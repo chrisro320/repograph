@@ -3,6 +3,16 @@ import { conjunction, count, number } from '../../locale';
 
 export const hygiene: Messages['hygiene'] = {
   text: {
+    keepCopy: 'Keep this copy',
+    keepSelected: 'Kept copy',
+    relink: 'Relink',
+    linkTarget: 'Choose link target',
+    noTarget: 'No matching paths',
+    fixExtension: 'Fix extension',
+    updatedLink: 'Link updated',
+    updatedFormat: 'Extension corrected',
+    undone: 'Repair undone',
+    undoRepair: 'Undo repair',
     error: 'Error',
     warning: 'Warning',
     info: 'Info',
@@ -166,6 +176,9 @@ export const hygiene: Messages['hygiene'] = {
     reviewNotes: 'Review notes / 06',
   },
   dynamic: {
+    recycleCopies: (n: number) => `Recycle ${count(n, 'copy', 'copies')}`,
+    skipCopies: (n: number) => `Skip ${count(n, 'copy', 'copies')}`,
+    updateLinks: (n: number) => `Update ${count(n, 'reference', 'references')}`,
     bytes: (n: number) => count(n, 'byte', 'bytes'),
     shortFiles: (n: number) => count(n, 'file', 'files'),
     files: (n: number) => count(n, 'file', 'files'),

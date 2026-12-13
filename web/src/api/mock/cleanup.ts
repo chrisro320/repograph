@@ -1,7 +1,8 @@
 import type { CleanupCandidate, CleanupSkip, RestoreResult, TrashBatch, TrashItem } from '@contract';
 import { RequestError } from '../client';
 import type { Client } from '../client';
-import { candidate } from './assetFacts';
+import { assetMeta } from '../../../mock/catalog';
+import { candidate, duplicateIndex } from './assetFacts';
 import { cleanupSample as sample } from '../../../mock/scenarios';
 import { entries } from './catalog';
 import { missing, nodes, originalNodes, setFileSource, sourceOf } from './files';
@@ -49,7 +50,32 @@ if (scenario === 'cleanup') {
 }
 let externalEditPending = cleanupRace === 'changed';
 
-export const cleanupMethods: Pick<Client, 'cleanupPlan' | 'applyCleanup' | 'trash' | 'restoreTrash' | 'purgeTrash'> = {
+function recycle(accepted: CleanupCandidate[], skipped: CleanupSkip[], reason: string) {
+  scanAfterMove();
+  if (!accepted.length) return { batch: null, skipped };
+  const now = new Date().toISOString();
+  const prefix = `tr-${now.slice(0, 10).replaceAll('-', '')}-${now.slice(11, 19).replaceAll(':', '')}-`;
+  let id: string;
+  do { id = prefix + crypto.getRandomValues(new Uint16Array(1))[0].toString(16).padStart(4, '0'); } while (batches.has(id));
+  return { batch: manifest(move(accepted, reason, now, id)), skipped };
+}
+
+export const cleanupMethods: Pick<Client, 'cleanupPlan' | 'applyCleanup' | 'deduplicate' | 'trash' | 'restoreTrash' | 'purgeTrash'> = {
+  deduplicate: async ({ hash, keep, paths }) => {
+    requireWritable();
+    const group = duplicateIndex().byPath.get(keep);
+    if (group?.hash !== hash || !nodes.has(keep) || entries.get(keep)?.cleanup === 'to_clean') {
+      throw new RequestError(409, 'conflict', '保留的檔案已變更。');
+    }
+    const accepted: CleanupCandidate[] = [], skipped: CleanupSkip[] = [];
+    for (const path of new Set(paths)) {
+      if (path === keep || !group.paths.includes(path) || !nodes.has(path)) { skipped.push({ path, reason: 'changed' }); continue; }
+      const item = candidate(path, entries.get(path) ?? assetMeta());
+      if (nodes.get(path)?.noise || item.risk !== 'safe' || item.sidecars.length || entries.get(path)?.cleanup) skipped.push({ path, reason: 'protected' });
+      else accepted.push(item);
+    }
+    return recycle(accepted, skipped, '重複檔案');
+  },
   cleanupPlan: async signal => {
     await waitForScan(signal);
     const items: CleanupCandidate[] = [];
@@ -84,13 +110,7 @@ export const cleanupMethods: Pick<Client, 'cleanupPlan' | 'applyCleanup' | 'tras
         else accepted.push(current);
       }
     }
-    scanAfterMove();
-    if (!accepted.length) return { batch: null, skipped };
-    const now = new Date().toISOString();
-    const prefix = `tr-${now.slice(0, 10).replaceAll('-', '')}-${now.slice(11, 19).replaceAll(':', '')}-`;
-    let id: string;
-    do { id = prefix + crypto.getRandomValues(new Uint16Array(1))[0].toString(16).padStart(4, '0'); } while (batches.has(id));
-    return { batch: manifest(move(accepted, reason, now, id)), skipped };
+    return recycle(accepted, skipped, reason);
   },
   trash: async signal => {
     await waitForScan(signal);

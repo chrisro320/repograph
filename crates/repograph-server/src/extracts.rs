@@ -53,6 +53,7 @@ impl Extracts {
 
     pub(crate) fn cancel(&self) { self.cancel.cancel(); }
     pub(crate) fn running(&self) -> bool { self.runs.lock().expect("extracts").values().any(|r| r.running) }
+    pub(crate) fn complete(&self) -> bool { self.runs.lock().expect("extracts").values().all(|r| !r.running && r.complete) }
     pub(crate) fn pending(&self, id: &str, revision: &str) -> bool {
         self.runs.lock().expect("extracts").get(id).is_none_or(|r| r.revision != revision || r.running)
     }

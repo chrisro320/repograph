@@ -4,6 +4,7 @@ pub(crate) mod catalog;
 pub(crate) mod changes;
 pub(crate) mod classification;
 pub(crate) mod commit_notes;
+pub(crate) mod deduplicate;
 pub(crate) mod docs;
 pub(crate) mod drift;
 pub(crate) mod files;
@@ -17,6 +18,7 @@ pub(crate) mod overview;
 pub(crate) mod plugins;
 mod query;
 pub(crate) mod refs;
+pub(crate) mod repair;
 pub(crate) mod search;
 pub(crate) mod sets;
 pub(crate) mod thumbs;
@@ -26,6 +28,26 @@ use crate::state::Generation;
 use crate::{error::classify, state::App};
 use anyhow::Result;
 use axum::response::{IntoResponse, Response};
+use repograph_core::{error::conflict, plugins::Point, refs::extracted, scan::Repo, tr};
+use std::sync::Arc;
+
+fn validate_repair_inputs(app: &App, index: &Generation, repo: &Repo) -> Result<()> {
+    index.extracts.poll(app, &index.repo)?;
+    let current = app.current_index();
+    let pending = || conflict(tr!("repair.pending"));
+    if !index.extracts.complete() || !Arc::ptr_eq(&current.repo, &index.repo)
+        || !Arc::ptr_eq(&current.contributions, &index.contributions)
+    {
+        return Err(pending());
+    }
+    for (id, revision, section) in app.0.plugins.registry.sections(Point::Extractor, |m| m.extractor.as_ref())? {
+        if index.extracts.pending(&id, &revision) || !extracted::same_inputs(&index.repo, repo, &section)? {
+            return Err(pending());
+        }
+    }
+    Ok(())
+}
+
 async fn run(
     app: App,
     work: impl FnOnce(&App, &Generation) -> anyhow::Result<Response> + Send + 'static,

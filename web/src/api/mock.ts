@@ -8,12 +8,12 @@ import { contentChanged, visibleMeta } from './mock/content';
 import { cleanupMethods } from './mock/cleanup';
 import { scan, spaceLevel } from './mock/hygieneData';
 import { catalogMethods, docEntries, entries, planItem, plans } from './mock/catalog';
-import { assets, capturedUrl, fileEdits, fileExtracts, fileUrl, isUnder, localUrl, mediaUrl, missing, nodes, originalNodes, pathRefs, rasterCover, textFile, treeChildren } from './mock/files';
+import { assets, capturedUrl, fileEdits, fileExtracts, fileUrl, isUnder, localUrl, mediaUrl, missing, nodes, originalNodes, pathRefs, rasterCover, refPosition, textEdits, textFile, treeChildren } from './mock/files';
 import { delay, hygieneState, meta, progress, registerScanCatalog, requireWritable, rescan, scanAfterMove, toggleMockReadOnly, waitForScan } from './mock/jobs';
 import { revision } from './mock/revision';
 import { libraryMethods } from './mock/library';
 import { manageMethods } from './mock/manage';
-import { graphMethods } from './mock/graph';
+import { graphMethods, repairHygiene } from './mock/graph';
 import { graphAssistantMethods } from './mock/graphAssistant';
 import { mockAssistant } from './mock/graphFixtures';
 import { advanceJudge, judgeMethods } from './mock/judging';
@@ -69,7 +69,10 @@ function hygiene(): Hygiene {
   const state = job.state;
   const duplicates = state === 'ready' ? duplicateIndex().groups : [];
   const live = ({ path }: { path: string }) => fileEdits.get(path) !== null;
-  const broken: Hygiene['broken'] = scan.broken.slice();
+  const broken: Hygiene['broken'] = scan.broken.flatMap(row => {
+    const edited = textEdits.get(row.from)?.refs.get(refPosition(row));
+    return edited && !edited.broken ? [] : [{ ...row, ...edited }];
+  });
   for (const [path, source] of fileEdits) {
     if (source !== null) continue;
     for (const { match, ...ref } of inboundIndex.get(path) ?? []) {
@@ -79,7 +82,7 @@ function hygiene(): Hygiene {
   return { ...scan, state, progress: job, duplicates, duplicate_wasted_bytes: duplicates.reduce((sum, g) => sum + g.wasted, 0),
     broken, orphans: fileEdits.size ? scan.orphans.filter(live).map(o => fileEdits.has(o.path) ? { ...o, size: nodes.get(o.path)!.size } : o) : scan.orphans,
     naming: fileEdits.size ? scan.naming.filter(live) : scan.naming,
-    format_mismatches: fileEdits.size ? scan.format_mismatches.filter(live) : scan.format_mismatches,
+    format_mismatches: scan.format_mismatches.filter(item => nodes.has(item.path)),
     hotspots: fileEdits.size ? scan.hotspots.map(h => {
       const dir = nodes.get(h.path);
       return dir ? { ...h, bytes: dir.size, files: dir.files! } : h;
@@ -300,6 +303,7 @@ export const api: Client = {
   ...libraryMethods,
   ...manageMethods,
   ...graphMethods,
+  repairHygiene,
   ...judgeMethods,
   hygiene: async signal => { await waitForScan(signal); return hygiene(); },
   hygieneSpace: async (path, includeNoise, signal) => {

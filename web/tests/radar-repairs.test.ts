@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { api, mockControls } from '../src/api/mock';
+import { evaluateHealthVital, radarScanState } from '../src/shared/healthVital';
+import { t } from '../src/i18n';
+import type { Meta } from '@contract';
+
+const clean = { hygiene_state: 'ready' as const, broken_refs: 0, format_mismatches: 0, duplicate_groups: 0 };
+
+test('radar severity uses occurrences, mismatched files and duplicate groups, not job completion', () => {
+  assert.deepEqual(evaluateHealthVital({ ...clean, broken_refs: 7, format_mismatches: 7, duplicate_groups: 42 }), {
+    state: 'danger', label: t.overview.critical, summary: t.overview.issueCount(56), total: 56,
+  });
+  for (const key of ['broken_refs', 'format_mismatches', 'duplicate_groups']) {
+    assert.equal(evaluateHealthVital({ ...clean, [key]: 1 }).state, 'caution');
+  }
+  assert.equal(evaluateHealthVital({ ...clean, broken_refs: 20 }).state, 'danger');
+  assert.equal(evaluateHealthVital(clean).state, 'fine');
+  assert.equal(evaluateHealthVital({ ...clean, duplicate_groups: null }).state, 'scanning');
+  for (const state of ['pending', 'running', 'error'] as const) {
+    const expected = state === 'error' ? 'danger' : 'scanning';
+    assert.equal(evaluateHealthVital(clean, state).state, expected);
+    assert.equal(evaluateHealthVital({ ...clean, hygiene_state: state }, 'ready').state, expected);
+  }
+  const meta = { scan: { state: 'ready' }, hygiene: { state: 'ready' } } as Meta;
+  assert.equal(radarScanState(meta, true, null), 'running');
+  assert.equal(radarScanState(meta, false, new Error()), 'error');
+});
+
+test('the interactive demo updates real fixture text, paths and duplicate evidence and reverses all three repairs', async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  await api.rescan();
+  context.mock.timers.tick(4000);
+  const report = await api.hygiene();
+  const broken = report.broken.find(row => row.raw.endsWith('export-v0.md'))!;
+  const before = await api.text(broken.from);
+  const fix = { kind: 'broken' as const, path: broken.from, line: broken.line, col: broken.col, raw: broken.raw, new_path: 'docs/visual-language.md' };
+  const format = report.format_mismatches.find(row => !row.noise)!;
+  const ext = { kind: 'format' as const, path: format.path, detected: format.detected };
+  const group = report.duplicates.find(row => row.paths.includes('reference/archived-route.png'))!;
+  const copies = { hash: group.hash, keep: group.paths[0], paths: group.paths.slice(1) };
+  mockControls.toggleReadOnly();
+  try {
+    for (const action of [api.repairHygiene(fix), api.repairHygiene(ext), api.deduplicate(copies)]) await assert.rejects(action, { status: 403 });
+  } finally { mockControls.toggleReadOnly(); }
+  const relinked = await api.repairHygiene(fix);
+  assert.equal((await api.text(broken.from)).content, before.content.replace(broken.raw, '../visual-language.md'));
+  assert.equal((await api.hygiene()).broken.length, report.broken.length - 1);
+  await assert.rejects(api.repairHygiene(fix), { status: 409 });
+  const renamed = await api.repairHygiene(ext);
+  assert.equal((await api.hygiene()).format_mismatches.length, report.format_mismatches.length - 1);
+  assert((await api.tree('design/studies')).children.some(node => node.name === 'station-proof.jpg'));
+  const moved = await api.deduplicate(copies);
+  assert(moved.batch?.items.length);
+  context.mock.timers.tick(4000);
+  assert((await api.tree('reference')).children.some(node => node.path === copies.keep));
+  for (const item of moved.batch.items) assert(!(await api.tree('reference')).children.some(node => node.path === item.path));
+  await api.restoreTrash({ batch_id: moved.batch.id });
+  await api.undoChange(renamed.batch_id);
+  await api.undoChange(relinked.batch_id);
+  context.mock.timers.tick(4000);
+  assert.deepEqual(await api.text(broken.from), before);
+  const restored = await api.hygiene();
+  for (const key of ['broken', 'format_mismatches', 'duplicates'] as const) assert.deepEqual(restored[key], report[key]);
+});

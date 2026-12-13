@@ -1,5 +1,5 @@
 import type { CoverPreview, FileExtracts, Ref, RefHit, RefSource, RefsResponse, TextFile, TreeNode } from '@contract';
-import { cleanupAssets, cleanupNodes } from '../../../mock/snapshot/cleanup';
+import { cleanupAssets, cleanupNodes, fingerprints } from '../../../mock/snapshot/cleanup';
 import { texts } from '../../../mock/snapshot/documents';
 import { assets as curatedAssets, nodes as curatedNodes } from '../../../mock/snapshot/files';
 import { worktreeDiff, worktreePreview } from '../../../mock/snapshot/git';
@@ -50,6 +50,26 @@ export type TextEdit = { text: TextFile; refs: Map<string, Ref> };
 export const textEdits = new Map<string, TextEdit>();
 export const refPosition = (ref: Ref) => JSON.stringify([ref.line, ref.col, ref.kind, ref.raw]);
 export let fileGeneration = 0;
+const originals = new Map<string, string>();
+export function renameMedia(path: string, next: string) {
+  const node = nodes.get(path) ?? missing(path);
+  const asset = assets.get(path) ?? missing(path);
+  if (nodes.has(next) || parent(path) !== parent(next)) throw new RequestError(409, 'conflict', next);
+  const name = next.slice(next.lastIndexOf('/') + 1);
+  const target = { ...node, path: next, name };
+  const siblings = dirChildren.get(parent(path))!;
+  siblings[siblings.findIndex(item => item.path === path)] = target;
+  nodes.delete(path);
+  nodes.set(next, target);
+  originalNodes.set(next, target);
+  assets.delete(path);
+  assets.set(next, { ...asset, path: next, name, ext: name.slice(name.lastIndexOf('.') + 1) });
+  const original = originals.get(path) ?? path;
+  originals.delete(path);
+  if (next !== original) originals.set(next, original);
+  fingerprints[next] = fingerprints[original];
+  fileGeneration++;
+}
 export function sourceOf(path: string): string | null {
   const source = fileEdits.get(path);
   return source === undefined ? path : source;
@@ -136,7 +156,7 @@ export function localUrl(path: string) {
 }
 export function mediaUrl(path: string, suffix: string) {
   const source = sourceOf(path);
-  return localUrl(source === null ? `missing/${path}${suffix}` : `file/${source}${suffix}`);
+  return localUrl(source === null ? `missing/${path}${suffix}` : `file/${originals.get(source) ?? source}${suffix}`);
 }
 export function capturedUrl(source: string) {
   const kind = originalNodes.get(source)?.kind;
@@ -148,5 +168,5 @@ export function fileUrl(path: string) {
   const sample = textEdits.get(path)?.text;
   if (sample) return `data:text/plain;charset=utf-8,${encodeURIComponent(sample.content)}`;
   const source = sourceOf(path);
-  return source === null ? localUrl(`missing/${path}`) : capturedUrl(source);
+  return source === null ? localUrl(`missing/${path}`) : capturedUrl(originals.get(source) ?? source);
 }

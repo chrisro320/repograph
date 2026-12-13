@@ -1613,6 +1613,16 @@ export interface Hygiene {
   ref_scope: RefScope; // which files were read as reference sources, so an orphan's evidence can be judged
 }
 
+export type HygieneRepairInput =
+  | { kind: 'broken'; path: string; line: number; col: number; raw: string; new_path: string }
+  | { kind: 'format'; path: string; detected: string };
+
+export interface DeduplicateInput {
+  hash: string;
+  keep: string;
+  paths: string[];
+}
+
 export interface SpaceEntry extends SizeEntry {
   directory: boolean;
   managed_media: boolean;

@@ -13,7 +13,9 @@ mod wal;
 
 fn label_in(label: &str, locale: crate::i18n::Locale) -> String {
     let key = "server.drift.rewrite_label";
-    if label == key || label == crate::i18n::text_in(crate::i18n::Locale::ZhTw, key, &[]) {
+    if matches!(label, "repair.broken" | "repair.format") {
+        crate::i18n::text_in(locale, label, &[])
+    } else if label == key || label == crate::i18n::text_in(crate::i18n::Locale::ZhTw, key, &[]) {
         crate::i18n::text_in(locale, key, &[])
     } else {
         label.to_owned()
@@ -82,6 +84,27 @@ impl<'a> TxEngine<'a> {
     }
 
     pub fn commit(&self, stage_dir: &Path, operations: &[TxOperation], settings: &Settings, label: &str) -> Result<String> {
+        self.commit_checked(stage_dir, operations, settings, label, |_| Ok(()))
+    }
+
+    pub(crate) fn commit_move(&self, stage_dir: &Path, operations: &[TxOperation], settings: &Settings, label: &str) -> Result<String> {
+        self.commit_checked(stage_dir, operations, settings, label, |journal| {
+            let invalid_move = || invalid(crate::tr!("cleanup.operation_incomplete"));
+            let mut moved = journal.operations.iter_mut().filter(|r| r.op != TxKind::Replace);
+            let dest = moved.next().filter(|r| r.op == TxKind::Create).ok_or_else(invalid_move)?;
+            let src = moved.next().filter(|r| r.op == TxKind::DeleteToTrash).ok_or_else(invalid_move)?;
+            if moved.next().is_some() || src.sidecar_of.is_some() || dest.sidecar_of.is_some() {
+                return Err(invalid(crate::tr!("repair.sidecars")));
+            }
+            if dest.derived_from.as_ref() != Some(&src.target_path) || dest.to_sha != src.from_sha {
+                return Err(changed(&src.target_path));
+            }
+            dest.mode = src.mode;
+            Ok(())
+        })
+    }
+
+    fn commit_checked(&self, stage_dir: &Path, operations: &[TxOperation], settings: &Settings, label: &str, check: impl FnOnce(&mut Journal) -> Result<()>) -> Result<String> {
         self.writable()?;
         let root = directory(self.root)?;
         let (_lock, meta) = lock(&root)?;
@@ -89,6 +112,7 @@ impl<'a> TxEngine<'a> {
         let stage = stage_directory(&root, stage_dir)?;
         let mut buf = vec![0; 64 * 1024];
         let prepare::Plan { mut journal, staged } = prepare::plan(&root, &stage, operations, settings, &mut buf)?;
+        check(&mut journal)?;
         journal.label = Some(label.to_owned());
         journal.created = Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs());
         let tx = meta.child("tx", true)?;

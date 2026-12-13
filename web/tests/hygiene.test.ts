@@ -7,7 +7,7 @@ import type { ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { BrokenRef, FormatMismatch, Hygiene, JobState, ModuleGraph, Orphan } from '@contract';
 import { parseHash } from '../src/routes/index';
-import { duplicateSelection, suggestedCopy } from '../src/features/hygiene/duplicateData';
+import { duplicateRepair, duplicateSelection, suggestedCopy } from '../src/features/hygiene/duplicateData';
 import type { DuplicateCopy } from '../src/features/hygiene/duplicateData';
 import type { DuplicateAccess } from '../src/features/hygiene/DuplicateEvidence';
 import { DETAIL_SIZE, groupBroken, jobProgress, LIST_SIZE, managedEntries, paginate, partitionOrphans, radarCapacity, selectPage, triageTabs } from '../src/features/hygiene/model';
@@ -192,6 +192,36 @@ test('the only suggested copy is supported by stronger evidence than the rest', 
   assert.equal(suggestedCopy(copies), undefined);
   copies.set(art, { path: art });
   assert.equal(suggestedCopy(copies), undefined);
+});
+
+test('duplicate repair counts only verified copies across pages and never substitutes a stale keeper', () => {
+  const paths = Array.from({ length: DETAIL_SIZE * 2 }, (_, i) => `folder/copy-${i}.txt`);
+  const group = { hash: 'a'.repeat(64), size: 512, paths, wasted: (paths.length - 1) * 512, noise: false };
+  const copies = new Map(paths.map((path): [string, DuplicateCopy] => [path, {
+    path, refs: [], file: { path, name: path, type: 'file', size: 512, files: null, kind: 'doc', zone: null,
+      role: 'experiment', noise: false, git: null, has_children: false },
+  }]));
+  assert.equal(duplicateRepair(group, copies).keep, undefined);
+  const keep = paths.at(-1)!;
+  copies.get(keep)!.file!.role = 'canonical';
+  const suggested = duplicateRepair(group, copies);
+  assert.equal(suggested.keep, keep);
+  assert.equal(suggested.suggested, true);
+  assert.equal(suggested.bytes, group.wasted);
+  copies.get(paths[0])!.refs = [{ match: 'via_dir', source: 'official' }] as never;
+  copies.get(paths[1])!.refs = [{ match: 'exact', source: 'ephemeral' }] as never;
+  copies.get(paths[2])!.file!.noise = true;
+  copies.get(paths[3])!.refs = undefined;
+  copies.get(paths[4])!.file!.size = 256;
+  copies.get(paths[5])!.planned = true;
+  assert.equal(duplicateRepair(group, copies).keep, undefined);
+  const chosen = duplicateRepair(group, copies, paths[6]);
+  assert.deepEqual(chosen.paths, paths.slice(7, -1));
+  assert.equal(chosen.skipped, 7);
+  assert.equal(chosen.bytes, 512 * chosen.paths.length);
+  assert.equal(duplicateRepair(group, copies, paths[2]).paths.length, 0);
+  assert.equal(duplicateRepair(group, copies, 'old.txt').keep, undefined);
+  assert.equal(duplicateRepair({ ...group, noise: true }, copies, keep).paths.length, 0);
 });
 
 test('reclaimable bytes count only marked candidates and always leave a known copy outside the basket', () => {

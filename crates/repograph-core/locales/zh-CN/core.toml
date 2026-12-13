@@ -16,6 +16,7 @@ undo_not_enabled = "撤销日志未启用"
 unit_move_no_history = "移动单元需要撤销日志"
 
 [cleanup]
+duplicate_files = "重复文件"
 approved = "此资产已通过审阅。"
 backup_failed = "无法备份原文件，已停止事务。"
 backup_missing = "“{path}”的事务备份丢失或已损坏，已停止恢复。"
@@ -213,6 +214,16 @@ no_preview = "这种文件没有预览图。"
 poster_failed = "无法生成视频封面：{error}"
 poster_limit = "视频封面超过输出限制"
 poster_timeout = "视频封面生成超时"
+
+[repair]
+broken = "修复失效链接"
+format = "更正扩展名"
+stale = "文件或引用已更改"
+unsafe = "无法安全修改此路径：{path}"
+unresolved = "无法安全改写引用：{path}:{line}"
+sidecars = "文件有关联的附属文件"
+catalog = "无法确定图录记录的归属"
+pending = "引用扫描未完成"
 
 [units]
 bad_move_rule = "设置的进入规则无法将单元归入目标分组"

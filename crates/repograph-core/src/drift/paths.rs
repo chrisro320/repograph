@@ -1,35 +1,10 @@
 use super::{DriftFinding, managed};
-use crate::{api::{FileKind, Ref, RefKind}, error::{conflict, invalid, missing}, git::range::Moves, index::Index, paths::{below, normalize, parent, parents}, scan::{ContentHash, Repo}};
+use crate::{api::{FileKind, Ref, RefKind}, error::{conflict, invalid, missing}, git::range::Moves, index::Index, paths::{below, normalize, parents}, scan::{ContentHash, Repo}};
 use anyhow::Result;
-use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
+use crate::refs::rewrite::rewrite_style;
 
 pub(super) fn broken(r: &Ref) -> Option<&str> {
     if r.broken && matches!(r.kind, RefKind::MdLink | RefKind::MdImage | RefKind::HtmlAttr | RefKind::Mention) { r.target.as_deref() } else { None }
-}
-fn rewrite_style(from: &str, raw: &str, target: &str) -> String {
-    let (path, suffix) = raw.split_at(raw.find(['?', '#']).unwrap_or(raw.len()));
-    let mut next = String::new();
-    if path.starts_with('/') { next.push('/'); next.push_str(target); }
-    else {
-        let mut dirs = parent(from).split('/').filter(|s| !s.is_empty()).peekable();
-        let mut parts = target.split('/').peekable();
-        while dirs.peek().is_some() && dirs.peek() == parts.peek() { dirs.next(); parts.next(); }
-        let up = dirs.count();
-        if up == 0 && path.starts_with("./") { next.push_str("./"); }
-        for _ in 0..up { next.push_str("../"); }
-        for p in parts { if !next.is_empty() && !next.ends_with('/') { next.push('/'); } next.push_str(p); }
-        if next.is_empty() { next.push('.'); }
-    }
-    if path.ends_with('/') && !next.ends_with('/') { next.push('/'); }
-    const ESCAPE: &AsciiSet = &CONTROLS.add(b' ').add(b'"').add(b'\'').add(b'(').add(b')').add(b'<').add(b'>').add(b'#').add(b'?').add(b'%').add(b'`').add(b'\\');
-    let mut encoded = String::new();
-    for c in next.chars() {
-        if c.is_ascii() { encoded.extend(utf8_percent_encode(c.encode_utf8(&mut [0;4]), ESCAPE)); }
-        else if path.contains('%') { encoded.push_str(&utf8_percent_encode(c.encode_utf8(&mut [0;4]), ESCAPE).to_string()); }
-        else { encoded.push(c); }
-    }
-    encoded.push_str(suffix);
-    encoded
 }
 fn departure(events: &[crate::git::range::Move], rank: Option<usize>) -> Option<&crate::git::range::Move> {
     match rank {

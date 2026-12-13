@@ -368,6 +368,11 @@ Format mismatches: during hygiene every media file's first bytes are checked aga
 
 `GET /api/hygiene/space?path=&include_noise=0` returns `SpaceLevel` for an indexed directory (default root). Each direct child appears once with the sum of its visible files and bytes, ordered by descending bytes then path. `directory` allows drilling down; `managed_media` indicates non-noise media in the entry. `noise_files` counts process files at any depth even when excluded from totals. Unlike the bounded hotspots ranking, siblings never overlap and have no top-N cutoff. `Hygiene.naming_enabled` distinguishes an unconfigured naming check from a configured check with no violations.
 
+The overview and radar headline share one severity and count: managed broken occurrences + format mismatches + duplicate groups. A scan is not a clean result until all three counts are known and zero. Orphan evidence, optional checks and noise filters do not change this total.
+
+- `POST /api/hygiene/repair` (`HygieneRepairInput` → `AppliedChange`) corrects one current `broken` occurrence identified by source `path`, `line`, `col` and `raw`, using an indexed `new_path`, or corrects a `format` mismatch identified by `path` and `detected`. An extension correction preserves the original bytes and rewrites supported references in the same transaction. Undo with `POST /api/tx/{batch_id}/undo`. Conflicts stop the repair rather than overwrite a file.
+- `POST /api/hygiene/deduplicate` (`DeduplicateInput` → `CleanupApplyResult`) verifies the duplicate `hash`, retains `keep`, and moves eligible `paths` into a recoverable trash batch without applying the cleanup basket. Referenced and protected copies stay in place. Inspect `skipped` and `batch` before reporting success. Restore with `POST /api/trash/restore`.
+
 ## Modules, impact and drift
 
 One dependency graph serves the module map, boundary rules, impact and assistant focus. It is built from the shared reference index (built-in, pack and `extractor@1` rows); trunk never parses a programming language.

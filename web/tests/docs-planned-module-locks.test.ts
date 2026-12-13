@@ -334,7 +334,7 @@ test('overview retains pinned rows with distinct archived, newer and missing ind
   t.mock.method(apiMod.api, 'patchDoc', async () => { writes++; throw new Error('unexpected write'); });
   t.mock.method(apiMod.api, 'setKeyDocs', async () => { writes++; throw new Error('unexpected write'); });
   const meta = { ...writable, read_only: true, taxonomy_editable: false, project_name: '測試', judging: { classify: false },
-    panels: [], packs: [], checks: { plugins: [] }, extracts: { plugins: [] }, hygiene: { state: 'ready' } } as unknown as Meta;
+    panels: [], packs: [], checks: { plugins: [] }, extracts: { plugins: [] }, scan: { state: 'ready' }, hygiene: { state: 'ready' } } as unknown as Meta;
   snapshot = { ...snapshot, meta };
   await render(createElement(Overview, { meta, params: new URLSearchParams() }));
   await settle(() => !!mount.querySelector('.doc-chips'));

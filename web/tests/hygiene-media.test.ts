@@ -55,7 +55,7 @@ before(async () => {
       resumeFolder = pending.resolve;
       await pending.promise;
     }
-    return { children: [`${dir}/one.jpg`, `${dir}/two.jpg`].map(path => ({ type: 'file', path, kind: 'image', role: null, zone: null, noise: false })) } as never;
+    return { children: [`${dir}/one.jpg`, `${dir}/two.jpg`].map(path => ({ type: 'file', path, kind: 'image', size: dir === 'first' ? 100 : 200, role: null, zone: null, noise: false })) } as never;
   };
   transport.asset = async path => {
     calls.push(path);

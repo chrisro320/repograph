@@ -13,6 +13,7 @@ import { usePresenceMotion, useSwitchMotion } from '../../design/motion';
 import { href } from '../../routes';
 import { bytes, roles } from '../../shared/format';
 import { HygieneJob } from '../../shared/HygieneJob';
+import { radarScanState } from '../../shared/healthVital';
 import { reviewQuery } from '../../shared/inboxCounts';
 import { prepareImage } from '../../shared/imagePreparation';
 import { ContactImage } from '../../shared/previews';
@@ -159,7 +160,7 @@ function FileComposition({ totals }: { totals: OverviewData['totals'] }) {
 }
 
 export default function Overview({ meta, params }: { meta: Meta; params: URLSearchParams }) {
-  const { rescan, rescanning } = useRescan();
+  const { rescan, rescanning, error: rescanError } = useRescan();
   const { resource, retry } = useRead('overview', []);
   const classification = useJudgeOverview(meta);
   const { counts, taxonomyRead: taxonomy, reviewRead: review } = classification;
@@ -308,7 +309,7 @@ export default function Overview({ meta, params }: { meta: Meta; params: URLSear
     </div>
 
     {meta.hygiene.state === 'error' && <HygieneJob progress={meta.hygiene} />}
-    <CoreJumpStrip data={data} taxonomy={tax} />
+    <CoreJumpStrip data={data} taxonomy={tax} scanState={radarScanState(meta, rescanning, rescanError)} />
     <WorkLists key={meta.repo_root} meta={meta} zones={zones} taxonomy={tax ? { state: 'ready', data: tax } : taxonomy.resource} plannedCount={data.catalog.planned} hideWhenEmpty />
 
     <EditableModuleArea

@@ -1,0 +1,11 @@
+.radar-copy-repair { display: grid; gap: var(--space-2); padding-block-end: var(--space-3); border-block-end: 1px solid var(--line); }
+.radar-keeper { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px var(--space-2); font-weight: 600; color: var(--accent); }
+.radar-keeper code { grid-column: 2; font-size: var(--body); font-weight: 400; color: var(--ink); overflow-wrap: anywhere; }
+.radar-recycle-line, .radar-recycle-line > span { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--muted); }
+.radar-recycle-line .button { flex-wrap: wrap; min-block-size: 44px; max-inline-size: 100%; white-space: normal; }
+.radar-recycle-line b { padding-inline-start: var(--space-2); border-inline-start: 1px solid currentColor; font-variant-numeric: tabular-nums; }
+.hygiene-radar .radar-duplicates .radar-duplicate-copies > li { grid-template-columns: 16px 48px minmax(0, 1fr) auto; padding-inline-end: 0; }
+.radar-duplicate-copies .radar-file-link { overflow-wrap: anywhere; }
+.radar-keep-copy { inline-size: 44px; block-size: 44px; border: 1px solid var(--line); }
+.radar-keep-copy[aria-pressed='true'] { color: var(--ok); background: var(--surface-solid); border-color: currentColor; }
+.radar-duplicate-copies li[data-kept] { background: var(--wash); box-shadow: inset var(--selection-marker-size) 0 var(--ok); }

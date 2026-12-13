@@ -112,6 +112,12 @@ export function createApiState(transport: Client) {
       if (views) invalidate('views');
     }
   });
+  const fileMutation = <T, R>(mutate: (input: T) => Promise<R>) => async (input: T) => {
+    const result = await mutate(input);
+    await scan.filesChanged();
+    return result;
+  };
+
   const readers: Readers = {
     overview: (_, signal) => transport.overview(signal),
     tree: ([path, noise], signal) => transport.tree(path, noise, signal),
@@ -428,11 +434,9 @@ export function createApiState(transport: Client) {
       saveBoundaryRule: write(transport.saveBoundaryRule, 1, true),
       deleteBoundaryRule: write(transport.deleteBoundaryRule, 1, true),
       dismissDrift: write(transport.dismissDrift, 1),
-      rewriteDrift: async (input: Parameters<Client['rewriteDrift']>[0]) => {
-        const result = await transport.rewriteDrift(input);
-        await scan.filesChanged();
-        return result;
-      },
+      rewriteDrift: fileMutation((input: Parameters<Client['rewriteDrift']>[0]) => transport.rewriteDrift(input)),
+      repairHygiene: fileMutation((input: Parameters<Client['repairHygiene']>[0]) => transport.repairHygiene(input)),
+      deduplicate: fileMutation((input: Parameters<Client['deduplicate']>[0]) => transport.deduplicate(input)),
       setKeyDocs: async (...args: Parameters<Client['setKeyDocs']>) => {
         const result = await transport.setKeyDocs(...args);
         await scan.filesChanged();
@@ -488,11 +492,7 @@ export function createApiState(transport: Client) {
         return { taxonomy, reviews: page.total };
       },
       refreshCatalog: () => invalidate('catalog'),
-      applyCleanup: async (input: Parameters<Client['applyCleanup']>[0]) => {
-        const result = await transport.applyCleanup(input);
-        await scan.filesChanged();
-        return result;
-      },
+      applyCleanup: fileMutation((input: Parameters<Client['applyCleanup']>[0]) => transport.applyCleanup(input)),
       planAction: transport.planAction, planImport: transport.planImport, discardPlan: transport.discardPlan,
       openAssistant: transport.openAssistant, assistantTurn: transport.assistantTurn,
       explainCommit: async (...args: Parameters<Client['explainCommit']>) => {
@@ -509,21 +509,9 @@ export function createApiState(transport: Client) {
       renameAssistantTopic: transport.renameAssistantTopic, deleteAssistantTopic: transport.deleteAssistantTopic,
       assistantMessages: transport.assistantMessages, uploadAssistantImage: transport.uploadAssistantImage,
       assistantImageUrl: transport.assistantImageUrl,
-      applyPlan: async (id: string) => {
-        const result = await transport.applyPlan(id);
-        await scan.filesChanged();
-        return result;
-      },
-      undoChange: async (batchId: string) => {
-        const result = await transport.undoChange(batchId);
-        await scan.filesChanged();
-        return result;
-      },
-      restoreTrash: async (input: Parameters<Client['restoreTrash']>[0]) => {
-        const result = await transport.restoreTrash(input);
-        await scan.filesChanged();
-        return result;
-      },
+      applyPlan: fileMutation((id: string) => transport.applyPlan(id)),
+      undoChange: fileMutation((batchId: string) => transport.undoChange(batchId)),
+      restoreTrash: fileMutation((input: Parameters<Client['restoreTrash']>[0]) => transport.restoreTrash(input)),
       purgeTrash: async (input: Parameters<Client['purgeTrash']>[0]) => {
         const result = await transport.purgeTrash(input);
         invalidate('trash');

@@ -11,6 +11,8 @@ import { ArrowLink, Button } from '../../design/ui';
 import { href } from '../../routes';
 import { newTopic, openAssistant, selectTopic, useAssistant } from '../../shared/assistantStore';
 import { ClassificationIcon } from '../../shared/ClassificationIcon';
+import { evaluateHealthVital } from '../../shared/healthVital';
+import type { HealthVitalState } from '../../shared/healthVital';
 import { useJudgeStart } from '../../shared/judgeStart';
 import { usePageUndo } from '../../shared/pageUndo';
 import { PluginPanels } from '../../shared/PluginPanels';
@@ -21,7 +23,6 @@ import { CardIllustration, DestinationArt, UnitDistribution } from './CardArt';
 import { ClassificationFlow } from './ClassificationFlow';
 
 export type PendingCounts = { assets: number; docs: number; review: number; total: number };
-export type HealthVitalState = 'fine' | 'caution' | 'danger' | 'scanning';
 
 const scopes: ClassifyScope[] = ['assets', 'docs'];
 const batchLabels: Record<JudgeBatch['state'], string> = {
@@ -39,28 +40,6 @@ const ecgPaths: Record<HealthVitalState, string> = {
   danger: 'M0 20 L8 20 L12 25 L17 4 L22 32 L27 20 L36 20 L40 24 L45 5 L50 31 L55 20 L66 20 L70 25 L75 4 L80 32 L85 20 L94 20 L98 24 L103 6 L108 30 L113 20 L124 20 L128 25 L133 4 L138 32 L143 20 L160 20',
   scanning: 'M0 20 L160 20',
 };
-
-export function evaluateHealthVital(health: OverviewData['health']): { state: HealthVitalState; label: string; summary: string } {
-  if (health.hygiene_state === 'running' || health.hygiene_state === 'pending') {
-    return { state: 'scanning', label: t.overview.scanning, summary: t.overview.analyzing };
-  }
-  if (health.hygiene_state === 'error') {
-    return { state: 'danger', label: t.overview.critical, summary: t.overview.healthIncomplete };
-  }
-  const broken = health.broken_refs;
-  const formats = health.format_mismatches;
-  const dupes = health.duplicate_groups ?? 0;
-  if (broken >= 20 || (broken > 0 && formats > 0)) {
-    return { state: 'danger', label: t.overview.critical, summary: broken > 0 ? t.overview.brokenCount(broken) : t.overview.formatCount(formats) };
-  }
-  if (broken > 0 || formats > 0 || dupes > 0) {
-    const first = broken > 0 ? t.overview.brokenCount(broken)
-      : formats > 0 ? t.overview.formatCount(formats)
-        : t.overview.duplicateCount(dupes);
-    return { state: 'caution', label: t.overview.caution, summary: first };
-  }
-  return { state: 'fine', label: t.overview.healthy, summary: t.overview.noIssues };
-}
 
 function EcgTrace({ state, label }: { state: HealthVitalState; label: string }) {
   const path = ecgPaths[state];
@@ -82,13 +61,9 @@ function healthChecks(health: OverviewData['health']) {
   ];
 }
 
-function HealthJump({ health }: { health: OverviewData['health'] }) {
-  const vital = evaluateHealthVital(health);
+function HealthJump({ health, scanState }: { health: OverviewData['health']; scanState?: Meta['hygiene']['state'] }) {
+  const vital = evaluateHealthVital(health, scanState);
   const issues = healthChecks(health).filter(check => check.count);
-  const total = issues.reduce((sum, issue) => sum + (issue.count ?? 0), 0);
-  const metric = health.hygiene_state === 'error' ? t.overview.healthIncomplete
-    : vital.state === 'scanning' ? t.overview.analyzing
-      : total ? t.overview.issueCount(total) : t.overview.noIssues;
   return <section className="ov-jump-card ov-health" data-kind="hygiene" data-vital={vital.state} aria-label={t.overview.healthCleanup}>
     <a className="ov-health-main" href={href('hygiene')} title={t.overview.healthTitle(vital.label, vital.summary)}>
       <span className="ov-jump-head">
@@ -99,7 +74,7 @@ function HealthJump({ health }: { health: OverviewData['health'] }) {
       <span className="ov-ecg" data-vital={vital.state}><EcgTrace {...vital} /></span>
     </a>
     <div className="ov-health-summary">
-      <strong className="ov-jump-metric">{metric}</strong>
+      <strong className="ov-jump-metric">{vital.summary}</strong>
       <ArrowLink to={href('cleanup')}>{t.overview.cleanup}</ArrowLink>
     </div>
     {issues.length > 0 && <div className="ov-health-issues">
@@ -110,7 +85,7 @@ function HealthJump({ health }: { health: OverviewData['health'] }) {
   </section>;
 }
 
-export function CoreJumpStrip({ data, taxonomy }: { data: OverviewData; taxonomy: Taxonomy | null }) {
+export function CoreJumpStrip({ data, taxonomy, scanState }: { data: OverviewData; taxonomy: Taxonomy | null; scanState?: Meta['hygiene']['state'] }) {
   const jumps = buildCoreJumps(data, taxonomy);
   return <nav className="ov-jumps" aria-label={t.overview.coreWorkspace}>
     {jumps.map(item => {
@@ -126,7 +101,7 @@ export function CoreJumpStrip({ data, taxonomy }: { data: OverviewData; taxonomy
         <DestinationArt kind={item.id} data={data} taxonomy={taxonomy} />
       </a>;
     })}
-    <HealthJump health={data.health} />
+    <HealthJump health={data.health} scanState={scanState} />
   </nav>;
 }
 

@@ -4,7 +4,9 @@ import { docs } from '../../../mock/snapshot/documents';
 import { RequestError } from '../client';
 import type { Client } from '../client';
 import { authorize, docEntries } from './catalog';
-import { currentRefs, isUnder, missing, nodes, refPosition, textEdits, textFile } from './files';
+import { currentRefs, isUnder, missing, nodes, pathRefs, refPosition, renameMedia, textEdits, textFile } from './files';
+import { inboundIndex } from './assetFacts';
+import { scan } from './hygieneData';
 import type { TextEdit } from './files';
 import { demoDoc, driftHistory, entryPoint, examplePlugin, graphDemo, graphGit, movedDestination, movedRaw, removedFrom, removedLine, removedName } from './graphFixtures';
 import { dependencyRows, graphRead, impactRead, managed } from './graphTopology';
@@ -124,8 +126,57 @@ async function drift(path?: string): Promise<DriftReport> {
   return report;
 }
 
-type Rewrite = { path: string; before: TextEdit | undefined; after: TextEdit; batch: ChangeBatch };
+type Rewrite = { path: string; batch: ChangeBatch } & ({ next: string } | { before: TextEdit | undefined; after: TextEdit });
 const rewrites = new Map<string, Rewrite>();
+
+function moveMedia(path: string, next: string) {
+  if (pathRefs(path).inbound.some(ref => ref.match === 'exact')) throw new RequestError(409, 'conflict', path);
+  renameMedia(path, next);
+  inboundIndex.delete(path);
+  inboundIndex.set(next, pathRefs(next).inbound);
+}
+
+export const repairHygiene: Client['repairHygiene'] = async input => {
+  requireWritable();
+  const { path } = input;
+  const batch = { id: makeId('tx'), label: input.kind === 'format' ? '更正副檔名' : '重新連結', files: 1, created: Math.floor(Date.now() / 1000) };
+  if (input.kind === 'format') {
+    if (!scan.format_mismatches.some(row => row.path === path && !row.noise && row.detected === input.detected)) throw new RequestError(409, 'conflict', path);
+    const next = path.slice(0, path.lastIndexOf('.') + 1) + input.detected;
+    moveMedia(path, next);
+    rewrites.set(batch.id, { path, next, batch });
+  } else {
+    const { raw, line, col, new_path: target } = input;
+    const file = nodes.get(target) ?? missing(target);
+    const text = textFile(path);
+    const lines = text.content.split('\n');
+    const before = textEdits.get(path);
+    const refs = new Map(before?.refs);
+    const positions = scan.broken.filter(ref => !ref.source_noise && ref.from === path && ref.line === line);
+    const original = positions.find(ref => {
+      const latest = refs.get(refPosition(ref)) ?? ref;
+      return latest.broken && latest.col === col && latest.raw === raw;
+    });
+    if (!original) throw new RequestError(409, 'conflict', path);
+    const source = lines[line - 1];
+    const start = source?.slice(col - 1, col - 1 + raw.length) === raw ? col - 1 : source?.indexOf(raw) ?? -1;
+    if (start < 0) throw new RequestError(409, 'conflict', path);
+    const replacement = replacementFor(path, file.type === 'dir' ? raw : raw.replace(/\/$/, ''), target);
+    lines[line - 1] = source.slice(0, start) + replacement + source.slice(start + raw.length);
+    for (const row of positions) {
+      const key = refPosition(row);
+      const latest = refs.get(key) ?? row;
+      if (row === original) refs.set(key, { ...latest, raw: replacement, target, target_type: file.type, broken: false });
+      else if (latest.col > col) refs.set(key, { ...latest, col: latest.col + replacement.length - raw.length });
+    }
+    const content = lines.join('\n');
+    const after = { text: { ...text, content, size: encoder.encode(content).length }, refs };
+    textEdits.set(path, after);
+    rewrites.set(batch.id, { path, before, after, batch });
+  }
+  scanAfterMove();
+  return { batch_id: batch.id, label: batch.label, files: batch.files };
+};
 
 export const graphMethods: Pick<Client, 'modules' | 'impact' | 'drift' | 'saveModuleGroup' | 'deleteModuleGroup' | 'saveBoundaryRule' | 'deleteBoundaryRule' | 'dismissDrift' | 'rewriteDrift' | 'undoChange' | 'lastChange'> = {
   modules: async ({ scope, docs = false } = {}, signal) => {
@@ -235,8 +286,11 @@ export const graphMethods: Pick<Client, 'modules' | 'impact' | 'drift' | 'saveMo
   undoChange: async id => {
     requireWritable();
     const edit = rewrites.get(id) ?? missing(id);
-    if (textEdits.get(edit.path) !== edit.after) throw new RequestError(409, 'conflict', '文件已再次修改，無法復原這一批。');
-    if (edit.before) textEdits.set(edit.path, edit.before); else textEdits.delete(edit.path);
+    if ('next' in edit) moveMedia(edit.next, edit.path);
+    else {
+      if (textEdits.get(edit.path) !== edit.after) throw new RequestError(409, 'conflict', '文件已再次修改，無法復原這一批。');
+      if (edit.before) textEdits.set(edit.path, edit.before); else textEdits.delete(edit.path);
+    }
     rewrites.delete(id);
     scanAfterMove();
     return { batch_id: id };

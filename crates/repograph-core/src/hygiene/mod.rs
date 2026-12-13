@@ -4,6 +4,8 @@ mod formats;
 mod hotspots;
 mod job;
 mod naming;
+mod repair;
 mod usage;
 pub use hotspots::space;
 pub use job::{HygieneJob, HygieneView};
+pub use repair::{Repair, RepairResult};

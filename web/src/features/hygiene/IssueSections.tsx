@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, Unlink2 } from 'lucide-react';
 import { t } from '../../i18n';
 import type { FormatMismatch } from '@contract';
@@ -9,6 +9,7 @@ import { bytes } from '../../shared/format';
 import { zoneName } from '../../shared/zones';
 import { exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, PathLinks } from './evidence';
 import { Mark } from './Signals';
+import { FixExtension, Relink } from './PathRepairs';
 import { DETAIL_SIZE, groupBroken, managedEntries, paginate } from './model';
 import type { BrokenSource } from './model';
 import { RadarImagePreview, radarImage } from './RadarMedia';
@@ -34,6 +35,7 @@ export function Broken(props: SectionProps) {
 
 function BrokenEvidence({ source, route, zones }: { source: BrokenSource; route: RadarRoute; zones: ReadonlyMap<string, string> }) {
   const refs = paginate(source.refs, route.detailPage, DETAIL_SIZE);
+  const [editing, setEditing] = useState<string | null>(null);
   const list = useRef<HTMLOListElement>(null);
   useSwitchMotion(list, `${route.noise}:${refs.page}`);
   return <><PathHeading label={t.hygiene.text.brokenSources} path={source.path} />
@@ -44,12 +46,16 @@ function BrokenEvidence({ source, route, zones }: { source: BrokenSource; route:
       <Mark kind="broken" value={refs.total} label={t.hygiene.dynamic.occurrences(refs.total)} />
     </div>
     <ol ref={list} className="radar-reference-list" start={refs.start + 1} aria-label={t.hygiene.text.goToBroken} data-radar-refs>
-      {refs.items.map((ref, i) => <li key={refs.start + i}>
-        <a className="signal-target" href={href('tree', { path: ref.from, line: ref.line, noise: ref.source_noise ? 1 : null })}
-          aria-label={`${t.hygiene.text.notFound} ${ref.raw} · ${t.hygiene.dynamic.openLine(ref.line)}`}>
-          <Unlink2 size={16} aria-hidden="true" /><code>{ref.raw}</code><b>:{ref.line}</b><ArrowUpRight size={16} aria-hidden="true" />
-        </a>
-      </li>)}
+      {refs.items.map(ref => {
+        const id = `${ref.line}:${ref.col}:${ref.kind}:${ref.raw}`;
+        return <li className="radar-broken-link" key={id}>
+          <a className="signal-target" href={href('tree', { path: ref.from, line: ref.line, noise: ref.source_noise ? 1 : null })}
+            aria-label={`${t.hygiene.text.notFound} ${ref.raw} · ${t.hygiene.dynamic.openLine(ref.line)}`}>
+            <Unlink2 size={16} aria-hidden="true" /><code>{ref.raw}</code><b>:{ref.line}</b><ArrowUpRight size={16} aria-hidden="true" />
+          </a>
+          <Relink link={ref} expanded={editing === id} toggle={() => setEditing(editing === id ? null : id)} />
+        </li>;
+      })}
     </ol><Pager {...refs} label={t.hygiene.text.brokenPaging} link={detailPage => radarHref(route, { detailPage })} />
     <PathLinks path={source.path} noise={source.refs[0].source_noise} />
   </>;
@@ -85,6 +91,6 @@ export function Formats(props: SectionProps) {
       {radarImage(item.path) && radarImage(`file.${item.detected}`) && <RadarImagePreview key={item.path} path={item.path} />}<Facts entries={[
       [t.hygiene.text.extensionContent, <FormatPair {...item} />], [t.hygiene.text.fileSize, <strong title={exactBytes(item.size)}>{bytes(item.size)}</strong>],
       [t.hygiene.text.zone, zoneName(zones, item.zone)], [t.hygiene.text.fileScope, item.noise ? t.hygiene.text.noiseScope : t.hygiene.text.normalFile],
-    ]} /><div className="radar-next-step">
+    ]} /><FixExtension item={item} /><div className="radar-next-step">
       <ArrowLink to={href('tree', { path: item.path, noise: item.noise ? 1 : null })}>{t.hygiene.text.openOriginal}</ArrowLink></div></>} />;
 }

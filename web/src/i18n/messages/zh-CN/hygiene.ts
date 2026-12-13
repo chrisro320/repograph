@@ -3,6 +3,16 @@ import { conjunction, number } from '../../locale';
 
 export const hygiene: Messages['hygiene'] = {
   text: {
+    keepCopy: '保留这份',
+    keepSelected: '已选择保留',
+    relink: '重新链接',
+    linkTarget: '选择链接目标',
+    noTarget: '找不到匹配的路径',
+    fixExtension: '更正扩展名',
+    updatedLink: '已更新链接',
+    updatedFormat: '已更正扩展名',
+    undone: '已撤销修正',
+    undoRepair: '撤销修正',
     error: '错误',
     warning: '警告',
     info: '提示',
@@ -166,6 +176,9 @@ export const hygiene: Messages['hygiene'] = {
     reviewNotes: '检视笔记 / 06',
   },
   dynamic: {
+    recycleCopies: (n: number) => `回收 ${number.format(n)} 份副本`,
+    skipCopies: (n: number) => `跳过 ${number.format(n)} 份副本`,
+    updateLinks: (n: number) => `同步更新 ${number.format(n)} 处引用`,
     bytes: (n: number) => `${number.format(n)} 字节`,
     shortFiles: (n: number) => `${number.format(n)} 个文件`,
     files: (n: number) => `${number.format(n)} 个文件`,
