@@ -319,7 +319,7 @@ test('runner settings: HTTP save, primary probe, reload and undo use the same to
     await request(test, 'POST', {}); assert.deepEqual(used, ['b', 'a']);
     if (linux) {
       const legacyPackage = join(home, 'legacy-package'); mkdirSync(legacyPackage);
-      for (const module of ['judge.mjs', 'tool.mjs', 'model-settings.mjs', 'work.mjs', 'work-models.mjs', 'i18n.mjs', 'cli-messages.mjs', 'server-paths.mjs']) {
+      for (const module of ['judge.mjs', 'tool.mjs', 'model-settings.mjs', 'model-settings-shared.mjs', 'work.mjs', 'work-models.mjs', 'i18n.mjs', 'cli-messages.mjs', 'server-paths.mjs']) {
         copyFileSync(fileURLToPath(new URL(module, import.meta.url)), join(legacyPackage, module));
       }
       writeFileSync(join(legacyPackage, 'plugin.toml'), `id = "decisions"

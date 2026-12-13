@@ -1,17 +1,11 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { isIP } from 'node:net';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { text } from './i18n.mjs';
+import { PROVIDERS, WriteConflictError, localBase, lockedAtomicWrite, normalizeSourceUrl } from './model-settings-shared.mjs';
 
-const presets = [
-  { kind: 'ollama', label: 'Ollama', base: 'http://127.0.0.1:11434/v1', key: 'none' },
-  { kind: 'openrouter', label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', key: 'required' },
-  { kind: 'openai', label: 'OpenAI', base: 'https://api.openai.com/v1', key: 'required' },
-  { kind: 'google', label: 'Google AI Studio', base: 'https://generativelanguage.googleapis.com/v1beta/openai', key: 'required' },
-  { kind: 'compatible', label: 'OpenAI compatible', base: '', key: 'optional' },
-];
+const presets = Object.entries(PROVIDERS).map(([kind, { label, base, key }]) => ({ kind, label, base: base ?? '', key }));
 const kinds = new Map(presets.map(preset => [preset.kind, preset]));
 const levels = new Set(['off', 'low', 'medium', 'high']);
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
@@ -29,23 +23,12 @@ function privateFields(sources, removed, chosen) {
 export class ToolError extends Error {}
 
 function baseUrl(value) {
-  if (typeof value !== 'string' || value.length > 512 || /[\x00-\x20\x7f#]/.test(value)) throw new ToolError('invalid_request');
-  let url;
-  try { url = new URL(value); } catch { throw new ToolError('invalid_request'); }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new ToolError('invalid_request');
-  return `${url.origin}${url.pathname.replace(/\/+$/, '')}${url.search}`;
+  try { return normalizeSourceUrl(value); }
+  catch { throw new ToolError('invalid_request'); }
 }
 
 function validKey(key) {
   return typeof key === 'string' && Buffer.byteLength(key) <= 4096 && !/[\p{Cc}]/u.test(key);
-}
-
-function localBase(base) {
-  const host = new URL(base).hostname.toLowerCase().replace(/\.$/, '');
-  if (host === 'localhost' || host.endsWith('.local') || host === '[::1]' || /^\[(?:f[cd][\da-f]{2}|fe[89ab][\da-f]):/i.test(host)) return true;
-  if (isIP(host) !== 4) return false;
-  const [a, b] = host.split('.').map(Number);
-  return a === 127 || a === 10 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 169 && b === 254;
 }
 
 function source(row) {
@@ -107,23 +90,14 @@ export function publicConfig(settings, extra = {}) {
 }
 
 function persist(settings, next, extra) {
-  const dir = dirname(settings.file), lock = `${settings.file}.lock`;
-  let tmp, locked = false;
   try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    try { mkdirSync(lock, { mode: 0o700 }); locked = true; }
-    catch (error) { if (error.code === 'EEXIST') throw new ToolError('conflict'); throw error; }
-    if (textAt(settings.file) !== settings.text) throw new ToolError('conflict');
-    tmp = mkdtempSync(join(dir, '.pi-assistant-'));
-    const file = join(tmp, 'next');
-    writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-    renameSync(file, settings.file);
-    return publicConfig(readSettings(settings.file), extra);
+    return lockedAtomicWrite({
+      file: settings.file, expected: settings.text, prefix: '.pi-assistant-',
+      prepare: () => ({ text: `${JSON.stringify(next, null, 2)}\n` }),
+      afterRename: () => publicConfig(readSettings(settings.file), extra),
+    });
   } catch (error) {
-    throw error instanceof ToolError ? error : new ToolError('storage');
-  } finally {
-    if (tmp) rmSync(tmp, { recursive: true, force: true });
-    if (locked) rmSync(lock, { recursive: true, force: true });
+    throw error instanceof ToolError ? error : new ToolError(error instanceof WriteConflictError ? 'conflict' : 'storage');
   }
 }
 

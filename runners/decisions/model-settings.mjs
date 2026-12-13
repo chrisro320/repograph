@@ -1,21 +1,14 @@
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { text } from './i18n.mjs';
+import { PROVIDERS as KINDS, SourceUrlError, WriteConflictError, localBase, lockedAtomicWrite, normalizeSourceUrl, parseHttpUrl } from './model-settings-shared.mjs';
 const messages = () => text('settings');
 
 const KEY_DIR = '.config/repograph';
 export const DEFAULT_SETTINGS = join(homedir(), KEY_DIR, 'decisions.json');
 export const DEFAULT_OPENAI = { api: 'openai', model: 'gpt-6-luna', key_file: `~/${KEY_DIR}/openai.env` };
-const KINDS = {
-  openrouter: { label: 'OpenRouter', base: 'https://openrouter.ai/api/v1', keyEnv: 'OPENROUTER_API_KEY', barePrefix: 'sk-or-' },
-  openai: { label: 'OpenAI', base: 'https://api.openai.com/v1', keyEnv: 'OPENAI_API_KEY', barePrefix: 'sk-' },
-  google: { label: 'Google AI Studio', base: 'https://generativelanguage.googleapis.com/v1beta/openai' },
-  ollama: { label: 'Ollama', base: 'http://127.0.0.1:11434/v1' },
-  compatible: { label: 'OpenAI compatible' },
-};
 const kindLabel = kind => kind === 'compatible' ? text('compatible') : KINDS[kind].label;
 export const openaiPrices = new Map([
   ['gpt-4o-mini', [128000, 0.15, 0.60]], ['gpt-4o', [128000, 2.50, 10]],
@@ -37,11 +30,14 @@ function apiKey(file, name, barePrefix) {
 export function modelName(value) {
   return typeof value === 'string' && /^[\w./:+-]+$/.test(value);
 }
+function sourceUrlError(error, label) {
+  if (!(error instanceof SourceUrlError)) throw error;
+  if (error.message === 'invalid_request') throw new ToolError('invalid_request');
+  throw new Error(error.message === 'url' ? messages().url(label) : messages().urlCredentials(label));
+}
 export function httpUrl(value, label) {
-  let url;
-  try { url = new URL(value); } catch { throw new Error(messages().url(label)); }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error(messages().urlCredentials(label));
-  return url;
+  try { return parseHttpUrl(value); }
+  catch (error) { return sourceUrlError(error, label); }
 }
 function endpoint(base, suffix, replace) {
   const url = new URL(base);
@@ -55,18 +51,8 @@ function settingsPath(file, base) {
 }
 
 function sourceBase(value) {
-  if (typeof value !== 'string' || value.length > 512 || value.includes('#') || /[\x00-\x20\x7f]/.test(value)) throw new ToolError('invalid_request');
-  const url = httpUrl(value, messages().source);
-  return `${url.origin}${url.pathname.replace(/\/+$/, '')}${url.search}`;
-}
-
-function localBase(base) {
-  const host = new URL(base).hostname.replace(/\.$/, '');
-  if (host === 'localhost' || host.endsWith('.local') || host === '[::1]' || /^\[(?:f[cd][\da-f]{2}|fe[89ab][\da-f]):/i.test(host)) return true;
-  const mapped = /^\[::ffff:([\da-f]{1,4}):[\da-f]{1,4}\]$/i.exec(host);
-  if (!mapped && isIP(host) !== 4) return false;
-  const [a, b] = mapped ? [parseInt(mapped[1], 16) >> 8, parseInt(mapped[1], 16) & 255] : host.split('.').slice(0, 2).map(Number);
-  return a === 127 || a === 10 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 169 && b === 254;
+  try { return normalizeSourceUrl(value); }
+  catch (error) { return sourceUrlError(error, messages().source); }
 }
 
 export const sourceId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
@@ -174,8 +160,8 @@ export const authorization = key => key ? { Authorization: `Bearer ${key}` } : {
 export const containsKey = (value, key) => Boolean(key && (typeof value === 'string' ? value.includes(key)
   : value && typeof value === 'object' && Object.values(value).some(item => containsKey(item, key))));
 
-const presets = () => [['ollama', 'none'], ['google', 'required'], ['openrouter', 'required'], ['openai', 'required'], ['compatible', 'optional']]
-  .map(([kind, key]) => ({ kind, label: kindLabel(kind), base: KINDS[kind].base ?? '', key }));
+const presets = () => ['ollama', 'google', 'openrouter', 'openai', 'compatible']
+  .map(kind => ({ kind, label: kindLabel(kind), base: KINDS[kind].base ?? '', key: KINDS[kind].key }));
 export function publicConfig({ order, active: [primary], sources }) {
   return { model_order: order, key_status: sourceKey(primary) ? 'configured' : 'missing',
     sources: [...sources.values()].map(source => {
@@ -200,42 +186,39 @@ export async function fetchJson(url, options, timeout = 6500) {
 
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 function persist(settings, doc, newKey) {
-  const dir = dirname(settings.file), lock = `${settings.file}.lock`;
-  let tmp, locked = false, keyWritten = false, oldKey;
+  let keyWritten = false, oldKey;
   try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    try { mkdirSync(lock, { mode: 0o700 }); locked = true; }
-    catch (error) { if (error.code === 'EEXIST') throw new ToolError('conflict'); throw error; }
-    if (optionalFile(settings.file) !== settings.text) throw new ToolError('conflict');
-    const text = json(doc);
-    const next = snapshot(settings.file, text);
-    if (newKey) {
-      mkdirSync(dirname(newKey.path), { recursive: true, mode: 0o700 });
-      oldKey = optionalFile(newKey.path);
-      if (oldKey !== null && !newKey.replace) throw new ToolError('storage');
-      const keyTemp = mkdtempSync(join(dirname(newKey.path), '.key-'));
-      try {
-        writeFileSync(join(keyTemp, 'next'), newKey.value, { mode: 0o600, flag: 'wx' });
-        renameSync(join(keyTemp, 'next'), newKey.path);
-        keyWritten = true;
-      } finally { rmSync(keyTemp, { recursive: true, force: true }); }
-    }
-    const response = publicConfig(next);
-    tmp = mkdtempSync(join(dir, '.decisions-'));
-    writeFileSync(join(tmp, 'next'), text, { mode: 0o600 });
-    writeFileSync(join(tmp, 'previous'), settings.text ?? json(settings.doc), { mode: 0o600 });
-    renameSync(join(tmp, 'previous'), `${settings.file}.before-settings`);
-    renameSync(join(tmp, 'next'), settings.file);
-    return response;
+    return lockedAtomicWrite({
+      file: settings.file, expected: settings.text, prefix: '.decisions-',
+      prepare: () => {
+        const text = json(doc);
+        const next = snapshot(settings.file, text);
+        if (newKey) {
+          mkdirSync(dirname(newKey.path), { recursive: true, mode: 0o700 });
+          oldKey = optionalFile(newKey.path);
+          if (oldKey !== null && !newKey.replace) throw new ToolError('storage');
+          const keyTemp = mkdtempSync(join(dirname(newKey.path), '.key-'));
+          try {
+            writeFileSync(join(keyTemp, 'next'), newKey.value, { mode: 0o600, flag: 'wx' });
+            renameSync(join(keyTemp, 'next'), newKey.path);
+            keyWritten = true;
+          } finally { rmSync(keyTemp, { recursive: true, force: true }); }
+        }
+        return { text, result: publicConfig(next) };
+      },
+      beforeRename: ({ tmp }) => {
+        writeFileSync(join(tmp, 'previous'), settings.text ?? json(settings.doc), { mode: 0o600, flag: 'wx' });
+        renameSync(join(tmp, 'previous'), `${settings.file}.before-settings`);
+      },
+      onError: () => {
+        if (keyWritten) {
+          if (oldKey === null) rmSync(newKey.path, { force: true });
+          else writeFileSync(newKey.path, oldKey, { mode: 0o600 });
+        }
+      },
+    });
   } catch (error) {
-    if (keyWritten) {
-      if (oldKey === null) rmSync(newKey.path, { force: true });
-      else writeFileSync(newKey.path, oldKey, { mode: 0o600 });
-    }
-    throw error instanceof ToolError ? error : new ToolError('storage');
-  } finally {
-    if (tmp) rmSync(tmp, { recursive: true, force: true });
-    if (locked) rmSync(lock, { recursive: true, force: true });
+    throw error instanceof ToolError ? error : new ToolError(error instanceof WriteConflictError ? 'conflict' : 'storage');
   }
 }
 
