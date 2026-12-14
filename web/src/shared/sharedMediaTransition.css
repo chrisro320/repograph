@@ -1,19 +1,32 @@
 .shared-media-flight,
 .shared-media-flight:popover-open {
   position: fixed;
-  inset: auto;
+  inset: 0;
+  inline-size: auto;
+  block-size: auto;
+  max-inline-size: none;
+  max-block-size: none;
   margin: 0;
   padding: 0;
   border: 0;
   background: transparent;
   box-shadow: none;
-  overflow: hidden;
+  overflow: visible;
   pointer-events: none;
   user-select: none;
   opacity: 1;
   translate: none;
   scale: none;
   transition: none;
+}
+.shared-media-flight > * {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  pointer-events: none;
+}
+.shared-media-flight-image {
+  overflow: hidden;
   transform-origin: center center;
   will-change: transform;
 }
@@ -25,7 +38,7 @@
     scale: none;
   }
 }
-.shared-media-flight > :is(img, canvas) {
+.shared-media-flight-image > :is(img, canvas) {
   display: block;
   inline-size: 100%;
   block-size: 100%;

@@ -5,6 +5,7 @@ import type { MediaKind } from '@contract';
 import { ModelThumbnail } from './ModelThumbnail';
 import { ContactImage } from './previews';
 import { dockFrame, mediaFrame } from './hoverGeometry';
+import { sharedPreviewHold } from './sharedMediaTransition';
 import type { Placement } from './hoverGeometry';
 import './hoverPreview.css';
 
@@ -80,7 +81,11 @@ export function useHoverPreview<T extends HTMLElement = HTMLElement>(enabled = t
         (event.deltaY < 0 ? scroller.scrollTop > 0 : event.deltaY > 0 && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1)) return;
       dismissHeld();
     }, { capture: true, passive: true, signal });
-    window.addEventListener('pointerdown', event => { if (!inside(event.target)) dismiss(); }, { capture: true, signal });
+    window.addEventListener('pointerdown', event => {
+      if (inside(event.target)) return;
+      if (running.open && event.button === 0 && anchor.matches('[data-shared-media]') && event.target instanceof Node && anchor.contains(event.target)) return;
+      dismiss();
+    }, { capture: true, signal });
     window.addEventListener('pointermove', event => { ({ clientX, clientY } = event); }, { passive: true, signal });
     window.addEventListener('pointercancel', dismiss, { signal });
     window.addEventListener('focusin', event => {
@@ -177,13 +182,20 @@ export function HoverPreview({ anchor, open = true, surface, onPointerLeave, onC
     const node = ref.current;
     if (!node) return;
     if (!open) {
-      if (node.matches(':popover-open')) node.hidePopover();
-      const animations = node.getAnimations();
-      if (!animations.length) { setPresent(false); return; }
       let active = true;
-      void Promise.allSettled(animations.map(animation => animation.finished)).then(() => { if (active) setPresent(false); });
+      const close = () => {
+        if (!active) return;
+        if (node.matches(':popover-open')) node.hidePopover();
+        const animations = node.getAnimations();
+        if (!animations.length) { setPresent(false); return; }
+        void Promise.allSettled(animations.map(animation => animation.finished)).then(() => { if (active) setPresent(false); });
+      };
+      const held = sharedPreviewHold(node);
+      if (held) void held.then(close);
+      else close();
       return () => { active = false; };
     }
+    node.removeAttribute('data-shared-handoff');
     const place = () => position(node, anchor, placement);
     if (placement !== 'set') place();
     if (!node.matches(':popover-open')) node.showPopover();
@@ -203,6 +215,7 @@ export function HoverPreview({ anchor, open = true, surface, onPointerLeave, onC
   if (!present) return null;
   const thumbnail = placement === 'dock' ? anchor.querySelector<HTMLImageElement>('img')?.currentSrc : undefined;
   return <div ref={ref} key={placement} className="hover-preview" popover="manual" data-expanded={expanded || undefined} data-placement={placement}
+    data-shared-preview={media?.kind === 'image' ? media.path : undefined}
     aria-hidden={!expanded || undefined} aria-label={label} role={expanded ? 'region' : undefined} inert={!open} onPointerLeave={onPointerLeave}>
     {media ? <HoverPreviewMedia media={media} thumbnail={thumbnail} /> : <div className="hover-preview-content">{children}</div>}
     {beside && media && <span className="hover-preview-caption">{label ?? media.path.split('/').at(-1)}</span>}

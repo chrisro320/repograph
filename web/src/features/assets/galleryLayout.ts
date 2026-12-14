@@ -16,7 +16,7 @@ const columnHysteresis = 16;
 
 export function stableColumns(previous: number | null, width: number, density: Density) {
   const next = columnCount(width, density);
-  if (previous === null || next === previous) return next;
+  if (previous === null || Math.abs(next - previous) !== 1) return next;
   const boundary = Math.max(next, previous) * (minCardWidth[density] + galleryGap) - galleryGap;
   return Math.abs(width - boundary) < columnHysteresis ? previous : next;
 }

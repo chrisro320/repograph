@@ -116,6 +116,8 @@ test('column count holds near a boundary instead of flipping back and forth', ()
   assert.equal(stableColumns(4, boundary - 20, 'medium'), 3);
   assert.equal(stableColumns(3, boundary + 20, 'medium'), 4);
   assert.equal(stableColumns(null, boundary - 1, 'medium'), 3);
+  assert.equal(stableColumns(1, boundary + 10, 'medium'), 4);
+  assert.equal(stableColumns(6, boundary - 10, 'medium'), 3);
 });
 
 test('a review round wraps in both directions, skips finished entries, and does not repeat the same item', () => {

@@ -5,6 +5,32 @@ export interface Rect {
   height: number;
 }
 
+export type Radii = [number, number, number, number];
+
+export function clipRadii(image: Rect, clip: Rect, clipCorners: Radii, own: Radii, tolerance = 1): Radii {
+  const right = image.left + image.width, bottom = image.top + image.height;
+  const clipRight = clip.left + clip.width, clipBottom = clip.top + clip.height;
+  const reaches = [
+    image.left <= clip.left + tolerance && image.top <= clip.top + tolerance,
+    right >= clipRight - tolerance && image.top <= clip.top + tolerance,
+    right >= clipRight - tolerance && bottom >= clipBottom - tolerance,
+    image.left <= clip.left + tolerance && bottom >= clipBottom - tolerance,
+  ];
+  return own.map((value, index) => reaches[index] ? Math.max(value, clipCorners[index]) : value) as Radii;
+}
+
+export function formatRadii(radii: Radii): string {
+  const values = radii.map(value => Math.round(value * 100) / 100);
+  return values.every(value => value === values[0]) ? `${values[0]}px` : values.map(value => `${value}px`).join(' ');
+}
+
+export function groundKeyframes(from: Rect, to: Rect, fromRadius: string, toRadius: string, fromOpacity: number, toOpacity: number) {
+  const frame = (box: Rect, radius: string, opacity: number) => ({
+    left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`, borderRadius: radius, opacity,
+  });
+  return [frame(from, fromRadius, fromOpacity), frame(to, toRadius, toOpacity)];
+}
+
 export function renderedImageRect(box: Rect, naturalWidth: number, naturalHeight: number, objectFit = 'contain'): Rect {
   if (box.width <= 0 || box.height <= 0 || naturalWidth <= 0 || naturalHeight <= 0) return box;
   if (objectFit === 'cover' || objectFit === 'fill') return box;
@@ -52,9 +78,10 @@ export function flightKeyframes(from: Rect, to: Rect, fromRadius: string, toRadi
 }
 
 function scaledRadius(radius: string, scale: number) {
-  const match = /^(\d+(?:\.\d+)?)px$/.exec(radius.trim());
-  if (!match || scale <= 0.01) return radius;
-  return `${Number(match[1]) / scale}px`;
+  if (scale <= 0.01) return radius;
+  const parts = radius.trim().split(/\s+/).map(part => /^(\d+(?:\.\d+)?)px$/.exec(part));
+  if (!parts.length || parts.some(part => !part)) return radius;
+  return parts.map(part => `${Number(part![1]) / scale}px`).join(' ');
 }
 
 export function coverFlightKeyframes(

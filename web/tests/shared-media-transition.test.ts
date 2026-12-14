@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { coverFlightKeyframes, flightCanvasSize, flightKeyframes, intersectRect, renderedImageRect, visibleCoverage } from '../src/shared/sharedMediaGeometry.ts';
-import { clearSharedMediaOrigin, isPlainNavigationClick, markSharedMediaOrigin, takeSharedMediaOrigin } from '../src/shared/sharedMediaTransition.ts';
+import { clipRadii, coverFlightKeyframes, flightCanvasSize, flightKeyframes, formatRadii, groundKeyframes, intersectRect, renderedImageRect, visibleCoverage } from '../src/shared/sharedMediaGeometry.ts';
+import { clearSharedMediaOrigin, isPlainNavigationClick, markSharedMediaOrigin, sharedPreviewHold, takeSharedMediaOrigin } from '../src/shared/sharedMediaTransition.ts';
 
 test('renderedImageRect computes exact painted bounds for contain, cover, fill and scale-down', () => {
   const box = { left: 100, top: 50, width: 300, height: 200 };
@@ -37,6 +37,34 @@ test('flightKeyframes maps center translation, scale ratio and border radius bet
   assert.equal(start.borderRadius, '40px');
   assert.equal(end.transform, 'translate(0px, 0px) scale(1, 1)');
   assert.equal(end.borderRadius, '0px');
+});
+
+test('flightKeyframes scales every corner of a per-corner radius', () => {
+  const from = { left: 0, top: 0, width: 100, height: 100 };
+  const to = { left: 0, top: 0, width: 400, height: 400 };
+  const [start, end] = flightKeyframes(from, to, '8px 8px 0px 0px', '0px');
+  assert.equal(start.borderRadius, '32px 32px 0px 0px');
+  assert.equal(end.borderRadius, '0px');
+});
+
+test('clipRadii rounds only the image corners that reach a rounded clipping corner', () => {
+  const clip = { left: 10, top: 10, width: 200, height: 260 };
+  const filling = { left: 10, top: 10, width: 200, height: 200 };
+  assert.deepEqual(clipRadii(filling, clip, [7, 7, 7, 7], [0, 0, 0, 0]), [7, 7, 0, 0]);
+  const inset = { left: 60, top: 10, width: 100, height: 100 };
+  assert.deepEqual(clipRadii(inset, clip, [7, 7, 7, 7], [0, 0, 0, 0]), [0, 0, 0, 0]);
+  const overflowing = { left: 0, top: 0, width: 220, height: 280 };
+  assert.deepEqual(clipRadii(overflowing, clip, [7, 7, 7, 7], [2, 0, 9, 0]), [7, 7, 9, 7]);
+  assert.equal(formatRadii([7, 7, 7, 7]), '7px');
+  assert.equal(formatRadii([7.004, 7, 0, 0]), '7px 7px 0px 0px');
+});
+
+test('groundKeyframes keeps the ground in screen space from the source box to the destination box', () => {
+  const from = { left: 100, top: 200, width: 120, height: 120 };
+  const to = { left: 400, top: 100, width: 600, height: 600 };
+  const [start, end] = groundKeyframes(from, to, '7px 7px 0px 0px', '0px', 1, 0);
+  assert.deepEqual(start, { left: '100px', top: '200px', width: '120px', height: '120px', borderRadius: '7px 7px 0px 0px', opacity: 1 });
+  assert.deepEqual(end, { left: '400px', top: '100px', width: '600px', height: '600px', borderRadius: '0px', opacity: 0 });
 });
 
 test('flightCanvasSize bounds bitmap buffer by larger flight rect and caps dpr at 2', () => {
@@ -219,6 +247,63 @@ test('disconnecting host releases pending origin immediately on mutation and rej
   second.isConnected = false;
   assert.equal(takeSharedMediaOrigin('art/two.png'), null);
   assert.equal(env.listenerCount(), 0);
+});
+
+function installPreview(t: test.TestContext) {
+  const attributes = new Set<string>();
+  const preview = {
+    setAttribute: (name: string) => { attributes.add(name); },
+    removeAttribute: (name: string) => { attributes.delete(name); },
+  } as unknown as HTMLElement;
+  const queries: string[] = [];
+  const prevDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const prevCSS = Object.getOwnPropertyDescriptor(globalThis, 'CSS');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { querySelector: (selector: string) => { queries.push(selector); return preview; } } });
+  Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { escape: (value: string) => value } });
+  t.after(() => {
+    clearSharedMediaOrigin();
+    if (prevDocument) Object.defineProperty(globalThis, 'document', prevDocument); else Reflect.deleteProperty(globalThis, 'document');
+    if (prevCSS) Object.defineProperty(globalThis, 'CSS', prevCSS); else Reflect.deleteProperty(globalThis, 'CSS');
+  });
+  return { preview, attributes, queries };
+}
+
+test('an open hover preview of the clicked media is held until the taken origin settles', async t => {
+  const env = installOriginEnv(t, '#/assets');
+  const { preview, attributes, queries } = installPreview(t);
+  const host = env.host('art/hero.png', 'card');
+  const target = '#/assets?quick=art%2Fhero.png';
+  markSharedMediaOrigin(host, 'art/hero.png', 'card', target);
+  assert.equal(queries[0], '[data-shared-preview="art/hero.png"]:popover-open:not([inert])');
+  const hold = sharedPreviewHold(preview);
+  assert.ok(hold);
+  let released = false;
+  void hold.then(() => { released = true; });
+  env.location.hash = target;
+  env.fakeWindow.dispatch('hashchange');
+  await env.flushTurn();
+  assert.equal(sharedPreviewHold(preview), hold);
+  const taken = takeSharedMediaOrigin('art/hero.png');
+  assert.equal(taken?.preview, preview);
+  assert.equal(sharedPreviewHold(preview), hold);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(released, true);
+  assert.equal(sharedPreviewHold(preview), null);
+  assert.equal(attributes.has('data-shared-handoff'), false);
+});
+
+test('a dropped origin releases its held hover preview immediately', t => {
+  const env = installOriginEnv(t, '#/assets');
+  const { preview } = installPreview(t);
+  const host = env.host('art/hero.png', 'card');
+  markSharedMediaOrigin(host, 'art/hero.png', 'card', '#/assets?quick=art%2Fhero.png');
+  assert.ok(sharedPreviewHold(preview));
+  clearSharedMediaOrigin();
+  assert.equal(sharedPreviewHold(preview), null);
+  markSharedMediaOrigin(host, 'art/hero.png', 'card', '#/assets?quick=art%2Fhero.png');
+  assert.equal(takeSharedMediaOrigin('art/other.png'), null);
+  assert.equal(sharedPreviewHold(preview), null);
 });
 
 test('newer mark and pagehide release prior pending origin cleanly', t => {
