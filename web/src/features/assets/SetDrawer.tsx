@@ -6,7 +6,7 @@ import type { AssetItem, SetDetail, SetPatch, SetRole, SetSimilar } from '@contr
 import { api } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
-import { focusInOverlay } from '../../design/outsideDismiss';
+import { focusInOverlay, focusOrigin, returnFocus } from '../../design/outsideDismiss';
 import { Button, Panel, PanelHeading, Skeleton, StatusDot } from '../../design/ui';
 import { AccessNote, accessIssue } from '../../shared/AccessNote';
 import { indexRoles, memberCaptions, membersByRole } from '../../shared/assetSets';
@@ -126,9 +126,9 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
 
   useEffect(() => {
     if (embedded) return;
-    const origin = document.activeElement;
+    const origin = focusOrigin(document.activeElement);
     if (!document.querySelector('dialog[open]') && !focusInOverlay()) heading.current?.focus({ preventScroll: true });
-    return () => { if (origin instanceof HTMLElement && origin.isConnected && !focusInOverlay()) origin.focus({ preventScroll: true }); };
+    return () => { if (!focusInOverlay()) returnFocus(origin); };
   }, [embedded]);
   const leavesQueue = (kind: ObjectChange, dissolves: boolean) => dissolves || (proposed && (kind === 'approve' || kind === 'move'));
   async function afterChange(kind: ObjectChange, dissolves: boolean) {

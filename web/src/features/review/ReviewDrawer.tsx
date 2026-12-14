@@ -8,7 +8,7 @@ import { api, thumbUrl, UserFacingError } from '../../api';
 import { errorMessage, useMeta, useRead, useReview } from '../../api/hooks';
 import { Button, Panel, PanelHeading, Skeleton, Tag } from '../../design/ui';
 import { switchIn, useSwitchMotion } from '../../design/motion';
-import { focusInOverlay } from '../../design/outsideDismiss';
+import { focusInOverlay, focusOrigin, returnFocus } from '../../design/outsideDismiss';
 import { parseHash } from '../../routes';
 import { changedContentLabel, statuses } from '../../shared/format';
 import { prepareImage } from '../../shared/imagePreparation';
@@ -168,10 +168,10 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
   const advancing = useRef(false);
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const origin = document.activeElement;
+    const origin = focusOrigin(document.activeElement);
     if (!document.querySelector('dialog[open]') && !focusInOverlay()) heading.current?.focus({ preventScroll: true });
     return () => {
-      if (origin instanceof HTMLElement && origin.isConnected && !document.querySelector('dialog[open]') && !focusInOverlay()) origin.focus({ preventScroll: true });
+      if (!document.querySelector('dialog[open]') && !focusInOverlay()) returnFocus(origin);
     };
   }, [path]);
   useEffect(() => {

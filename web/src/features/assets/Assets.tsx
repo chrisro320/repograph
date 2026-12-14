@@ -9,7 +9,8 @@ import { href } from '../../routes';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { AccessNote, accessIssue } from '../../shared/AccessNote';
 import { Dialog, Empty, PageHeading, Skeleton } from '../../design/ui';
-import { focusInOverlay } from '../../design/outsideDismiss';
+import { focusInOverlay, focusOrigin, returnFocus } from '../../design/outsideDismiss';
+import type { FocusOrigin } from '../../design/outsideDismiss';
 import { Failure } from '../../shared/ui';
 import { HygieneJob } from '../../shared/HygieneJob';
 import { orphanLabels } from '../../shared/format';
@@ -81,7 +82,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const [creating, setCreating] = useState<string | null>(null);
   const [candidateProject, setCandidateProject] = useState<string | null>(null);
   const [stamp, setStamp] = useState<CardStamp | null>(null);
-  const opener = useRef<HTMLAnchorElement | null>(null);
+  const opener = useRef<FocusOrigin | null>(null);
   const { drag: dragSession, start: startDrag, ghost, cancel: cancelDrag } = usePointerDrag<DragPayload>();
   const drag = dragSession?.payload ?? null;
   const [clearSelectionSignal, setClearSelectionSignal] = useState(0);
@@ -158,9 +159,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     if (!wasOpen || overlayOpen) return;
     const origin = opener.current;
     const frame = requestAnimationFrame(() => {
-      if (window.location.hash !== hash || !origin?.isConnected || focusInOverlay()) return;
-      origin.focus({ preventScroll: true });
-      if (document.activeElement !== origin) origin.closest('.plate')?.querySelector<HTMLElement>('.plate-link')?.focus({ preventScroll: true });
+      if (window.location.hash !== hash || !origin?.element.isConnected || focusInOverlay()) return;
+      if (!returnFocus(origin)) returnFocus(origin, origin.element.closest('.plate')?.querySelector<HTMLElement>('.plate-link'));
     });
     return () => cancelAnimationFrame(frame);
   }, [overlayOpen, hash]);
@@ -239,7 +239,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     setRequest(null);
   }, [request, target, stepError, stepPending, setId]);
   const rememberOrigin = useCallback((event: { currentTarget: HTMLAnchorElement }) => {
-    opener.current = event.currentTarget;
+    opener.current = focusOrigin(event.currentTarget);
   }, []);
   const dragRevision = catalog?.revision;
   const stackDrag = useMemo(() => drag?.kind === 'assets' ? stackSession(drag, dragRevision) : undefined, [drag, dragRevision]);

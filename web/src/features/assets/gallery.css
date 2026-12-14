@@ -138,10 +138,11 @@
 :where(.gallery-feature) .plate-actions > :is(:hover, :focus-visible):not(:disabled) { color: var(--accent); border-color: var(--accent); }
 @media (hover: hover) {
   :where(.gallery-feature) :is(.plate, .set-member) > .plate-actions { opacity: 0; pointer-events: none; transition: opacity var(--motion-snappy); }
-  :where(.gallery-feature) :is(.plate, .set-member):is(:hover, :focus-within) > .plate-actions { opacity: 1; pointer-events: auto; }
+  :where(.gallery-feature) :is(.plate, .set-member):is(:hover, :has(:focus-visible), :has(> .plate-actions :focus)) > .plate-actions { opacity: 1; pointer-events: auto; }
 }
 :where(.gallery-feature) button.plate-link { width: 100%; padding: 0; text-align: start; background: transparent; border: 0; }
-:where(.gallery-feature) .plate-link:focus-visible { outline-offset: -2px; }
+:where(.gallery-feature) .plate-link:focus-visible { outline: none; }
+:where(.gallery-feature) .plate-link:focus-visible::after { content: ''; position: absolute; inset: 0; z-index: var(--z-local); border-radius: calc(var(--card-radius) - 1px); box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; }
 :where(.gallery-feature) .plate-image { position: relative; display: block; width: 100%; height: var(--plate-height); overflow: hidden; background: var(--wash); }
 :where(.gallery-feature) .plate-image > img { display: block; width: 100%; height: 100%; object-fit: contain; }
 :where(.gallery-feature) .plate-still { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; container-type: size; }

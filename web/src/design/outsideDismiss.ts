@@ -49,6 +49,21 @@ export function focusInOverlay() {
   return !!document.activeElement?.closest('[data-overlay]');
 }
 
+export interface FocusOrigin { element: HTMLElement; visible: boolean }
+
+export function focusOrigin(element: Element | null | undefined): FocusOrigin | null {
+  if (!(element instanceof HTMLElement)) return null;
+  return { element, visible: !!document.activeElement?.matches(':focus-visible') };
+}
+
+export function returnFocus(origin: FocusOrigin | null | undefined, element: HTMLElement | null | undefined = origin?.element) {
+  if (!origin || !element?.isConnected) return false;
+  const options: FocusOptions & { focusVisible?: boolean } = { preventScroll: true, focusVisible: origin.visible };
+  if (document.activeElement === element && element.matches(':focus-visible') !== origin.visible) element.blur();
+  element.focus(options);
+  return document.activeElement === element;
+}
+
 export function useOutsideDismiss(ref: RefObject<HTMLElement | null>, dismiss: (() => void) | undefined) {
   const [order] = useState(() => ++mounted);
   const latest = useRef(dismiss);
