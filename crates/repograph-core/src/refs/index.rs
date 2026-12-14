@@ -172,26 +172,40 @@ impl RefIndex {
         Ok(result)
     }
 
-    pub(crate) fn project_move(&self, repo: &mut Repo, ordinal: usize, dest: &str) -> Result<()> {
+    pub(crate) fn project_moves(&self, repo: &mut Repo, moves: &[(usize, &str)]) -> Result<Vec<(usize, anyhow::Error)>> {
         let files = &mut repo.inventory_mut().files;
-        anyhow::ensure!(self.lexed.len() == files.len() && ordinal < files.len(), crate::error::conflict(crate::tr!("repair.stale")));
-        let old = std::mem::replace(&mut files[ordinal].path, dest.into());
+        anyhow::ensure!(self.lexed.len() == files.len() && moves.iter().all(|(ordinal, _)| *ordinal < files.len()),
+            crate::error::conflict(crate::tr!("repair.stale")));
+        let old: Vec<Arc<str>> = moves.iter().map(|(ordinal, dest)| std::mem::replace(&mut files[*ordinal].path, (*dest).into())).collect();
         files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         let roots = Roots::new(repo);
+        let mut shadowing: BTreeMap<usize, anyhow::Error> = BTreeMap::new();
         for file in &repo.files {
             let Some(tokens) = &self.lexed[file.ordinal] else { continue; };
             let before = self.outbound_file(&file.path);
-            if before.is_empty() || before.iter().any(|r| r.target.as_ref() == Some(&old)) { continue; }
+            let moved = |r: &Ref| r.target.as_ref().is_some_and(|t| old.contains(t));
+            if before.iter().all(moved) { continue; }
             let after = resolve_all(repo, &file.path, tokens, &roots);
-            for r in before.iter().filter(|r| matches!(r.target_type, TargetType::File | TargetType::Dir)) {
+            for r in before.iter().filter(|r| matches!(r.target_type, TargetType::File | TargetType::Dir) && !moved(r)) {
                 let pos = after.partition_point(|row| (row.line, row.col) < (r.line, r.col));
                 if after.get(pos) != Some(r) {
-                    return Err(crate::error::invalid(crate::tr!("repair.unresolved", path = r.from, line = r.line)));
+                    let error = crate::error::invalid(crate::tr!("repair.unresolved", path = r.from, line = r.line));
+                    let culprit = after.get(pos).and_then(|row| row.target.as_deref()).and_then(|t| moves.iter().position(|(_, dest)| *dest == t));
+                    let Some(culprit) = culprit else { return Err(error); };
+                    shadowing.entry(culprit).or_insert(error);
                 }
             }
         }
-        for (n, file) in repo.inventory_mut().files.iter_mut().enumerate() { file.ordinal = n; }
-        Ok(())
+        let files = &mut repo.inventory_mut().files;
+        if !shadowing.is_empty() {
+            for file in files.iter_mut() {
+                if let Some(n) = moves.iter().position(|(ordinal, _)| *ordinal == file.ordinal) { file.path = old[n].clone(); }
+            }
+            files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+            return Ok(shadowing.into_iter().collect());
+        }
+        for (n, file) in files.iter_mut().enumerate() { file.ordinal = n; }
+        Ok(Vec::new())
     }
 
     pub fn scan_cached(repo: &Repo) -> Result<Arc<Self>> {

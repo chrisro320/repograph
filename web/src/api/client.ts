@@ -1,7 +1,7 @@
 import type {
   AppliedChange, AssistantEvent, AssistantImageInput, AssistantImageReceipt, AssistantRecord, AssistantSession, AssistantSessionInput, AssistantTopic, AssistantTopicInput, AssistantTopicRename,
   AssistantTurnInput, BoundaryRule, BoundaryRuleInput, ChangeBatch, ChangePlan, DriftDismissInput, DriftReport, DriftRewriteInput, FileActionInput, Impact, ImportInput,
-  DeduplicateInput, HygieneRepairInput, ModuleGraph, ModuleGroupInput, ModuleQuery,
+  DeduplicateInput, HygieneRepairBatch, HygieneRepairBatchInput, HygieneRepairInput, ModuleGraph, ModuleGroupInput, ModuleQuery,
   JudgeModels, JudgeToolConfig, JudgeToolDescription, JudgeToolList,
   JudgeBatch, JudgeBatchInput, JudgeDisputeQuery, JudgeDisputes, JudgePlan, JudgePlanInput, JudgeResolveInput,
   PackChoiceInput, PackState, PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginProgramInput, PluginRevision,
@@ -145,6 +145,7 @@ export interface Client extends ReadTransport {
   dismissDrift(input: DriftDismissInput, revision?: string): Promise<WriteResult<{ path: string }>>;
   rewriteDrift(input: DriftRewriteInput): Promise<AppliedChange>;
   repairHygiene(input: HygieneRepairInput): Promise<AppliedChange>;
+  repairHygieneBatch(input: HygieneRepairBatchInput): Promise<HygieneRepairBatch>;
   deduplicate(input: DeduplicateInput): Promise<CleanupApplyResult>;
   undo(revision?: string): Promise<UndoResult>;
   installPlugin(input: PluginInstallInput): Promise<PluginDetail>;

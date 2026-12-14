@@ -1,13 +1,15 @@
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Undo2 } from 'lucide-react';
-import type { CleanupSkip, DeduplicateInput, DriftReport, HygieneRepairInput, Meta } from '@contract';
+import type { BrokenRef, CleanupSkip, DeduplicateInput, DriftReport, HygieneRepairInput, Meta } from '@contract';
 import { api } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { Button } from '../../design/ui';
 import { t } from '../../i18n';
 import { UndoBar } from '../../shared/UndoBar';
 import type { ManageNotice } from '../../shared/manageNotice';
+import { linkCauses } from './model';
+import type { LinkCause } from './model';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
 
@@ -15,8 +17,9 @@ interface Actions {
   writable: boolean;
   enabled: boolean;
   busy: boolean;
-  drift: DriftReport | null;
+  cause(ref: BrokenRef): LinkCause | undefined;
   repair(input: HygieneRepairInput): Promise<boolean>;
+  repairAll(items: HygieneRepairInput[]): Promise<boolean>;
   deduplicate(input: DeduplicateInput): Promise<boolean>;
   undoButton: ReactNode;
 }
@@ -24,9 +27,9 @@ interface Actions {
 const Context = createContext<Actions | null>(null);
 export function useRadarRepairs() {
   const actions = useContext(Context);
-  return actions ?? { writable: false, enabled: false, busy: false, drift: null, undoButton: null,
-    repair: () => Promise.reject(new Error(t.hygiene.text.catalogUnavailable)),
-    deduplicate: () => Promise.reject(new Error(t.hygiene.text.catalogUnavailable)) };
+  const unavailable = () => Promise.reject(new Error(t.hygiene.text.catalogUnavailable));
+  return actions ?? { writable: false, enabled: false, busy: false, cause: () => undefined, undoButton: null,
+    repair: unavailable, repairAll: unavailable, deduplicate: unavailable };
 }
 
 type Receipt = { id: string; kind: 'trash' | 'tx'; label: string };
@@ -47,10 +50,12 @@ function repairSession(id: string) {
 
 let session: ReturnType<typeof repairSession> | undefined;
 const receipt = t.cleanup.receipt;
-function skipped(items: CleanupSkip[]) {
+type Skip = { path: string; reason: string };
+const cleanupSkips = (items: CleanupSkip[]): Skip[] => items.map(item => ({ path: item.path, reason: t.cleanup.skipReasons[item.reason] }));
+function skipped(items: Skip[]) {
   if (!items.length) return '';
   const first = items[0];
-  return ` · ${receipt.skipped(items.length)} · ${first.path} · ${t.cleanup.skipReasons[first.reason]}`;
+  return ` · ${receipt.skipped(items.length)} · ${first.path} · ${first.reason}`;
 }
 
 export function RadarRepairs({ meta, route, ready, drift, retry, children }: {
@@ -61,12 +66,13 @@ export function RadarRepairs({ meta, route, ready, drift, retry, children }: {
     return session;
   }, [meta.project_session]);
   const { busy, notice, history } = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
+  const cause = useMemo(() => linkCauses(drift), [drift]);
   const writable = !meta.read_only && meta.catalog_writable;
   const enabled = writable && ready && !meta.extracts.running;
   const last = history.at(-1);
   const canUndo = writable && !!last;
 
-  async function perform(run: () => Promise<{ change?: Receipt; message: string; skips?: CleanupSkip[] }>) {
+  async function perform(run: () => Promise<{ change?: Receipt; message: string; skips?: Skip[] }>) {
     if (!enabled || store.snapshot().busy) return false;
     const origin = window.location.hash;
     store.set({ busy: true, notice: null });
@@ -88,10 +94,15 @@ export function RadarRepairs({ meta, route, ready, drift, retry, children }: {
     const message = input.kind === 'broken' ? t.hygiene.text.updatedLink : t.hygiene.text.updatedFormat;
     return { change: { id: batch_id, kind: 'tx', label: input.path }, message };
   });
+  const repairAll = (items: HygieneRepairInput[]) => perform(async () => {
+    const { batch_id, repaired, skipped: skips } = await api.repairHygieneBatch({ items });
+    const message = items[0]?.kind === 'broken' ? t.hygiene.dynamic.updatedLinks(repaired) : t.hygiene.dynamic.updatedFormats(repaired);
+    return { change: { id: batch_id, kind: 'tx', label: message }, message, skips };
+  });
   const deduplicate = (input: DeduplicateInput) => perform(async () => {
     const { batch, skipped: skips } = await api.deduplicate(input);
     return { change: batch ? { id: batch.id, kind: 'trash', label: receipt.moved(batch.items.length) } : undefined,
-      message: batch ? receipt.moved(batch.items.length) : receipt.noneMoved, skips };
+      message: batch ? receipt.moved(batch.items.length) : receipt.noneMoved, skips: cleanupSkips(skips) };
   });
 
   async function undo() {
@@ -103,7 +114,7 @@ export function RadarRepairs({ meta, route, ready, drift, retry, children }: {
         const result = await api.restoreTrash({ batch_id: last.id });
         message = result.restored.length ? receipt.restored(result.restored.length) : receipt.noneRestored;
         if (result.skipped.length) {
-          store.set({ notice: { message: message + skipped(result.skipped), tone: 'error', undoable: true } });
+          store.set({ notice: { message: message + skipped(cleanupSkips(result.skipped)), tone: 'error', undoable: true } });
           return;
         }
       } else await api.undoChange(last.id);
@@ -115,7 +126,7 @@ export function RadarRepairs({ meta, route, ready, drift, retry, children }: {
 
   const undoButton = canUndo && !notice?.undoable && <Button className="quiet" data-repair-undo disabled={busy} onClick={() => void undo()}
     title={`${t.hygiene.text.undoRepair} · ${last.label}`}><Undo2 size={16} aria-hidden="true" />{t.hygiene.text.undoRepair}</Button>;
-  return <Context.Provider value={{ writable, enabled, busy, repair, deduplicate, undoButton, drift }}>
+  return <Context.Provider value={{ writable, enabled, busy, repair, repairAll, deduplicate, undoButton, cause }}>
     {children}
     <UndoBar notice={notice} canUndo={canUndo && !!notice?.undoable} canJudge={false} undoing={busy}
       onUndo={() => void undo()} onDismiss={() => store.set({ notice: null })} />

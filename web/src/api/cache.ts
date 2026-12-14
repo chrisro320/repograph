@@ -436,6 +436,7 @@ export function createApiState(transport: Client) {
       dismissDrift: write(transport.dismissDrift, 1),
       rewriteDrift: fileMutation((input: Parameters<Client['rewriteDrift']>[0]) => transport.rewriteDrift(input)),
       repairHygiene: fileMutation((input: Parameters<Client['repairHygiene']>[0]) => transport.repairHygiene(input)),
+      repairHygieneBatch: fileMutation((input: Parameters<Client['repairHygieneBatch']>[0]) => transport.repairHygieneBatch(input)),
       deduplicate: fileMutation((input: Parameters<Client['deduplicate']>[0]) => transport.deduplicate(input)),
       setKeyDocs: async (...args: Parameters<Client['setKeyDocs']>) => {
         const result = await transport.setKeyDocs(...args);

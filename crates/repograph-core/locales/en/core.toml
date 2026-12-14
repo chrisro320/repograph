@@ -224,6 +224,7 @@ unresolved = "Cannot safely rewrite the reference in {path}:{line}"
 sidecars = "The file has a companion file"
 catalog = "Cannot transfer the catalog entry unambiguously"
 pending = "Reference scan incomplete"
+mixed = "Repair one kind of issue at a time"
 
 [units]
 bad_move_rule = "The configured entry rule cannot move the unit into the target group"

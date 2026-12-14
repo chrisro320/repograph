@@ -36,6 +36,7 @@ fn unsupported(r: &Ref) -> anyhow::Error {
     invalid(crate::tr!("repair.unresolved", path = r.from, line = r.line))
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum Edit<'a> { Broken(&'a Ref), Move(&'a str) }
 
 pub(crate) struct Editor<'a> {
@@ -46,7 +47,7 @@ pub(crate) struct Editor<'a> {
 impl<'a> Editor<'a> {
     pub fn new(repo: &'a Repo) -> Self { Self { repo, roots: Roots::new(repo) } }
 
-    fn replacement(&self, r: &Ref, target: &str, edit: &Edit<'_>) -> Option<String> {
+    pub(crate) fn replacement(&self, r: &Ref, target: &str, edit: &Edit<'_>) -> Option<String> {
         let raw = r.raw.as_str();
         if r.origin.is_some() || raw.contains(['\r', '\n', '\0']) { return None; }
         let mut path = raw.split(['?', '#']).next()?;
@@ -98,15 +99,15 @@ impl<'a> Editor<'a> {
         Some(next + suffix)
     }
 
-    pub fn rewrite(&self, text: &str, refs: &[Ref], edit: Edit<'_>, target: &str) -> Result<String> {
+    pub fn rewrite(&self, text: &str, refs: &[Ref], edits: &[(Edit<'_>, &str)]) -> Result<String> {
         let stale = || conflict(crate::tr!("repair.stale"));
-        let (dest, ty) = existing(self.repo, target).ok_or_else(stale)?;
+        let targets = edits.iter().map(|(_, target)| existing(self.repo, target).ok_or_else(stale)).collect::<Result<Vec<_>>>()?;
         let source = &refs.first().ok_or_else(stale)?.from;
         let builtin = self.repo.settings.config.references.extensions.iter().any(|e| e.eq_ignore_ascii_case(extension(source)));
         let current;
-        let refs = if let Edit::Broken(hit) = edit {
+        let refs = if edits.iter().any(|(edit, _)| matches!(edit, Edit::Broken(_))) {
             current = extract(self.repo, source, text, builtin, &self.roots);
-            ensure!(current.contains(hit), stale());
+            ensure!(edits.iter().all(|(edit, _)| match edit { Edit::Broken(hit) => current.contains(hit), Edit::Move(_) => true }), stale());
             &current[..]
         } else { refs };
         let mut expected = Vec::with_capacity(refs.len());
@@ -116,15 +117,16 @@ impl<'a> Editor<'a> {
         let mut shift = 0isize;
         let mut previous = 0;
         for r in refs {
-            let selected = match edit {
-                Edit::Broken(hit) => r == hit,
-                Edit::Move(path) => r.target.as_deref() == Some(path),
-            };
+            let selected = edits.iter().position(|(edit, _)| match edit {
+                Edit::Broken(hit) => r == *hit,
+                Edit::Move(path) => r.target.as_deref() == Some(*path),
+            });
             if r.line != previous { shift = 0; previous = r.line; }
             let mut after = r.clone();
             after.col = r.col.checked_add_signed(shift).ok_or_else(stale)?;
-            if selected {
-                let replacement = self.replacement(r, target, &edit).ok_or_else(|| unsupported(r))?;
+            if let Some(n) = selected {
+                let (edit, target) = &edits[n];
+                let replacement = self.replacement(r, target, edit).ok_or_else(|| unsupported(r))?;
                 while (line, col) < (r.line, r.col) {
                     let (_, c) = cursor.next().ok_or_else(stale)?;
                     if c == '\n' { line += 1; col = 1; } else { col += c.len_utf16(); }
@@ -137,9 +139,12 @@ impl<'a> Editor<'a> {
                 shift += replacement.encode_utf16().count() as isize - r.raw.encode_utf16().count() as isize;
                 after.raw = replacement;
             }
-            if selected || matches!(edit, Edit::Move(_)) && r.broken && r.target.as_deref() == Some(target) {
+            let landed = selected.or_else(|| edits.iter().position(|(edit, target)|
+                matches!(edit, Edit::Move(_)) && r.broken && r.target.as_deref() == Some(*target)));
+            if let Some(n) = landed {
+                let (dest, ty) = &targets[n];
                 after.target = Some(dest.clone());
-                after.target_type = ty;
+                after.target_type = *ty;
                 after.broken = false;
             }
             expected.push(after);

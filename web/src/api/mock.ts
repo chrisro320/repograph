@@ -13,7 +13,7 @@ import { delay, hygieneState, meta, progress, registerScanCatalog, requireWritab
 import { revision } from './mock/revision';
 import { libraryMethods } from './mock/library';
 import { manageMethods } from './mock/manage';
-import { graphMethods, repairHygiene } from './mock/graph';
+import { graphMethods, repairHygiene, repairHygieneBatch } from './mock/graph';
 import { graphAssistantMethods } from './mock/graphAssistant';
 import { mockAssistant } from './mock/graphFixtures';
 import { advanceJudge, judgeMethods } from './mock/judging';
@@ -304,6 +304,7 @@ export const api: Client = {
   ...manageMethods,
   ...graphMethods,
   repairHygiene,
+  repairHygieneBatch,
   ...judgeMethods,
   hygiene: async signal => { await waitForScan(signal); return hygiene(); },
   hygieneSpace: async (path, includeNoise, signal) => {

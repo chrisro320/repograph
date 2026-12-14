@@ -1,4 +1,4 @@
-import type { BoundaryRule, BoundaryRuleInput, ChangeBatch, DocDrift, DriftCommit, DriftFinding, DriftReport, Ref } from '@contract';
+import type { BoundaryRule, BoundaryRuleInput, ChangeBatch, DocDrift, DriftCommit, DriftFinding, DriftReport, HygieneRepairInput, Ref } from '@contract';
 import { docMeta } from '../../../mock/catalog';
 import { docs } from '../../../mock/snapshot/documents';
 import { RequestError } from '../client';
@@ -126,8 +126,15 @@ async function drift(path?: string): Promise<DriftReport> {
   return report;
 }
 
-type Rewrite = { path: string; batch: ChangeBatch } & ({ next: string } | { before: TextEdit | undefined; after: TextEdit });
-const rewrites = new Map<string, Rewrite>();
+type Step = { path: string } & ({ next: string } | { before: TextEdit | undefined; after: TextEdit });
+const rewrites = new Map<string, { batch: ChangeBatch; steps: Step[] }>();
+
+function record(label: string, steps: Step[]) {
+  const batch = { id: makeId('tx'), label, files: steps.length, created: Math.floor(Date.now() / 1000) };
+  rewrites.set(batch.id, { batch, steps });
+  scanAfterMove();
+  return { batch_id: batch.id, label: batch.label, files: batch.files };
+}
 
 function moveMedia(path: string, next: string) {
   if (pathRefs(path).inbound.some(ref => ref.match === 'exact')) throw new RequestError(409, 'conflict', path);
@@ -136,46 +143,65 @@ function moveMedia(path: string, next: string) {
   inboundIndex.set(next, pathRefs(next).inbound);
 }
 
-export const repairHygiene: Client['repairHygiene'] = async input => {
-  requireWritable();
+function repairStep(input: HygieneRepairInput): Step {
   const { path } = input;
-  const batch = { id: makeId('tx'), label: input.kind === 'format' ? '更正副檔名' : '重新連結', files: 1, created: Math.floor(Date.now() / 1000) };
   if (input.kind === 'format') {
-    if (!scan.format_mismatches.some(row => row.path === path && !row.noise && row.detected === input.detected)) throw new RequestError(409, 'conflict', path);
+    if (!scan.format_mismatches.some(row => row.path === path && !row.noise && row.detected === input.detected) || !nodes.has(path)) throw new RequestError(409, 'conflict', path);
     const next = path.slice(0, path.lastIndexOf('.') + 1) + input.detected;
     moveMedia(path, next);
-    rewrites.set(batch.id, { path, next, batch });
-  } else {
-    const { raw, line, col, new_path: target } = input;
-    const file = nodes.get(target) ?? missing(target);
-    const text = textFile(path);
-    const lines = text.content.split('\n');
-    const before = textEdits.get(path);
-    const refs = new Map(before?.refs);
-    const positions = scan.broken.filter(ref => !ref.source_noise && ref.from === path && ref.line === line);
-    const original = positions.find(ref => {
-      const latest = refs.get(refPosition(ref)) ?? ref;
-      return latest.broken && latest.col === col && latest.raw === raw;
-    });
-    if (!original) throw new RequestError(409, 'conflict', path);
-    const source = lines[line - 1];
-    const start = source?.slice(col - 1, col - 1 + raw.length) === raw ? col - 1 : source?.indexOf(raw) ?? -1;
-    if (start < 0) throw new RequestError(409, 'conflict', path);
-    const replacement = replacementFor(path, file.type === 'dir' ? raw : raw.replace(/\/$/, ''), target);
-    lines[line - 1] = source.slice(0, start) + replacement + source.slice(start + raw.length);
-    for (const row of positions) {
-      const key = refPosition(row);
-      const latest = refs.get(key) ?? row;
-      if (row === original) refs.set(key, { ...latest, raw: replacement, target, target_type: file.type, broken: false });
-      else if (latest.col > col) refs.set(key, { ...latest, col: latest.col + replacement.length - raw.length });
-    }
-    const content = lines.join('\n');
-    const after = { text: { ...text, content, size: encoder.encode(content).length }, refs };
-    textEdits.set(path, after);
-    rewrites.set(batch.id, { path, before, after, batch });
+    return { path, next };
   }
-  scanAfterMove();
-  return { batch_id: batch.id, label: batch.label, files: batch.files };
+  const { raw, line, col, new_path: target } = input;
+  const file = nodes.get(target) ?? missing(target);
+  const text = textFile(path);
+  const lines = text.content.split('\n');
+  const before = textEdits.get(path);
+  const refs = new Map(before?.refs);
+  const positions = scan.broken.filter(ref => !ref.source_noise && ref.from === path && ref.line === line);
+  const original = positions.find(ref => {
+    const latest = refs.get(refPosition(ref)) ?? ref;
+    return latest.broken && (latest.col === col || ref.col === col) && latest.raw === raw;
+  });
+  if (!original) throw new RequestError(409, 'conflict', path);
+  const at = (refs.get(refPosition(original)) ?? original).col;
+  const source = lines[line - 1];
+  if (source?.slice(at - 1, at - 1 + raw.length) !== raw) throw new RequestError(409, 'conflict', path);
+  const replacement = replacementFor(path, file.type === 'dir' ? raw : raw.replace(/\/$/, ''), target);
+  lines[line - 1] = source.slice(0, at - 1) + replacement + source.slice(at - 1 + raw.length);
+  for (const row of positions) {
+    const key = refPosition(row);
+    const latest = refs.get(key) ?? row;
+    if (row === original) refs.set(key, { ...latest, raw: replacement, target, target_type: file.type, broken: false });
+    else if (latest.col > at) refs.set(key, { ...latest, col: latest.col + replacement.length - raw.length });
+  }
+  const content = lines.join('\n');
+  const after = { text: { ...text, content, size: encoder.encode(content).length }, refs };
+  textEdits.set(path, after);
+  return { path, before, after };
+}
+
+const repairLabel = (kind: HygieneRepairInput['kind']) => kind === 'format' ? '更正副檔名' : '重新連結';
+
+export const repairHygiene: Client['repairHygiene'] = async input => {
+  requireWritable();
+  return record(repairLabel(input.kind), [repairStep(input)]);
+};
+
+export const repairHygieneBatch: Client['repairHygieneBatch'] = async ({ items }) => {
+  requireWritable();
+  if (!items.length || items.some(item => item.kind !== items[0].kind)) throw new RequestError(400, 'bad_request', '一次只能修正同一類問題');
+  const steps: Step[] = [];
+  const skipped: { path: string; reason: string }[] = [];
+  let failure: unknown;
+  for (const item of items) {
+    try { steps.push(repairStep(item)); } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      failure ??= error;
+      skipped.push({ path: item.path, reason: error.message });
+    }
+  }
+  if (!steps.length) throw failure;
+  return { ...record(repairLabel(items[0].kind), steps), repaired: steps.length, skipped };
 };
 
 export const graphMethods: Pick<Client, 'modules' | 'impact' | 'drift' | 'saveModuleGroup' | 'deleteModuleGroup' | 'saveBoundaryRule' | 'deleteBoundaryRule' | 'dismissDrift' | 'rewriteDrift' | 'undoChange' | 'lastChange'> = {
@@ -278,18 +304,19 @@ export const graphMethods: Pick<Client, 'modules' | 'impact' | 'drift' | 'saveMo
     const content = lines.join('\n');
     const after = { text: { ...text, content, size: encoder.encode(content).length }, refs };
     const batch = { id: makeId('tx'), label: '更新文件中的路徑', files: 1, created: Math.floor(Date.now() / 1000) };
-    rewrites.set(batch.id, { before, after, path, batch });
+    rewrites.set(batch.id, { batch, steps: [{ before, after, path }] });
     textEdits.set(path, after);
     scanAfterMove();
     return { batch_id: batch.id, label: batch.label, files: batch.files };
   },
   undoChange: async id => {
     requireWritable();
-    const edit = rewrites.get(id) ?? missing(id);
-    if ('next' in edit) moveMedia(edit.next, edit.path);
-    else {
-      if (textEdits.get(edit.path) !== edit.after) throw new RequestError(409, 'conflict', '文件已再次修改，無法復原這一批。');
-      if (edit.before) textEdits.set(edit.path, edit.before); else textEdits.delete(edit.path);
+    const { steps } = rewrites.get(id) ?? missing(id);
+    if (steps.some(step => 'after' in step && textEdits.get(step.path) !== step.after && !steps.some(later => 'before' in later && later.before === step.after)))
+      throw new RequestError(409, 'conflict', '文件已再次修改，無法復原這一批。');
+    for (const step of steps.toReversed()) {
+      if ('next' in step) moveMedia(step.next, step.path);
+      else if (step.before) textEdits.set(step.path, step.before); else textEdits.delete(step.path);
     }
     rewrites.delete(id);
     scanAfterMove();
@@ -297,6 +324,6 @@ export const graphMethods: Pick<Client, 'modules' | 'impact' | 'drift' | 'saveMo
   },
   lastChange: async (path, signal) => {
     await waitForScan(signal);
-    return [...rewrites.values()].findLast(edit => edit.path === path)?.batch ?? null;
+    return [...rewrites.values()].findLast(edit => edit.steps.some(step => step.path === path))?.batch ?? null;
   },
 };

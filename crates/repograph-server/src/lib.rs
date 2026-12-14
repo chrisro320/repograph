@@ -221,6 +221,7 @@ fn project_routes(app: App) -> Router {
         .route("/api/doc", get(routes::docs::detail))
         .route("/api/hygiene", get(routes::hygiene::get))
         .route("/api/hygiene/repair", post(routes::repair::apply))
+        .route("/api/hygiene/repair/batch", post(routes::repair::apply_many))
         .route("/api/hygiene/deduplicate", post(routes::deduplicate::apply))
         .route("/api/hygiene/space", get(routes::hygiene::space))
         .route("/api/hygiene/checks", get(routes::hygiene::checks))

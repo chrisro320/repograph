@@ -8,4 +8,4 @@ mod repair;
 mod usage;
 pub use hotspots::space;
 pub use job::{HygieneJob, HygieneView};
-pub use repair::{Repair, RepairResult};
+pub use repair::{Repair, RepairBatch, RepairResult, RepairSkip};

@@ -63,3 +63,33 @@ test('the interactive demo updates real fixture text, paths and duplicate eviden
   const restored = await api.hygiene();
   for (const key of ['broken', 'format_mismatches', 'duplicates'] as const) assert.deepEqual(restored[key], report[key]);
 });
+
+test('batch repairs apply as one undoable change and report what they skip', async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  await api.rescan();
+  context.mock.timers.tick(4000);
+  const report = await api.hygiene();
+  const format = report.format_mismatches.find(row => !row.noise)!;
+  const ext = { kind: 'format' as const, path: format.path, detected: format.detected };
+  const links = report.broken.filter(row => row.from === 'docs/visual-language.md' && row.line === 9);
+  assert.equal(links.length, 2);
+  const before = await api.text('docs/visual-language.md');
+  await assert.rejects(api.repairHygieneBatch({ items: [ext, { kind: 'broken', path: links[0].from, line: 9, col: links[0].col, raw: links[0].raw, new_path: 'design/studies' }] }), { status: 400 });
+  const formats = await api.repairHygieneBatch({ items: [ext, ext] });
+  assert.deepEqual([formats.repaired, formats.skipped.map(row => row.path)], [1, [format.path]]);
+  const relinked = await api.repairHygieneBatch({ items: links.map((row, i) => ({ kind: 'broken' as const, path: row.from, line: row.line, col: row.col, raw: row.raw,
+    new_path: i ? 'docs/design/offline-sync.md' : 'design/studies' })) });
+  assert.deepEqual([relinked.repaired, relinked.skipped], [2, []]);
+  const text = (await api.text('docs/visual-language.md')).content;
+  for (const row of links) assert(!text.includes(row.raw));
+  context.mock.timers.tick(4000);
+  const fixed = await api.hygiene();
+  assert.equal(fixed.broken.length, report.broken.length - 2);
+  assert.equal(fixed.format_mismatches.length, report.format_mismatches.length - 1);
+  await api.undoChange(relinked.batch_id);
+  await api.undoChange(formats.batch_id);
+  context.mock.timers.tick(4000);
+  assert.deepEqual(await api.text('docs/visual-language.md'), before);
+  const restored = await api.hygiene();
+  for (const key of ['broken', 'format_mismatches'] as const) assert.deepEqual(restored[key], report[key]);
+});

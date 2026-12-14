@@ -1,7 +1,11 @@
 .radar-broken-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
 .radar-broken-link .signal-target { min-inline-size: 0; }
 .radar-relink { color: var(--accent); }
-.radar-target-picker { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-2); background: var(--wash); border-radius: var(--radius); }
+.radar-link-cause { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin: calc(-1 * var(--space-2)) 0 0; padding-inline-start: calc(16px + var(--space-2)); font-size: var(--sm); line-height: 1.5; color: var(--muted); }
+.radar-link-cause :is(code, a) { min-inline-size: 0; overflow-wrap: anywhere; }
+.radar-link-cause a { color: var(--accent); }
+.radar-link-cause a:hover { text-decoration: underline; text-underline-offset: .2em; }
+.radar-target-picker { grid-column: 1 / -1; order: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-2); background: var(--wash); border-radius: var(--radius); }
 .radar-target-search { display: flex; gap: var(--space-2); align-items: center; padding-inline-start: var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface-solid); color: var(--muted); }
 .radar-target-search:focus-within { border-color: var(--accent); }
 .radar-target-search input { min-inline-size: 0; flex: 1; color: var(--ink); background: transparent; padding: 0; border: 0; outline: none; }

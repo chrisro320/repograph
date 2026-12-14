@@ -1,5 +1,5 @@
 use crate::{
-    api::{CatalogFile, FileKind, Scope},
+    api::{CatalogFile, FileKind, Ref, Scope},
     catalog::CatalogStore,
     cleanup::{TxEngine, TxKind, TxOperation, held_paths, sidecars},
     config::{Resolver, Settings},
@@ -8,14 +8,14 @@ use crate::{
     index::Index,
     kinds::extension,
     media::Format,
-    paths::{name, normalize},
+    paths::{collision_key, name, normalize},
     platform_fs::single_link,
     refs::{deps::managed, index::RefIndex, rewrite::{Edit, Editor}},
     scan::{CONTENT_LIMIT, ContentHash, FileEntry, Repo},
 };
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::{fs::{self, File}, io::{self, Read}, path::Path};
+use std::{collections::{BTreeMap, HashSet}, fs::{self, File}, io::{self, Read}, path::Path};
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -26,6 +26,12 @@ pub enum Repair {
 
 #[derive(Serialize)]
 pub struct RepairResult { pub batch_id: String, pub label: String, pub files: usize }
+
+#[derive(Serialize)]
+pub struct RepairSkip { pub path: String, pub reason: String }
+
+#[derive(Serialize)]
+pub struct RepairBatch { #[serde(flatten)] pub change: RepairResult, pub repaired: usize, pub skipped: Vec<RepairSkip> }
 
 fn stale() -> anyhow::Error { conflict(crate::tr!("repair.stale")) }
 fn unsafe_path(path: &str) -> anyhow::Error { invalid(crate::tr!("repair.unsafe", path = path)) }
@@ -62,9 +68,8 @@ fn check_target(index: &Index, repo: &Repo, path: &str) -> Result<()> {
     Ok(())
 }
 
-fn catalog_move(repo: &Repo, catalog: &CatalogFile, path: &str, dest: &str, hash: ContentHash) -> Result<()> {
+fn catalog_move(repo: &Repo, catalog: &CatalogFile, held: &HashSet<String>, path: &str, dest: &str, hash: ContentHash) -> Result<()> {
     let ambiguous = || conflict(crate::tr!("repair.catalog"));
-    let held = held_paths(&repo.root)?;
     ensure!(!held.contains(path) && !held.contains(dest) && !catalog.assets.contains_key(dest)
         && !catalog.docs.contains_key(dest) && !catalog.docs.contains_key(path)
         && !catalog.planned.iter().any(|p| p.target_path == path || p.target_path == dest)
@@ -113,7 +118,7 @@ struct Batch<'a> {
 }
 
 impl Batch<'_> {
-    fn rewrite(&mut self, repo: &Repo, editor: &Editor<'_>, path: &str, edit: Edit<'_>, target: &str) -> Result<()> {
+    fn render(&self, repo: &Repo, editor: &Editor<'_>, path: &str, edits: &[(Edit<'_>, &str)]) -> Result<(String, String)> {
         let (f, input) = writable(self.index, repo, path)?;
         ensure!(f.size <= CONTENT_LIMIT && !f.kind.media(), unsafe_path(path));
         let mut bytes = Vec::with_capacity(f.size as usize);
@@ -121,87 +126,197 @@ impl Batch<'_> {
         ensure!(bytes.len() as u64 == f.size && repo.unchanged(f), stale());
         ensure!(!bytes.contains(&0), DomainError::Binary);
         let text = std::str::from_utf8(&bytes).map_err(|_| unsafe_path(path))?;
-        let rewritten = editor.rewrite(text, self.refs.outbound_file(path), edit, target)?;
+        Ok((ContentHash::of(&bytes).to_string(), editor.rewrite(text, self.refs.outbound_file(path), edits)?))
+    }
+
+    fn rewrite(&mut self, repo: &Repo, editor: &Editor<'_>, path: &str, edits: &[(Edit<'_>, &str)]) -> Result<()> {
+        let (sha, rewritten) = self.render(repo, editor, path, edits)?;
         let staged = self.operations.len().to_string();
         fs::write(self.stage.join(&staged), rewritten)?;
         self.operations.push(TxOperation {
-            op: TxKind::Replace, target_path: path.into(), expected_from_sha: Some(ContentHash::of(&bytes).to_string()),
+            op: TxKind::Replace, target_path: path.into(), expected_from_sha: Some(sha),
             staged_file: Some(staged), sidecars: vec![], derived_from: None,
         });
         Ok(())
     }
 }
 
+#[derive(Default)]
+struct Skips { list: Vec<(usize, RepairSkip)>, first: Option<(usize, anyhow::Error)> }
+
+impl Skips {
+    fn add(&mut self, index: usize, path: &str, error: anyhow::Error) {
+        self.list.push((index, RepairSkip { path: path.into(), reason: error.to_string() }));
+        if self.first.as_ref().is_none_or(|(first, _)| index < *first) { self.first = Some((index, error)); }
+    }
+    fn add_all(&mut self, indices: impl IntoIterator<Item = usize>, path: &str, error: anyhow::Error) {
+        let reason = error.to_string();
+        let mut error = Some(error);
+        for index in indices { self.add(index, path, error.take().unwrap_or_else(|| invalid(reason.clone()))); }
+    }
+    fn fail(self) -> anyhow::Error { self.first.map_or_else(stale, |(_, error)| error) }
+    fn into_list(mut self) -> Vec<RepairSkip> {
+        self.list.sort_by_key(|(index, _)| *index);
+        self.list.into_iter().map(|(_, skip)| skip).collect()
+    }
+}
+
+struct Moved<'a> { index: usize, path: &'a str, dest: String, ordinal: usize, hash: ContentHash, meta: bool, incoming: Vec<&'a Ref>, staged: String }
+
+type Edits<'a> = BTreeMap<&'a str, Vec<(usize, (Edit<'a>, &'a str))>>;
+
 impl Repair {
+    fn path(&self) -> &str { match self { Self::Broken { path, .. } | Self::Format { path, .. } => path } }
+
     pub fn apply(
         &self, index: &Index, settings: Settings, store: &CatalogStore, cache: &Path,
         read_only: bool, validate_extractors: impl FnOnce(&Repo) -> Result<()>,
     ) -> Result<RepairResult> {
+        Self::apply_all(std::slice::from_ref(self), index, settings, store, cache, read_only, validate_extractors).map(|done| done.change)
+    }
+
+    pub fn apply_all(
+        requests: &[Self], index: &Index, settings: Settings, store: &CatalogStore, cache: &Path,
+        read_only: bool, validate_extractors: impl FnOnce(&Repo) -> Result<()>,
+    ) -> Result<RepairBatch> {
         ensure!(!read_only, invalid(crate::tr!("cleanup.read_only")));
+        let format = matches!(requests.first(), Some(Self::Format { .. }));
+        ensure!(!requests.is_empty() && requests.iter().all(|r| matches!(r, Self::Format { .. }) == format), invalid(crate::tr!("repair.mixed")));
         let old = &index.repo;
-        let path = match self { Self::Broken { path, .. } | Self::Format { path, .. } => path.as_str() };
-        safe(old, path)?;
-        ensure!(old.file(path).is_some() && old.settings.path == settings.path && old.settings.same_scan_as(&settings), stale());
+        ensure!(old.settings.path == settings.path && old.settings.same_scan_as(&settings), stale());
+        let mut skips = Skips::default();
+        let requests: Vec<(usize, &Self)> = requests.iter().enumerate().filter(|(n, request)| {
+            let path = request.path();
+            let known = safe(old, path).and_then(|()| if old.file(path).is_some() { Ok(()) } else { Err(stale()) });
+            known.map_err(|e| skips.add(*n, path, e)).is_ok()
+        }).collect();
+        if requests.is_empty() { return Err(skips.fail()); }
         let mut repo = Repo::scan_with_previous(old.root.clone(), settings, Some(old))?;
-        let live = if matches!(self, Self::Format { .. }) {
-            Some(RefIndex::scan_with(&repo, |_| None, Some((old, &index.refs)))?)
-        } else { None };
+        let live = if format { Some(RefIndex::scan_with(&repo, |_| None, Some((old, &index.refs)))?) } else { None };
         let refs = live.as_ref().unwrap_or(&index.refs);
         crate::thumbs::cache::ensure_outside(&old.root, cache)?;
         fs::create_dir_all(cache)?;
         let stage = tempfile::tempdir_in(cache)?;
         let mut batch = Batch { index, refs, stage: stage.path(), operations: Vec::new() };
         let engine = TxEngine::new(&old.root, read_only);
-        let (batch_id, label) = match self {
-            Self::Broken { line, col, raw, new_path, .. } => {
-                let mut hits = index.refs.outbound_file(path).iter().filter(|r| r.broken && r.line == *line && r.col == *col && r.raw == *raw);
-                let hit = hits.next().ok_or_else(stale)?;
-                ensure!(hits.next().is_none() && hit.origin.is_none(), stale());
-                check_target(index, &repo, new_path)?;
-                batch.rewrite(&repo, &Editor::new(&repo), path, Edit::Broken(hit), new_path)?;
-                let key = "repair.broken";
-                (engine.commit(stage.path(), &batch.operations, &repo.settings, key)?, key)
-            }
-            Self::Format { detected, .. } => {
-                let (f, input) = writable(index, &repo, path)?;
-                let dest = destination(&repo, f, &input, detected)?;
-                ensure!(old.file(&dest).is_none() && !old.dirs.contains_key(dest.as_str()), stale());
-                let incoming: Vec<_> = refs.exact(path).map(|(r, _)| r).collect();
-                ensure!(incoming.iter().copied().eq(index.refs.exact(path).map(|(r, _)| r)), stale());
-                validate_extractors(&repo)?;
-                let hash = repo.hash(f).ok_or_else(stale)?;
-                let (revision, catalog) = store.read()?;
-                catalog_move(&repo, &catalog, path, &dest, hash)?;
-                if catalog.assets.contains_key(path) {
-                    ensure!(!repo.files.iter().any(|other| other.size == f.size && other.scope == f.scope
-                        && old.file(&other.path).is_none() && repo.hash(other) == Some(hash)), conflict(crate::tr!("repair.catalog")));
+        let (batch_id, key, repaired) = if format {
+            validate_extractors(&repo)?;
+            let (revision, catalog) = store.read()?;
+            let held = held_paths(&repo.root)?;
+            let mut moves: Vec<Moved<'_>> = Vec::new();
+            let mut sources = HashSet::new();
+            let probe = Editor::new(&repo);
+            for &(n, request) in &requests {
+                let Self::Format { path, detected } = request else { continue };
+                let attempt = (|| -> Result<Moved<'_>> {
+                    ensure!(!moves.iter().any(|m| m.path == path), stale());
+                    let (f, input) = writable(index, &repo, path)?;
+                    let dest = destination(&repo, f, &input, detected)?;
+                    ensure!(old.file(&dest).is_none() && !old.dirs.contains_key(dest.as_str()), stale());
+                    ensure!(!moves.iter().any(|m| collision_key(&m.dest) == collision_key(&dest)),
+                        conflict(crate::tr!("units.destination_exists", name = dest)));
+                    let incoming: Vec<_> = refs.exact(path).map(|(r, _)| r).collect();
+                    ensure!(incoming.iter().copied().eq(index.refs.exact(path).map(|(r, _)| r)), stale());
+                    for hit in &incoming {
+                        if !sources.contains(&hit.from) {
+                            let (source, _) = writable(index, &repo, &hit.from)?;
+                            ensure!(source.size <= CONTENT_LIMIT && !source.kind.media(), unsafe_path(&hit.from));
+                        }
+                        ensure!(probe.replacement(hit, &dest, &Edit::Move(path)).is_some(),
+                            invalid(crate::tr!("repair.unresolved", path = hit.from, line = hit.line)));
+                    }
+                    let hash = repo.hash(f).ok_or_else(stale)?;
+                    catalog_move(&repo, &catalog, &held, path, &dest, hash)?;
+                    let meta = catalog.assets.contains_key(path.as_str());
+                    if meta {
+                        ensure!(!repo.files.iter().any(|other| other.size == f.size && other.scope == f.scope
+                            && old.file(&other.path).is_none() && repo.hash(other) == Some(hash)), conflict(crate::tr!("repair.catalog")));
+                    }
+                    ensure!(!moves.iter().any(|m| m.hash == hash && (m.meta || meta)), conflict(crate::tr!("repair.catalog")));
+                    let staged = format!("asset-{n}");
+                    let mut copy = File::create_new(stage.path().join(&staged))?;
+                    ensure!(io::copy(&mut input.take(f.size + 1), &mut copy)? == f.size && repo.unchanged(f), stale());
+                    Ok(Moved { index: n, path, dest, ordinal: f.ordinal, hash, meta, incoming, staged })
+                })();
+                match attempt {
+                    Ok(moved) => {
+                        sources.extend(moved.incoming.iter().map(|hit| hit.from.clone()));
+                        moves.push(moved);
+                    }
+                    Err(e) => skips.add(n, path, e),
                 }
-                let mut staged = File::create_new(stage.path().join("asset"))?;
-                ensure!(io::copy(&mut input.take(f.size + 1), &mut staged)? == f.size && repo.unchanged(f), stale());
-                drop(staged);
-                batch.operations.push(TxOperation {
-                    op: TxKind::Create, target_path: dest.clone(), expected_from_sha: None, staged_file: Some("asset".into()),
-                    sidecars: vec![], derived_from: Some(path.into()),
-                });
-                let ordinal = f.ordinal;
-                refs.project_move(&mut repo, ordinal, &dest)?;
-                let editor = Editor::new(&repo);
-                let mut previous = None;
-                for hit in incoming {
-                    if previous == Some(&hit.from) { continue; }
-                    batch.rewrite(&repo, &editor, &hit.from, Edit::Move(path), &dest)?;
-                    previous = Some(&hit.from);
-                }
-                batch.operations.push(TxOperation {
-                    op: TxKind::DeleteToTrash, target_path: path.into(), expected_from_sha: Some(hash.to_string()),
-                    staged_file: None, sidecars: vec![], derived_from: None,
-                });
-                ensure!(store.read()?.0 == revision, stale());
-                let key = "repair.format";
-                (engine.commit_move(stage.path(), &batch.operations, &repo.settings, key)?, key)
             }
+            drop(probe);
+            loop {
+                if moves.is_empty() { return Err(skips.fail()); }
+                let projected: Vec<_> = moves.iter().map(|m| (m.ordinal, m.dest.as_str())).collect();
+                let shadowing = refs.project_moves(&mut repo, &projected)?;
+                if shadowing.is_empty() { break; }
+                for (position, error) in shadowing.into_iter().rev() {
+                    let m = moves.remove(position);
+                    skips.add(m.index, m.path, error);
+                }
+            }
+            batch.operations.extend(moves.iter().map(|m| TxOperation {
+                op: TxKind::Create, target_path: m.dest.clone(), expected_from_sha: None, staged_file: Some(m.staged.clone()),
+                sidecars: vec![], derived_from: Some(m.path.into()),
+            }));
+            let editor = Editor::new(&repo);
+            let mut edits: BTreeMap<&str, Vec<(Edit<'_>, &str)>> = BTreeMap::new();
+            for m in &moves {
+                for hit in &m.incoming {
+                    let list = edits.entry(&*hit.from).or_default();
+                    if !list.iter().any(|(_, dest)| *dest == m.dest) { list.push((Edit::Move(m.path), &m.dest)); }
+                }
+            }
+            for (source, list) in &edits { batch.rewrite(&repo, &editor, source, list)?; }
+            batch.operations.extend(moves.iter().map(|m| TxOperation {
+                op: TxKind::DeleteToTrash, target_path: m.path.into(), expected_from_sha: Some(m.hash.to_string()),
+                staged_file: None, sidecars: vec![], derived_from: None,
+            }));
+            ensure!(store.read()?.0 == revision, stale());
+            let key = "repair.format";
+            (engine.commit_move(stage.path(), &batch.operations, &repo.settings, key)?, key, moves.len())
+        } else {
+            let editor = Editor::new(&repo);
+            let mut edits: Edits<'_> = BTreeMap::new();
+            for &(n, request) in &requests {
+                let Self::Broken { path, line, col, raw, new_path } = request else { continue };
+                let attempt = (|| -> Result<&Ref> {
+                    let mut hits = index.refs.outbound_file(path).iter().filter(|r| r.broken && r.line == *line && r.col == *col && r.raw == *raw);
+                    let hit = hits.next().ok_or_else(stale)?;
+                    ensure!(hits.next().is_none() && hit.origin.is_none(), stale());
+                    ensure!(!edits.get(path.as_str()).is_some_and(|list| list.iter().any(|(_, (edit, _))| matches!(edit, Edit::Broken(seen) if *seen == hit))), stale());
+                    check_target(index, &repo, new_path)?;
+                    ensure!(editor.replacement(hit, new_path, &Edit::Broken(hit)).is_some(),
+                        invalid(crate::tr!("repair.unresolved", path = path, line = line)));
+                    Ok(hit)
+                })();
+                match attempt {
+                    Ok(hit) => edits.entry(path).or_default().push((n, (Edit::Broken(hit), new_path))),
+                    Err(e) => skips.add(n, path, e),
+                }
+            }
+            let mut repaired = 0;
+            for (source, list) in &edits {
+                let mut accepted: Vec<_> = list.iter().map(|(n, edit)| (*n, *edit)).collect();
+                if accepted.len() > 1 && batch.render(&repo, &editor, source, &accepted.iter().map(|(_, edit)| *edit).collect::<Vec<_>>()).is_err() {
+                    accepted.retain(|(n, edit)| batch.render(&repo, &editor, source, std::slice::from_ref(edit))
+                        .map_err(|e| skips.add(*n, source, e)).is_ok());
+                }
+                if accepted.is_empty() { continue; }
+                let chosen: Vec<_> = accepted.iter().map(|(_, edit)| *edit).collect();
+                match batch.rewrite(&repo, &editor, source, &chosen) {
+                    Ok(()) => repaired += chosen.len(),
+                    Err(e) => skips.add_all(accepted.iter().map(|(n, _)| *n), source, e),
+                }
+            }
+            if batch.operations.is_empty() { return Err(skips.fail()); }
+            let key = "repair.broken";
+            (engine.commit(stage.path(), &batch.operations, &repo.settings, key)?, key, repaired)
         };
-        Ok(RepairResult { batch_id, label: crate::i18n::text(label, &[]), files: batch.operations.len() })
+        let change = RepairResult { batch_id, label: crate::i18n::text(key, &[]), files: batch.operations.len() };
+        Ok(RepairBatch { change, repaired, skipped: skips.into_list() })
     }
 }
 

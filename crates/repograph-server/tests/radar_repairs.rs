@@ -83,3 +83,33 @@ async fn repairs_refresh_both_screens_and_undo_only_their_own_changes() {
     post(addr, recycle, &group, 403).await;
     server.abort();
 }
+
+#[tokio::test]
+async fn batch_repairs_apply_as_one_change_and_report_skips() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let original = "![a](a.png) ![b](b.png) ![c](c.png)";
+    fs::write(root.join("README.md"), original).unwrap();
+    for (name, tail) in [("a.png", "a"), ("b.png", "b"), ("c.png", "c")] { fs::write(root.join(name), [b"\xff\xd8\xff\xe0".as_slice(), tail.as_bytes()].concat()).unwrap(); }
+    fs::write(root.join("c.jpg"), "occupied").unwrap();
+    let (addr, server) = serve(root, false).await;
+    check(addr, [0, 3, 0]).await;
+    let batch = "/api/hygiene/repair/batch";
+    let list: Vec<Value> = ["a.png", "b.png", "c.png"].iter().map(|path| json!({"kind":"format", "path":path, "detected":"jpg"})).collect();
+    let items = json!({ "items": list });
+    let mixed = json!({"items":[{"kind":"format", "path":"a.png", "detected":"jpg"}, {"kind":"broken", "path":"README.md", "line":1, "col":6, "raw":"a.png", "new_path":"b.png"}]});
+    post(addr, batch, &mixed, 400).await;
+    let done = post(addr, batch, &items, 200).await;
+    assert_eq!(done["repaired"], 2, "{done}");
+    assert_eq!(done["skipped"].as_array().unwrap().len(), 1);
+    assert_eq!(done["skipped"][0]["path"], "c.png");
+    check(addr, [0, 1, 0]).await;
+    assert_eq!(fs::read_to_string(root.join("README.md")).unwrap(), "![a](a.jpg) ![b](b.jpg) ![c](c.png)");
+    post(addr, &format!("/api/tx/{}/undo", done["batch_id"].as_str().unwrap()), &json!({}), 200).await;
+    check(addr, [0, 3, 0]).await;
+    assert_eq!(fs::read_to_string(root.join("README.md")).unwrap(), original);
+    server.abort();
+    let (addr, server) = serve(root, true).await;
+    post(addr, batch, &items, 403).await;
+    server.abort();
+}

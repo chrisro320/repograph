@@ -1617,6 +1617,20 @@ export type HygieneRepairInput =
   | { kind: 'broken'; path: string; line: number; col: number; raw: string; new_path: string }
   | { kind: 'format'; path: string; detected: string };
 
+export interface HygieneRepairBatchInput {
+  items: HygieneRepairInput[];
+}
+
+export interface RepairSkip {
+  path: string;
+  reason: string;
+}
+
+export interface HygieneRepairBatch extends AppliedChange {
+  repaired: number;
+  skipped: RepairSkip[];
+}
+
 export interface DeduplicateInput {
   hash: string;
   keep: string;

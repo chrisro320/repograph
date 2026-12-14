@@ -12,6 +12,7 @@ import type { api as Api } from '../src/api';
 import type { state as ApiState } from '../src/api/runtime';
 import type { AssistantDrawer as Drawer } from '../src/features/assistant/AssistantDrawer';
 import type { DuplicateEvidence as Evidence } from '../src/features/hygiene/DuplicateEvidence';
+import type * as Repairs from '../src/features/hygiene/PathRepairs';
 import type * as RadarRoute from '../src/features/hygiene/route';
 import type { StagedProposalCard as Card } from '../src/shared/StagedProposalCard';
 import type * as AssistantGallery from '../src/shared/assistantGalleryContext';
@@ -45,6 +46,7 @@ let state: typeof ApiState;
 let AssistantDrawer: typeof Drawer;
 let StagedProposalCard: typeof Card;
 let DuplicateEvidence: typeof Evidence;
+let repairs: typeof Repairs;
 let store: typeof AssistantStore;
 let gallery: typeof AssistantGallery;
 let route: typeof RadarRoute;
@@ -52,7 +54,7 @@ let route: typeof RadarRoute;
 before(async () => {
   Object.assign(globalThis, {
     window: win, document: doc, HTMLElement: win.HTMLElement, Element: win.Element, Node: win.Node, NodeFilter: win.NodeFilter,
-    HTMLInputElement: win.HTMLInputElement, HTMLTextAreaElement: win.HTMLTextAreaElement,
+    HTMLInputElement: win.HTMLInputElement, HTMLTextAreaElement: win.HTMLTextAreaElement, HTMLDialogElement: win.HTMLDialogElement,
     MutationObserver: win.MutationObserver, ResizeObserver: win.ResizeObserver, getComputedStyle: win.getComputedStyle.bind(win),
     requestAnimationFrame: win.requestAnimationFrame.bind(win), cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
     IS_REACT_ACT_ENVIRONMENT: true,
@@ -77,6 +79,7 @@ before(async () => {
   AssistantDrawer = (await import('../src/features/assistant/AssistantDrawer')).AssistantDrawer;
   StagedProposalCard = (await import('../src/shared/StagedProposalCard')).StagedProposalCard;
   DuplicateEvidence = (await import('../src/features/hygiene/DuplicateEvidence')).DuplicateEvidence;
+  repairs = await import('../src/features/hygiene/PathRepairs');
   store = await import('../src/shared/assistantStore');
   gallery = await import('../src/shared/assistantGalleryContext');
   route = await import('../src/features/hygiene/route');
@@ -161,6 +164,44 @@ test('ambiguous duplicate repair requires a keeper and sends only the other path
   await act(async () => root!.render(screen(true)));
   await click(recycle);
   assert.deepEqual(requests, [{ hash: group.hash, keep: group.paths[0], paths: [group.paths[1]] }]);
+});
+
+test('bulk repairs send every eligible item once and causes name the commit that removed a target', async () => {
+  const { RadarRepairs } = await import('../src/features/hygiene/RadarRepairs');
+  const { FixAllExtensions, LinkCauseNote, RelinkMoved } = repairs;
+  const { linkCauses } = await import('../src/features/hygiene/model');
+  const requests: unknown[] = [];
+  api.repairHygieneBatch = async input => {
+    requests.push(input.items);
+    return { batch_id: 'b1', label: 'fix', files: 3, repaired: input.items.length - 1, skipped: [{ path: 'art/b.png', reason: '目的地已存在' }] };
+  };
+  const commit = { sha: 'c0ffee', short: 'c0ffee', date: '', subject: '移除舊文件' };
+  const findings = [
+    { kind: 'renamed' as const, line: 1, col: 2, raw: 'old.md', old_path: 'old.md', new_path: 'docs/new.md', replacement: 'docs/new.md', commit },
+    { kind: 'gone' as const, line: 2, col: 2, raw: 'gone.md', old_path: 'gone.md', commit },
+  ];
+  const drift = { state: 'ready' as const, git: true, complete: true, dismissed: 0, docs: [{ path: 'README.md', title: 'Readme', sha256: 's', since: null, basis: 'b', findings }] };
+  const link = (line: number, raw: string, noise = false) => ({ from: 'README.md', line, col: 2, raw, kind: 'md_link' as const, target: raw, anchor: null,
+    target_type: 'missing' as const, broken: true, source_zone: null, source_noise: noise });
+  const refs = [link(1, 'old.md'), link(2, 'gone.md'), { ...link(1, 'old.md', true), from: 'tmp/README.md' }];
+  const mismatch = (path: string, noise = false) => ({ path, ext: 'png', detected: 'jpg', size: 1, zone: null, noise });
+  const selected = route.readRoute(new URLSearchParams('section=formats'));
+  await render(createElement(RadarRepairs, {
+    meta: { ...meta, project_session: 'bulk' }, route: selected, ready: true, drift, retry() {},
+    children: [createElement(FixAllExtensions, { key: 'formats', items: [mismatch('art/a.png'), mismatch('art/b.png'), mismatch('tmp/c.png', true)] }),
+      createElement(RelinkMoved, { key: 'links', refs }),
+      createElement(LinkCauseNote, { key: 'cause', cause: linkCauses(drift)(refs[1])! })],
+  }));
+  assert.match(mount.querySelector('.radar-link-cause')!.textContent!, /c0ffee 移除舊文件/);
+  assert.equal(mount.querySelector('.radar-link-cause a')?.getAttribute('href'), '#/git?sha=c0ffee');
+  await click(mount.querySelector<HTMLButtonElement>('[data-fix-all-extensions]')!);
+  await settle(() => /已更正 1 個副檔名/.test(mount.textContent!));
+  assert.match(mount.textContent!, /art\/b\.png · 目的地已存在/);
+  await click(mount.querySelector<HTMLButtonElement>('[data-relink-moved]')!);
+  assert.deepEqual(requests, [
+    [{ kind: 'format', path: 'art/a.png', detected: 'jpg' }, { kind: 'format', path: 'art/b.png', detected: 'jpg' }],
+    [{ kind: 'broken', path: 'README.md', line: 1, col: 2, raw: 'old.md', new_path: 'docs/new.md' }],
+  ]);
 });
 
 test('a basket rejection appears on the affected duplicate row', async () => {

@@ -5,6 +5,10 @@ import { errorMessage, useRead } from '../../api/hooks';
 import { Button } from '../../design/ui';
 import { t } from '../../i18n';
 import { href } from '../../routes';
+import { driftKinds } from '../../shared/driftFindings';
+import { number } from '../../shared/format';
+import { relinkable } from './model';
+import type { LinkCause } from './model';
 import { RadarFileVisual } from './RadarMedia';
 import { useRadarRepairs } from './RadarRepairs';
 import './repairs.css';
@@ -15,7 +19,7 @@ function parent(path: string) { return path.slice(0, Math.max(0, path.lastIndexO
 export function Relink({ link, expanded, toggle }: { link: BrokenRef; expanded: boolean; toggle: () => void }) {
   const { writable, enabled, busy } = useRadarRepairs();
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!writable || link.source_noise || link.origin) return null;
+  if (!writable || !relinkable(link)) return null;
   return <>
     <button type="button" ref={trigger} className="button quiet radar-relink" disabled={busy || (!expanded && !enabled)} aria-expanded={expanded}
       aria-label={`${t.hygiene.text.relink} · ${link.raw}:${link.line}`} onClick={toggle}>
@@ -27,11 +31,10 @@ export function Relink({ link, expanded, toggle }: { link: BrokenRef; expanded: 
 }
 
 function TargetPicker({ link, close }: { link: BrokenRef; close: () => void }) {
-  const { repair, enabled, busy, drift } = useRadarRepairs();
+  const { repair, enabled, busy, cause } = useRadarRepairs();
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { field.current?.focus(); field.current?.select(); }, []);
-  const renamed = drift?.docs.find(doc => doc.path === link.from)?.findings.find(finding => finding.kind === 'renamed'
-    && finding.line === link.line && finding.col === link.col && finding.raw === link.raw);
+  const renamed = cause(link);
   const initial = renamed?.kind === 'renamed' ? renamed.new_path : filename((link.target ?? link.raw.split(/[?#]/)[0]).replace(/\/+$/, ''));
   const [term, setTerm] = useState(() => initial.length <= 128 ? initial : '');
   const [folder, setFolder] = useState('');
@@ -76,6 +79,38 @@ function TargetPicker({ link, close }: { link: BrokenRef; close: () => void }) {
           </div>)}
         </div>}
   </div>;
+}
+
+export function LinkCauseNote({ cause }: { cause: LinkCause }) {
+  if (cause.kind === 'gone' && !cause.commit) return null;
+  return <p className="radar-link-cause">
+    <span>{driftKinds[cause.kind]}</span>
+    {cause.kind === 'renamed' && <code>→ {cause.new_path}</code>}
+    {cause.commit && <a href={href('git', { sha: cause.commit.sha })}><code>{cause.commit.short}</code> {cause.commit.subject}</a>}
+  </p>;
+}
+
+export function RelinkMoved({ refs }: { refs: readonly BrokenRef[] }) {
+  const { writable, enabled, busy, cause, repairAll } = useRadarRepairs();
+  if (!writable) return null;
+  const moved = refs.filter(relinkable).flatMap(ref => {
+    const found = cause(ref);
+    return found?.kind === 'renamed' ? [{ kind: 'broken' as const, path: ref.from, line: ref.line, col: ref.col, raw: ref.raw, new_path: found.new_path }] : [];
+  });
+  if (!moved.length) return null;
+  return <Button className="primary" data-relink-moved disabled={busy || !enabled} onClick={() => void repairAll(moved)}>
+    <Link2 size={16} aria-hidden="true" />{t.hygiene.text.relinkMoved}<b>{number.format(moved.length)}</b>
+  </Button>;
+}
+
+export function FixAllExtensions({ items }: { items: readonly FormatMismatch[] }) {
+  const { writable, enabled, busy, repairAll } = useRadarRepairs();
+  const fixable = items.filter(item => !item.noise);
+  if (!writable || !fixable.length) return null;
+  return <Button className="primary" data-fix-all-extensions disabled={busy || !enabled}
+    onClick={() => void repairAll(fixable.map(({ path, detected }) => ({ kind: 'format', path, detected })))}>
+    <FilePenLine size={16} aria-hidden="true" />{t.hygiene.text.fixAll}<b>{number.format(fixable.length)}</b>
+  </Button>;
 }
 
 export function FixExtension({ item }: { item: FormatMismatch }) {

@@ -25,6 +25,119 @@ fn broken(i: &Index, path: &str, n: usize, target: &str) -> Repair {
     Repair::Broken { path: path.into(), line: r.line, col: r.col, raw: r.raw.clone(), new_path: target.into() }
 }
 fn format() -> Repair { Repair::Format { path: "art/pic.jpg".into(), detected: "png".into() } }
+fn apply_all(i: &Index, requests: &[Repair]) -> Result<RepairBatch> {
+    Repair::apply_all(requests, i, Settings::load(&i.repo.root, None)?, &store(i), tempfile::tempdir()?.path(), false, |_| Ok(()))
+}
+fn png(path: &str) -> Repair { Repair::Format { path: path.into(), detected: "png".into() } }
+
+#[test]
+fn many_formats_move_in_one_transaction_and_skip_only_what_cannot_move() {
+    let temp = tempfile::tempdir().unwrap();
+    let p = temp.path();
+    for (n, name) in ["a", "b", "c", "d"].iter().enumerate() { put(p, &format!("art/{name}.jpg"), [PNG, &[n as u8]].concat()); }
+    put(p, "art/c.png", "occupied");
+    let md = "![a](art/a.jpg) ![b](art/b.jpg) ![c](art/c.jpg)\n[d](art/d.jpg)\n";
+    put(p, "readme.md", md);
+    put(p, "css/main.css", "a{background:url('../art/b.jpg')}");
+    let i = index(p);
+    assert!(apply_all(&i, &[png("art/c.jpg")]).is_err());
+    let link = Repair::Broken { path: "readme.md".into(), line: 1, col: 1, raw: "x".into(), new_path: "readme.md".into() };
+    assert!(apply_all(&i, &[png("art/a.jpg"), link]).is_err());
+    assert!(apply_all(&i, &[]).is_err());
+    let done = apply_all(&i, &[png("art/a.jpg"), png("art/b.jpg"), png("art/c.jpg"), png("art/d.jpg"), png("art/a.jpg")]).unwrap();
+    assert_eq!(done.repaired, 3);
+    assert_eq!(done.skipped.iter().map(|s| s.path.as_str()).collect::<Vec<_>>(), ["art/c.jpg", "art/a.jpg"]);
+    assert!(done.skipped.iter().all(|s| !s.reason.is_empty()));
+    assert_eq!(done.change.files, 8);
+    assert_eq!(fs::read_to_string(p.join("readme.md")).unwrap(), md.replace("a.jpg", "a.png").replace("b.jpg", "b.png").replace("d.jpg", "d.png"));
+    assert_eq!(fs::read_to_string(p.join("css/main.css")).unwrap(), "a{background:url('../art/b.png')}");
+    for name in ["a", "b", "d"] { assert!(p.join(format!("art/{name}.png")).exists() && !p.join(format!("art/{name}.jpg")).exists()); }
+    assert_eq!(fs::read_to_string(p.join("art/c.png")).unwrap(), "occupied");
+    TxEngine::new(&i.repo.root, false).undo(&done.change.batch_id).unwrap();
+    assert_eq!(fs::read_to_string(p.join("readme.md")).unwrap(), md);
+    for (n, name) in ["a", "b", "c", "d"].iter().enumerate() { assert_eq!(fs::read(p.join(format!("art/{name}.jpg"))).unwrap(), [PNG, &[n as u8]].concat()); }
+    for name in ["a", "b", "d"] { assert!(!p.join(format!("art/{name}.png")).exists()); }
+}
+
+#[test]
+fn batch_skips_shadowing_moves_and_reports_the_first_requested_failure() {
+    let temp = tempfile::tempdir().unwrap();
+    let p = temp.path();
+    put(p, "repograph.toml", "[[references.roots]]\nprefix='/'\nbase={nearest_ancestor_with='marker'}\ntry=['art','.']");
+    put(p, "marker", "");
+    put(p, "art/pic.jpg", PNG);
+    put(p, "art/other.jpg", [PNG, b"x"].concat());
+    put(p, "art/busy.jpg", [PNG, b"y"].concat());
+    put(p, "art/busy.png", "occupied");
+    put(p, "pic.png", "another file");
+    put(p, "readme.md", "![main](/pic.png) ![other](/art/other.jpg)");
+    let i = index(p);
+    let first = apply_all(&i, &[png("art/busy.jpg"), png("art/missing.jpg")]).err().unwrap();
+    assert_eq!(first.to_string(), crate::tr!("units.destination_exists", name = "art/busy.png"));
+    let done = apply_all(&i, &[png("art/pic.jpg"), png("art/other.jpg")]).unwrap();
+    assert_eq!((done.repaired, done.skipped.len(), done.skipped[0].path.as_str()), (1, 1, "art/pic.jpg"));
+    assert_eq!(fs::read(p.join("art/pic.jpg")).unwrap(), PNG);
+    assert!(p.join("art/other.png").exists() && !p.join("art/pic.png").exists());
+    assert_eq!(fs::read_to_string(p.join("readme.md")).unwrap(), "![main](/pic.png) ![other](/art/other.png)");
+}
+
+#[test]
+fn one_unsafe_link_edit_does_not_discard_the_rest_of_its_source() {
+    let temp = tempfile::tempdir().unwrap();
+    let p = temp.path();
+    put(p, "guide.md", "[one](old/a.md) and `./b.md`\n");
+    put(p, "new/a.md", "");
+    put(p, "new/b c.md", "");
+    let i = index(p);
+    let requests = [broken(&i, "guide.md", 0, "new/a.md"), broken(&i, "guide.md", 1, "new/b c.md")];
+    let done = apply_all(&i, &requests).unwrap();
+    assert_eq!((done.repaired, done.skipped.len()), (1, 1));
+    assert_eq!(fs::read_to_string(p.join("guide.md")).unwrap(), "[one](new/a.md) and `./b.md`\n");
+}
+
+#[test]
+fn identical_catalogued_copies_are_not_moved_together() {
+    let temp = tempfile::tempdir().unwrap();
+    let p = temp.path();
+    put(p, "art/a.jpg", PNG);
+    put(p, "art/b.jpg", PNG);
+    let i = index(p);
+    let catalog = store(&i);
+    catalog.update(None, |c| {
+        c.assets.insert("art/a.jpg".into(), AssetMeta { review_note: "keep".into(), ..Default::default() });
+        Ok(())
+    }).unwrap();
+    catalog.reconcile(&i, None).unwrap();
+    let done = apply_all(&i, &[png("art/a.jpg"), png("art/b.jpg")]).unwrap();
+    assert_eq!((done.repaired, done.skipped.len()), (1, 1));
+    assert_eq!(done.skipped[0].path, "art/b.jpg");
+    let next = index(p);
+    catalog.reconcile(&next, Some(&i.repo)).unwrap();
+    assert_eq!(catalog.read().unwrap().1.assets["art/a.png"].review_note, "keep");
+}
+
+#[test]
+fn many_links_rewrite_each_source_once_and_undo_together() {
+    let temp = tempfile::tempdir().unwrap();
+    let p = temp.path();
+    let guide = "[one](old/a.md) [two](old/b.md#part) [bad](gone.md)\n";
+    put(p, "docs/guide.md", guide);
+    put(p, "notes.md", "[a](old/a.md)");
+    put(p, "new/a.md", "");
+    put(p, "new/b.md", "");
+    let i = index(p);
+    let requests = [broken(&i, "docs/guide.md", 0, "new/a.md"), broken(&i, "docs/guide.md", 1, "new/b.md"),
+        broken(&i, "docs/guide.md", 2, "missing.md"), broken(&i, "notes.md", 0, "new/a.md"), broken(&i, "notes.md", 0, "new/b.md")];
+    let done = apply_all(&i, &requests).unwrap();
+    assert_eq!(done.repaired, 3);
+    assert_eq!(done.skipped.iter().map(|s| s.path.as_str()).collect::<Vec<_>>(), ["docs/guide.md", "notes.md"]);
+    assert_eq!(done.change.files, 2);
+    assert_eq!(fs::read_to_string(p.join("docs/guide.md")).unwrap(), "[one](../new/a.md) [two](../new/b.md#part) [bad](gone.md)\n");
+    assert_eq!(fs::read_to_string(p.join("notes.md")).unwrap(), "[a](new/a.md)");
+    TxEngine::new(&i.repo.root, false).undo(&done.change.batch_id).unwrap();
+    assert_eq!(fs::read_to_string(p.join("docs/guide.md")).unwrap(), guide);
+    assert_eq!(fs::read_to_string(p.join("notes.md")).unwrap(), "[a](old/a.md)");
+}
 
 #[test]
 fn exact_utf16_occurrence_and_undo() {

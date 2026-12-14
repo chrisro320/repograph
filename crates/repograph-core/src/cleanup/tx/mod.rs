@@ -89,17 +89,20 @@ impl<'a> TxEngine<'a> {
 
     pub(crate) fn commit_move(&self, stage_dir: &Path, operations: &[TxOperation], settings: &Settings, label: &str) -> Result<String> {
         self.commit_checked(stage_dir, operations, settings, label, |journal| {
-            let invalid_move = || invalid(crate::tr!("cleanup.operation_incomplete"));
-            let mut moved = journal.operations.iter_mut().filter(|r| r.op != TxKind::Replace);
-            let dest = moved.next().filter(|r| r.op == TxKind::Create).ok_or_else(invalid_move)?;
-            let src = moved.next().filter(|r| r.op == TxKind::DeleteToTrash).ok_or_else(invalid_move)?;
-            if moved.next().is_some() || src.sidecar_of.is_some() || dest.sidecar_of.is_some() {
+            let moved = journal.operations.iter_mut().filter(|r| r.op != TxKind::Replace);
+            let (mut created, removed): (Vec<_>, Vec<_>) = moved.partition(|r| r.op == TxKind::Create);
+            if created.is_empty() || created.len() != removed.len() {
+                return Err(invalid(crate::tr!("cleanup.operation_incomplete")));
+            }
+            if created.iter().chain(&removed).any(|r| r.sidecar_of.is_some()) {
                 return Err(invalid(crate::tr!("repair.sidecars")));
             }
-            if dest.derived_from.as_ref() != Some(&src.target_path) || dest.to_sha != src.from_sha {
-                return Err(changed(&src.target_path));
+            for (dest, src) in created.iter_mut().zip(&removed) {
+                if src.op != TxKind::DeleteToTrash || dest.derived_from.as_ref() != Some(&src.target_path) || dest.to_sha != src.from_sha {
+                    return Err(changed(&src.target_path));
+                }
+                dest.mode = src.mode;
             }
-            dest.mode = src.mode;
             Ok(())
         })
     }

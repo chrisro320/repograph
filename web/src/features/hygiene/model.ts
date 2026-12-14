@@ -1,8 +1,22 @@
-import type { BrokenRef, CheckFinding, DriftReport, FindingSeverity, Hygiene, ModuleGraph, Orphan, PluginCheck, Progress } from '@contract';
+import type { BrokenRef, CheckFinding, DriftFinding, DriftReport, FindingSeverity, Hygiene, ModuleGraph, Orphan, PluginCheck, Progress } from '@contract';
 import type { RadarRoute, Section } from './route';
 
 export const LIST_SIZE = 8;
 export const DETAIL_SIZE = 6;
+
+export type LinkCause = Extract<DriftFinding, { kind: 'renamed' | 'gone' }>;
+type Occurrence = Pick<BrokenRef, 'line' | 'col' | 'raw'>;
+const occurrence = (path: string, { line, col, raw }: Occurrence) => `${path}\n${line}\n${col}\n${raw}`;
+
+export function linkCauses(drift: DriftReport | null) {
+  const causes = new Map<string, LinkCause>();
+  for (const doc of drift?.docs ?? []) for (const finding of doc.findings) {
+    if (finding.kind === 'renamed' || finding.kind === 'gone') causes.set(occurrence(doc.path, finding), finding);
+  }
+  return (ref: BrokenRef) => causes.get(occurrence(ref.from, ref));
+}
+
+export const relinkable = (ref: BrokenRef) => !ref.source_noise && !ref.origin;
 
 export function triageTabs(report: Hygiene | null, graph: ModuleGraph | null, drift: DriftReport | null, plugins: readonly PluginCheck[] | null, pluginTab: boolean) {
   const tabs: { section: Exclude<Section, 'hotspots'>; count: number | null }[] = [];

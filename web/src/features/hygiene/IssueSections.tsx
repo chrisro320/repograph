@@ -9,7 +9,8 @@ import { bytes } from '../../shared/format';
 import { zoneName } from '../../shared/zones';
 import { exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, PathLinks } from './evidence';
 import { Mark } from './Signals';
-import { FixExtension, Relink } from './PathRepairs';
+import { FixAllExtensions, FixExtension, LinkCauseNote, Relink, RelinkMoved } from './PathRepairs';
+import { useRadarRepairs } from './RadarRepairs';
 import { DETAIL_SIZE, groupBroken, managedEntries, paginate } from './model';
 import type { BrokenSource } from './model';
 import { RadarImagePreview, radarImage } from './RadarMedia';
@@ -26,7 +27,8 @@ export function Broken(props: SectionProps) {
       { kind: 'broken', value: total, label: `${t.hygiene.text.brokenLinks} ${t.hygiene.dynamic.occurrences(total)}` },
       { kind: 'files', value: groups.length, label: `${t.hygiene.text.sourceFiles} ${t.hygiene.dynamic.files(groups.length)}` },
     ]}
-    filters={<NoiseToggle route={route} count={noise} unit={t.hygiene.dynamic.occurrences} />} columns={[t.hygiene.text.sourceFiles, t.hygiene.text.zoneLabel, t.hygiene.text.brokenLinks]} empty={t.hygiene.text.noBrokenInScope}
+    filters={<><NoiseToggle route={route} count={noise} unit={t.hygiene.dynamic.occurrences} /><RelinkMoved refs={report.broken} /></>}
+    columns={[t.hygiene.text.sourceFiles, t.hygiene.text.zoneLabel, t.hygiene.text.brokenLinks]} empty={t.hygiene.text.noBrokenInScope}
     row={source => <><PathLabel path={source.path} noise={source.refs[0].source_noise} />
       <span className="radar-meta">{zoneName(zones, source.refs[0].source_zone)}</span>
       <span className="radar-value"><Mark kind="broken" value={source.refs.length} label={t.hygiene.dynamic.occurrences(source.refs.length)} /></span></>}
@@ -35,6 +37,7 @@ export function Broken(props: SectionProps) {
 
 function BrokenEvidence({ source, route, zones }: { source: BrokenSource; route: RadarRoute; zones: ReadonlyMap<string, string> }) {
   const refs = paginate(source.refs, route.detailPage, DETAIL_SIZE);
+  const { cause } = useRadarRepairs();
   const [editing, setEditing] = useState<string | null>(null);
   const list = useRef<HTMLOListElement>(null);
   useSwitchMotion(list, `${route.noise}:${refs.page}`);
@@ -48,12 +51,14 @@ function BrokenEvidence({ source, route, zones }: { source: BrokenSource; route:
     <ol ref={list} className="radar-reference-list" start={refs.start + 1} aria-label={t.hygiene.text.goToBroken} data-radar-refs>
       {refs.items.map(ref => {
         const id = `${ref.line}:${ref.col}:${ref.kind}:${ref.raw}`;
+        const found = cause(ref);
         return <li className="radar-broken-link" key={id}>
           <a className="signal-target" href={href('tree', { path: ref.from, line: ref.line, noise: ref.source_noise ? 1 : null })}
             aria-label={`${t.hygiene.text.notFound} ${ref.raw} · ${t.hygiene.dynamic.openLine(ref.line)}`}>
             <Unlink2 size={16} aria-hidden="true" /><code>{ref.raw}</code><b>:{ref.line}</b><ArrowUpRight size={16} aria-hidden="true" />
           </a>
           <Relink link={ref} expanded={editing === id} toggle={() => setEditing(editing === id ? null : id)} />
+          {found && <LinkCauseNote cause={found} />}
         </li>;
       })}
     </ol><Pager {...refs} label={t.hygiene.text.brokenPaging} link={detailPage => radarHref(route, { detailPage })} />
@@ -84,7 +89,8 @@ export function Formats(props: SectionProps) {
   const { items, noise } = useMemo(() => managedEntries(report.format_mismatches, route.noise), [report.format_mismatches, route.noise]);
   return <RadarSection {...props} items={items} identify={item => item.path} title={t.hygiene.text.extensionMismatch}
     measures={[{ kind: 'files', value: items.length, label: t.hygiene.dynamic.files(items.length) }]}
-    filters={<NoiseToggle route={route} count={noise} unit={t.hygiene.dynamic.shortFiles} />} columns={[t.hygiene.text.filePath, t.hygiene.text.formatColumns, t.hygiene.text.fileSize]} empty={t.hygiene.text.noMismatchInScope}
+    filters={<><NoiseToggle route={route} count={noise} unit={t.hygiene.dynamic.shortFiles} /><FixAllExtensions items={report.format_mismatches} /></>}
+    columns={[t.hygiene.text.filePath, t.hygiene.text.formatColumns, t.hygiene.text.fileSize]} empty={t.hygiene.text.noMismatchInScope}
     row={item => <><PathLabel path={item.path} noise={item.noise} thumbnail={radarImage(`file.${item.detected}`) && !/^(svg|avif)$/i.test(item.detected)} /><span className="radar-meta"><FormatPair {...item} /></span>
       <span className="radar-value"><strong>{bytes(item.size)}</strong><small>{zoneName(zones, item.zone)}</small></span></>}
     detail={item => <><PathHeading label={t.hygiene.text.formatMismatch} path={item.path} />

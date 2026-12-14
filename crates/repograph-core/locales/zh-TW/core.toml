@@ -224,6 +224,7 @@ unresolved = "無法安全改寫引用：{path}:{line}"
 sidecars = "檔案有關聯的附屬檔案"
 catalog = "無法確定清冊紀錄的歸屬"
 pending = "引用掃描未完成"
+mixed = "一次只能修正同一類問題"
 
 [units]
 bad_move_rule = "設定的進入規則無法將單元歸入目的群組"

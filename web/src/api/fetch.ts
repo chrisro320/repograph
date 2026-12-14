@@ -160,6 +160,7 @@ export const api: Client = {
   moveUnit: (input, revision) => request('unit/move', undefined, write('POST', input, revision)),
   hygiene: signal => read('hygiene', undefined, signal),
   repairHygiene: input => request('hygiene/repair', undefined, write('POST', input)),
+  repairHygieneBatch: input => request('hygiene/repair/batch', undefined, write('POST', input)),
   deduplicate: input => request('hygiene/deduplicate', undefined, write('POST', input)),
   hygieneSpace: (path, include_noise, signal) => read('hygiene/space', { path, include_noise }, signal),
   pluginChecks: signal => read('hygiene/checks', undefined, signal),
