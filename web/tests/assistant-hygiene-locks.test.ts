@@ -168,7 +168,7 @@ test('ambiguous duplicate repair requires a keeper and sends only the other path
 
 test('bulk repairs send every eligible item once and causes name the commit that removed a target', async () => {
   const { RadarRepairs } = await import('../src/features/hygiene/RadarRepairs');
-  const { FixAllExtensions, LinkCauseNote, RelinkMoved } = repairs;
+  const { BrokenBulkActions, FixAllExtensions, LinkCauseNote } = repairs;
   const { linkCauses } = await import('../src/features/hygiene/model');
   const requests: unknown[] = [];
   api.repairHygieneBatch = async input => {
@@ -189,8 +189,8 @@ test('bulk repairs send every eligible item once and causes name the commit that
   await render(createElement(RadarRepairs, {
     meta: { ...meta, project_session: 'bulk' }, route: selected, ready: true, drift, retry() {},
     children: [createElement(FixAllExtensions, { key: 'formats', items: [mismatch('art/a.png'), mismatch('art/b.png'), mismatch('tmp/c.png', true)] }),
-      createElement(RelinkMoved, { key: 'links', refs }),
-      createElement(LinkCauseNote, { key: 'cause', cause: linkCauses(drift)(refs[1])! })],
+      createElement(BrokenBulkActions, { key: 'links', refs }),
+      createElement(LinkCauseNote, { key: 'cause', link: refs[1], cause: linkCauses(drift)(refs[1])! })],
   }));
   assert.match(mount.querySelector('.radar-link-cause')!.textContent!, /c0ffee 移除舊文件/);
   assert.equal(mount.querySelector('.radar-link-cause a')?.getAttribute('href'), '#/git?sha=c0ffee');
@@ -198,10 +198,17 @@ test('bulk repairs send every eligible item once and causes name the commit that
   await settle(() => /已更正 1 個副檔名/.test(mount.textContent!));
   assert.match(mount.textContent!, /art\/b\.png · 目的地已存在/);
   await click(mount.querySelector<HTMLButtonElement>('[data-relink-moved]')!);
+  assert.match(mount.querySelector('[data-unlink-gone]')!.textContent!, /全部移除失效連結1/);
+  await click(mount.querySelector<HTMLButtonElement>('[data-unlink-gone]')!);
   assert.deepEqual(requests, [
     [{ kind: 'format', path: 'art/a.png', detected: 'jpg' }, { kind: 'format', path: 'art/b.png', detected: 'jpg' }],
     [{ kind: 'broken', path: 'README.md', line: 1, col: 2, raw: 'old.md', new_path: 'docs/new.md' }],
+    [{ kind: 'unlink', path: 'README.md', line: 2, col: 2, raw: 'gone.md' }],
   ]);
+  const single: unknown[] = [];
+  api.repairHygiene = async input => { single.push(input); return { batch_id: 'b2', label: 'unlink', files: 1 }; };
+  await click(mount.querySelector<HTMLButtonElement>('[data-unlink="gone.md"]')!);
+  assert.deepEqual(single, [{ kind: 'unlink', path: 'README.md', line: 2, col: 2, raw: 'gone.md' }]);
 });
 
 test('a basket rejection appears on the affected duplicate row', async () => {

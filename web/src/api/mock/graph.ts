@@ -151,8 +151,9 @@ function repairStep(input: HygieneRepairInput): Step {
     moveMedia(path, next);
     return { path, next };
   }
-  const { raw, line, col, new_path: target } = input;
-  const file = nodes.get(target) ?? missing(target);
+  const { raw, line, col } = input;
+  const target = input.kind === 'broken' ? input.new_path : null;
+  const file = target === null ? null : nodes.get(target) ?? missing(target);
   const text = textFile(path);
   const lines = text.content.split('\n');
   const before = textEdits.get(path);
@@ -166,13 +167,18 @@ function repairStep(input: HygieneRepairInput): Step {
   const at = (refs.get(refPosition(original)) ?? original).col;
   const source = lines[line - 1];
   if (source?.slice(at - 1, at - 1 + raw.length) !== raw) throw new RequestError(409, 'conflict', path);
-  const replacement = replacementFor(path, file.type === 'dir' ? raw : raw.replace(/\/$/, ''), target);
-  lines[line - 1] = source.slice(0, at - 1) + replacement + source.slice(at - 1 + raw.length);
+  const opening = file ? at - 1 : source.lastIndexOf('[', at - 1);
+  const label = source.slice(opening + 1, source.lastIndexOf('](', at - 1));
+  const closing = file ? at - 1 + raw.length : source.indexOf(')', at - 1 + raw.length) + 1;
+  if (!file && (original.kind !== 'md_link' || opening < 0 || closing <= 0)) throw new RequestError(400, 'bad_request', path);
+  const replacement = file && target ? replacementFor(path, file.type === 'dir' ? raw : raw.replace(/\/$/, ''), target) : label;
+  lines[line - 1] = source.slice(0, opening) + replacement + source.slice(closing);
+  const delta = replacement.length - (closing - opening);
   for (const row of positions) {
     const key = refPosition(row);
     const latest = refs.get(key) ?? row;
-    if (row === original) refs.set(key, { ...latest, raw: replacement, target, target_type: file.type, broken: false });
-    else if (latest.col > at) refs.set(key, { ...latest, col: latest.col + replacement.length - raw.length });
+    if (row === original) refs.set(key, file && target ? { ...latest, raw: replacement, target, target_type: file.type, broken: false } : { ...latest, target: null, target_type: 'external', broken: false });
+    else if (latest.col > at) refs.set(key, { ...latest, col: latest.col + delta });
   }
   const content = lines.join('\n');
   const after = { text: { ...text, content, size: encoder.encode(content).length }, refs };
@@ -180,7 +186,7 @@ function repairStep(input: HygieneRepairInput): Step {
   return { path, before, after };
 }
 
-const repairLabel = (kind: HygieneRepairInput['kind']) => kind === 'format' ? '更正副檔名' : '重新連結';
+const repairLabel = (kind: HygieneRepairInput['kind']) => ({ format: '更正副檔名', broken: '重新連結', unlink: '移除連結' })[kind];
 
 export const repairHygiene: Client['repairHygiene'] = async input => {
   requireWritable();

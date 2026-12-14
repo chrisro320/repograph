@@ -96,6 +96,29 @@ fn one_unsafe_link_edit_does_not_discard_the_rest_of_its_source() {
 }
 
 #[test]
+fn unlink_keeps_the_text_and_every_other_reference_across_undo() {
+    let temp = tempfile::tempdir().unwrap();
+    let p = temp.path();
+    put(p, "art/pic.png", PNG);
+    put(p, "new.md", "");
+    let text = "See [![pic](art/pic.png)](gone.md) and [plan](<old plan.md> \"t\") or [x](moved.md).\n![img](missing.png) [ref][r]\n\n[r]: missing-def.md\n";
+    put(p, "guide.md", text);
+    let i = index(p);
+    let outbound = i.refs.outbound_file("guide.md");
+    let at = |raw: &str| outbound.iter().find(|r| r.raw == raw).unwrap_or_else(|| panic!("{raw}: {outbound:?}"));
+    let unlink = |raw: &str| { let r = at(raw); Repair::Unlink { path: "guide.md".into(), line: r.line, col: r.col, raw: r.raw.clone() } };
+    let relink = { let r = at("moved.md"); Repair::Broken { path: "guide.md".into(), line: r.line, col: r.col, raw: r.raw.clone(), new_path: "new.md".into() } };
+    let done = apply_all(&i, &[unlink("gone.md"), unlink("old plan.md"), relink, unlink("missing.png"), unlink("missing-def.md")]).unwrap();
+    assert_eq!((done.repaired, done.skipped.len(), done.change.files), (3, 2, 1));
+    let fixed = "See ![pic](art/pic.png) and plan or [x](new.md).\n![img](missing.png) [ref][r]\n\n[r]: missing-def.md\n";
+    assert_eq!(fs::read_to_string(p.join("guide.md")).unwrap(), fixed);
+    let next = index(p);
+    assert!(next.refs.outbound_file("guide.md").iter().any(|r| r.raw == "art/pic.png" && !r.broken && r.col == "See ![pic](".len() + 1));
+    TxEngine::new(&i.repo.root, false).undo(&done.change.batch_id).unwrap();
+    assert_eq!(fs::read_to_string(p.join("guide.md")).unwrap(), text);
+}
+
+#[test]
 fn identical_catalogued_copies_are_not_moved_together() {
     let temp = tempfile::tempdir().unwrap();
     let p = temp.path();

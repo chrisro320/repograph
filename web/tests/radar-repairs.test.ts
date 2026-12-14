@@ -64,6 +64,25 @@ test('the interactive demo updates real fixture text, paths and duplicate eviden
   for (const key of ['broken', 'format_mismatches', 'duplicates'] as const) assert.deepEqual(restored[key], report[key]);
 });
 
+test('removing a dead link keeps its text and undoes cleanly', async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  await api.rescan();
+  context.mock.timers.tick(4000);
+  const report = await api.hygiene();
+  const link = report.broken.find(row => row.raw === 'archive/legend-draft.md')!;
+  const before = await api.text(link.from);
+  const line = before.content.split('\n')[link.line - 1];
+  const label = line.slice(line.lastIndexOf('[', link.col - 1) + 1, line.lastIndexOf('](', link.col - 1));
+  const removed = await api.repairHygiene({ kind: 'unlink', path: link.from, line: link.line, col: link.col, raw: link.raw });
+  const after = (await api.text(link.from)).content.split('\n')[link.line - 1];
+  assert(!after.includes(link.raw) && after.includes(label));
+  context.mock.timers.tick(4000);
+  assert.equal((await api.hygiene()).broken.length, report.broken.length - 1);
+  await api.undoChange(removed.batch_id);
+  context.mock.timers.tick(4000);
+  assert.deepEqual(await api.text(link.from), before);
+});
+
 test('batch repairs apply as one undoable change and report what they skip', async context => {
   context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   await api.rescan();

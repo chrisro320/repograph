@@ -91,12 +91,13 @@ export function RadarRepairs({ meta, route, ready, drift, retry, children }: {
 
   const repair = (input: HygieneRepairInput) => perform(async () => {
     const { batch_id } = await api.repairHygiene(input);
-    const message = input.kind === 'broken' ? t.hygiene.text.updatedLink : t.hygiene.text.updatedFormat;
+    const message = { broken: t.hygiene.text.updatedLink, unlink: t.hygiene.text.removedLink, format: t.hygiene.text.updatedFormat }[input.kind];
     return { change: { id: batch_id, kind: 'tx', label: input.path }, message };
   });
   const repairAll = (items: HygieneRepairInput[]) => perform(async () => {
     const { batch_id, repaired, skipped: skips } = await api.repairHygieneBatch({ items });
-    const message = items[0]?.kind === 'broken' ? t.hygiene.dynamic.updatedLinks(repaired) : t.hygiene.dynamic.updatedFormats(repaired);
+    const counts = { broken: t.hygiene.dynamic.updatedLinks, unlink: t.hygiene.dynamic.removedLinks, format: t.hygiene.dynamic.updatedFormats };
+    const message = counts[items[0]?.kind ?? 'format'](repaired);
     return { change: { id: batch_id, kind: 'tx', label: message }, message, skips };
   });
   const deduplicate = (input: DeduplicateInput) => perform(async () => {

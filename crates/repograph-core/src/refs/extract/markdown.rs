@@ -70,6 +70,19 @@ fn md_dest(text: &str, range: Range<usize>, definition: bool, dest: &str) -> Opt
     (start <= bytes.len()).then_some(range.start + start..range.start + i)
 }
 
+pub(crate) fn inline_link(text: &str, dest: usize) -> Option<(Range<usize>, Range<usize>)> {
+    for (event, range) in Parser::new(text).into_offset_iter() {
+        let Event::Start(Tag::Link { link_type: LinkType::Inline, dest_url, .. }) = event else { continue };
+        if md_dest(text, range.clone(), false, &dest_url).map(|span| span.start) != Some(dest) { continue; }
+        let close = range.start + text[range.start..dest].rfind("](")?;
+        let between = &text[close + 2..dest];
+        let tight = between.trim_start().strip_suffix('<').unwrap_or(between.trim_start()).is_empty();
+        return (text.as_bytes()[range.start] == b'[' && tight && text[..range.end].ends_with(')'))
+            .then_some((range.start..range.start + 1, close..range.end));
+    }
+    None
+}
+
 pub(super) fn collect(
     text: &str,
     hits: &mut Vec<Hit>,

@@ -5,6 +5,7 @@
 .radar-link-cause :is(code, a) { min-inline-size: 0; overflow-wrap: anywhere; }
 .radar-link-cause a { color: var(--accent); }
 .radar-link-cause a:hover { text-decoration: underline; text-underline-offset: .2em; }
+.radar-link-cause .radar-unlink { margin-inline-start: auto; color: var(--accent); }
 .radar-target-picker { grid-column: 1 / -1; order: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-2); background: var(--wash); border-radius: var(--radius); }
 .radar-target-search { display: flex; gap: var(--space-2); align-items: center; padding-inline-start: var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface-solid); color: var(--muted); }
 .radar-target-search:focus-within { border-color: var(--accent); }

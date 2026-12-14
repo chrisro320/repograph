@@ -1615,7 +1615,8 @@ export interface Hygiene {
 
 export type HygieneRepairInput =
   | { kind: 'broken'; path: string; line: number; col: number; raw: string; new_path: string }
-  | { kind: 'format'; path: string; detected: string };
+  | { kind: 'format'; path: string; detected: string }
+  | { kind: 'unlink'; path: string; line: number; col: number; raw: string };
 
 export interface HygieneRepairBatchInput {
   items: HygieneRepairInput[];

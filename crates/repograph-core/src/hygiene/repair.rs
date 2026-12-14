@@ -1,5 +1,5 @@
 use crate::{
-    api::{CatalogFile, FileKind, Ref, Scope},
+    api::{CatalogFile, FileKind, Ref, RefKind, Scope},
     catalog::CatalogStore,
     cleanup::{TxEngine, TxKind, TxOperation, held_paths, sidecars},
     config::{Resolver, Settings},
@@ -22,6 +22,7 @@ use std::{collections::{BTreeMap, HashSet}, fs::{self, File}, io::{self, Read}, 
 pub enum Repair {
     Broken { path: String, line: usize, col: usize, raw: String, new_path: String },
     Format { path: String, detected: String },
+    Unlink { path: String, line: usize, col: usize, raw: String },
 }
 
 #[derive(Serialize)]
@@ -166,7 +167,7 @@ struct Moved<'a> { index: usize, path: &'a str, dest: String, ordinal: usize, ha
 type Edits<'a> = BTreeMap<&'a str, Vec<(usize, (Edit<'a>, &'a str))>>;
 
 impl Repair {
-    fn path(&self) -> &str { match self { Self::Broken { path, .. } | Self::Format { path, .. } => path } }
+    fn path(&self) -> &str { match self { Self::Broken { path, .. } | Self::Format { path, .. } | Self::Unlink { path, .. } => path } }
 
     pub fn apply(
         &self, index: &Index, settings: Settings, store: &CatalogStore, cache: &Path,
@@ -281,19 +282,28 @@ impl Repair {
             let editor = Editor::new(&repo);
             let mut edits: Edits<'_> = BTreeMap::new();
             for &(n, request) in &requests {
-                let Self::Broken { path, line, col, raw, new_path } = request else { continue };
-                let attempt = (|| -> Result<&Ref> {
+                let (path, line, col, raw, new_path) = match request {
+                    Self::Broken { path, line, col, raw, new_path } => (path, line, col, raw, Some(new_path.as_str())),
+                    Self::Unlink { path, line, col, raw } => (path, line, col, raw, None),
+                    Self::Format { .. } => continue,
+                };
+                let attempt = (|| -> Result<(Edit<'_>, &str)> {
                     let mut hits = index.refs.outbound_file(path).iter().filter(|r| r.broken && r.line == *line && r.col == *col && r.raw == *raw);
                     let hit = hits.next().ok_or_else(stale)?;
                     ensure!(hits.next().is_none() && hit.origin.is_none(), stale());
-                    ensure!(!edits.get(path.as_str()).is_some_and(|list| list.iter().any(|(_, (edit, _))| matches!(edit, Edit::Broken(seen) if *seen == hit))), stale());
+                    ensure!(!edits.get(path.as_str()).is_some_and(|list| list.iter().any(|(_, (edit, _))|
+                        matches!(edit, Edit::Broken(seen) | Edit::Unlink(seen) if *seen == hit))), stale());
+                    let unresolved = || invalid(crate::tr!("repair.unresolved", path = path, line = line));
+                    let Some(new_path) = new_path else {
+                        ensure!(hit.kind == RefKind::MdLink, unresolved());
+                        return Ok((Edit::Unlink(hit), ""));
+                    };
                     check_target(index, &repo, new_path)?;
-                    ensure!(editor.replacement(hit, new_path, &Edit::Broken(hit)).is_some(),
-                        invalid(crate::tr!("repair.unresolved", path = path, line = line)));
-                    Ok(hit)
+                    ensure!(editor.replacement(hit, new_path, &Edit::Broken(hit)).is_some(), unresolved());
+                    Ok((Edit::Broken(hit), new_path))
                 })();
                 match attempt {
-                    Ok(hit) => edits.entry(path).or_default().push((n, (Edit::Broken(hit), new_path))),
+                    Ok(edit) => edits.entry(path).or_default().push((n, edit)),
                     Err(e) => skips.add(n, path, e),
                 }
             }

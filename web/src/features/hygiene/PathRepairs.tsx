@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, ChevronRight, FilePenLine, Folder, Link2, Search, X } from 'lucide-react';
-import type { BrokenRef, FormatMismatch } from '@contract';
+import { ArrowUp, ChevronRight, FilePenLine, Folder, Link2, Search, Unlink, X } from 'lucide-react';
+import type { BrokenRef, FormatMismatch, HygieneRepairInput } from '@contract';
 import { errorMessage, useRead } from '../../api/hooks';
 import { Button } from '../../design/ui';
 import { t } from '../../i18n';
@@ -81,26 +81,40 @@ function TargetPicker({ link, close }: { link: BrokenRef; close: () => void }) {
   </div>;
 }
 
-export function LinkCauseNote({ cause }: { cause: LinkCause }) {
+const unlinkable = (link: BrokenRef, cause: LinkCause | undefined) => relinkable(link) && link.kind === 'md_link' && cause?.kind === 'gone' && !!cause.commit;
+const occurrence = ({ from: path, line, col, raw }: BrokenRef) => ({ path, line, col, raw });
+
+export function LinkCauseNote({ link, cause }: { link: BrokenRef; cause: LinkCause }) {
+  const { writable, enabled, busy, repair } = useRadarRepairs();
   if (cause.kind === 'gone' && !cause.commit) return null;
   return <p className="radar-link-cause">
     <span>{driftKinds[cause.kind]}</span>
     {cause.kind === 'renamed' && <code>→ {cause.new_path}</code>}
     {cause.commit && <a href={href('git', { sha: cause.commit.sha })}><code>{cause.commit.short}</code> {cause.commit.subject}</a>}
+    {writable && unlinkable(link, cause) && <button type="button" className="button quiet radar-unlink" data-unlink={link.raw} disabled={busy || !enabled}
+      aria-label={`${t.hygiene.text.unlink} · ${link.raw}:${link.line}`} onClick={() => void repair({ kind: 'unlink', ...occurrence(link) })}>
+      <Unlink size={16} aria-hidden="true" />{t.hygiene.text.unlink}
+    </button>}
   </p>;
 }
 
-export function RelinkMoved({ refs }: { refs: readonly BrokenRef[] }) {
+export function BrokenBulkActions({ refs }: { refs: readonly BrokenRef[] }) {
   const { writable, enabled, busy, cause, repairAll } = useRadarRepairs();
   if (!writable) return null;
-  const moved = refs.filter(relinkable).flatMap(ref => {
+  const moved: HygieneRepairInput[] = [], gone: HygieneRepairInput[] = [];
+  for (const ref of refs.filter(relinkable)) {
     const found = cause(ref);
-    return found?.kind === 'renamed' ? [{ kind: 'broken' as const, path: ref.from, line: ref.line, col: ref.col, raw: ref.raw, new_path: found.new_path }] : [];
-  });
-  if (!moved.length) return null;
-  return <Button className="primary" data-relink-moved disabled={busy || !enabled} onClick={() => void repairAll(moved)}>
-    <Link2 size={16} aria-hidden="true" />{t.hygiene.text.relinkMoved}<b>{number.format(moved.length)}</b>
-  </Button>;
+    if (found?.kind === 'renamed') moved.push({ kind: 'broken', ...occurrence(ref), new_path: found.new_path });
+    else if (unlinkable(ref, found)) gone.push({ kind: 'unlink', ...occurrence(ref) });
+  }
+  return <>
+    {moved.length > 0 && <Button className="primary" data-relink-moved disabled={busy || !enabled} onClick={() => void repairAll(moved)}>
+      <Link2 size={16} aria-hidden="true" />{t.hygiene.text.relinkMoved}<b>{number.format(moved.length)}</b>
+    </Button>}
+    {gone.length > 0 && <Button data-unlink-gone disabled={busy || !enabled} onClick={() => void repairAll(gone)}>
+      <Unlink size={16} aria-hidden="true" />{t.hygiene.text.unlinkGone}<b>{number.format(gone.length)}</b>
+    </Button>}
+  </>;
 }
 
 export function FixAllExtensions({ items }: { items: readonly FormatMismatch[] }) {

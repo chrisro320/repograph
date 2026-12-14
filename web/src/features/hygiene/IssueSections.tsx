@@ -9,7 +9,7 @@ import { bytes } from '../../shared/format';
 import { zoneName } from '../../shared/zones';
 import { exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, PathLinks } from './evidence';
 import { Mark } from './Signals';
-import { FixAllExtensions, FixExtension, LinkCauseNote, Relink, RelinkMoved } from './PathRepairs';
+import { BrokenBulkActions, FixAllExtensions, FixExtension, LinkCauseNote, Relink } from './PathRepairs';
 import { useRadarRepairs } from './RadarRepairs';
 import { DETAIL_SIZE, groupBroken, managedEntries, paginate } from './model';
 import type { BrokenSource } from './model';
@@ -27,7 +27,7 @@ export function Broken(props: SectionProps) {
       { kind: 'broken', value: total, label: `${t.hygiene.text.brokenLinks} ${t.hygiene.dynamic.occurrences(total)}` },
       { kind: 'files', value: groups.length, label: `${t.hygiene.text.sourceFiles} ${t.hygiene.dynamic.files(groups.length)}` },
     ]}
-    filters={<><NoiseToggle route={route} count={noise} unit={t.hygiene.dynamic.occurrences} /><RelinkMoved refs={report.broken} /></>}
+    filters={<><NoiseToggle route={route} count={noise} unit={t.hygiene.dynamic.occurrences} /><BrokenBulkActions refs={report.broken} /></>}
     columns={[t.hygiene.text.sourceFiles, t.hygiene.text.zoneLabel, t.hygiene.text.brokenLinks]} empty={t.hygiene.text.noBrokenInScope}
     row={source => <><PathLabel path={source.path} noise={source.refs[0].source_noise} />
       <span className="radar-meta">{zoneName(zones, source.refs[0].source_zone)}</span>
@@ -58,7 +58,7 @@ function BrokenEvidence({ source, route, zones }: { source: BrokenSource; route:
             <Unlink2 size={16} aria-hidden="true" /><code>{ref.raw}</code><b>:{ref.line}</b><ArrowUpRight size={16} aria-hidden="true" />
           </a>
           <Relink link={ref} expanded={editing === id} toggle={() => setEditing(editing === id ? null : id)} />
-          {found && <LinkCauseNote cause={found} />}
+          {found && <LinkCauseNote link={ref} cause={found} />}
         </li>;
       })}
     </ol><Pager {...refs} label={t.hygiene.text.brokenPaging} link={detailPage => radarHref(route, { detailPage })} />

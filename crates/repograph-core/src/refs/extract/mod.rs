@@ -3,6 +3,7 @@ mod html;
 mod imports;
 mod markdown;
 mod mention;
+pub(crate) use markdown::inline_link;
 use super::resolve::{Roots, resolve};
 use crate::{
     api::{Ref, RefKind},
