@@ -30,7 +30,7 @@ dirs = "7"
 globset = "0.4"
 hex = { version = "0.4", features = ["serde"] }
 ignore = "0.4"
-image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tga", "webp"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "dds", "exr", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
 imagesize = "0.14"
 indexmap = { version = "2", features = ["serde"] }
 mime_guess = "2"

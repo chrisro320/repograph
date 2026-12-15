@@ -1,7 +1,8 @@
 import type { AssetItem } from '@contract';
-import { currentMeta, fileUrl, loadRead, loadReview, loadAssetPage, thumbUrl } from '../../api';
+import { currentMeta, loadRead, loadReview, loadAssetPage, thumbUrl } from '../../api';
 import { assetPageSize } from '../../api/hooks';
 import { prepareImage } from '../../shared/imagePreparation';
+import { fullImageUrl } from '../../shared/imageUrls';
 import { modelThumbnailKey, prepareModelThumbnail } from '../../shared/modelThumbnailCache';
 import { planningAvailable } from '../../shared/planning';
 import { columnCount, galleryGap, galleryLayoutPreference, minCardWidth, wallViewportPrefix } from './galleryLayout';
@@ -44,7 +45,7 @@ export async function prepareSetDetail(id: string, members: boolean, repoRoot: s
 export async function prepareFileDetail(path: string, repoRoot: string, signal?: AbortSignal, expanded = false, known?: KnownMediaAsset) {
   if (signal?.aborted) return;
   const knownThumb = known && !expanded && known.kind === 'image' ? prepareMediaThumbnail(known, 640, repoRoot, signal) : undefined;
-  const knownFull = known && expanded && known.kind === 'image' ? prepareImage(fileUrl(known.path, known.mtime)) : undefined;
+  const knownFull = known && expanded && known.kind === 'image' ? prepareImage(fullImageUrl(known.path, known.mtime)) : undefined;
   const knownLarge = known && expanded && (known.kind === 'image' || (known.kind === 'model' && /\.(glb|gltf)$/i.test(known.path)))
     ? prepareMediaThumbnail(known, 1024, repoRoot, signal) : undefined;
   await Promise.allSettled([
@@ -62,7 +63,7 @@ export async function prepareFileDetail(path: string, repoRoot: string, signal?:
       const photo = asset.kind === 'image';
       await Promise.allSettled([
         filmstrip,
-        photo ? prepareImage(fileUrl(asset.path, asset.mtime)) : undefined,
+        photo ? prepareImage(fullImageUrl(asset.path, asset.mtime)) : undefined,
         photo || (asset.kind === 'model' && asset.ext === 'glb') ? prepareMediaThumbnail(asset, 1024, repoRoot, signal) : undefined,
       ]);
     }),
@@ -102,7 +103,7 @@ export async function prepareGallery(params: URLSearchParams, repoRoot: string, 
     const { asset } = await loadReview(path);
     if (signal.aborted) return;
     await Promise.allSettled([asset.set && asset.set.id !== setId ? loadRead('set', [asset.set.id]) : undefined,
-      (quick || preview) && asset.kind === 'image' ? prepareImage(fileUrl(asset.path, asset.mtime))
+      (quick || preview) && asset.kind === 'image' ? prepareImage(fullImageUrl(asset.path, asset.mtime))
         : asset.kind === 'image' || (quick || preview) && asset.kind === 'model' ? prepareMediaThumbnail(asset, 640, repoRoot, signal) : undefined]);
   }
   const support = Promise.allSettled([

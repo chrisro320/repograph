@@ -4,7 +4,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as Reac
 import { createPortal } from 'react-dom';
 import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Film, Grid2X2, Image as ImageIcon, Scan, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { AssetDetail } from '@contract';
-import { fileUrl } from '../../api';
+import { thumbUrl } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { Button, Dialog, Empty, ResizeHandle, StatusDot } from '../../design/ui';
 import { switchIn, usePresenceMotion, useSwitchMotion } from '../../design/motion';
@@ -15,6 +15,7 @@ import { bytes, kinds } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
 import { MediaPreview } from '../../shared/previews';
 import { prepareImage } from '../../shared/imagePreparation';
+import { fullImageUrl } from '../../shared/imageUrls';
 import type { FileReviewProps } from '../../shared/reviewNavigation';
 import { afterMemberRemoval } from '../../shared/reviewNavigation';
 import { href } from '../../routes';
@@ -111,7 +112,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   const shownImage = asset?.kind === 'image' ? original : displayedPath;
   const upcoming = ix < 0 ? [] : [...new Set([1, -1, 2, -2, 3, 4].flatMap(offset => {
     const item = members[walking ? (ix + offset + members.length) % members.length : ix + offset];
-    return item?.kind === 'image' && item.path !== displayedPath ? [fileUrl(item.path, item.mtime)] : [];
+    return item?.kind === 'image' && item.path !== displayedPath ? [fullImageUrl(item.path, item.mtime)] : [];
   }))];
   const upcomingKey = upcoming.join('\n');
   useEffect(() => {
@@ -133,7 +134,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   const contactExit = usePresenceMotion<HTMLDivElement>();
   const locked = pending || busy || undoing || transitioning;
   const askable = !!meta?.assistants.length;
-  const src = asset && fileUrl(asset.path, asset.mtime);
+  const src = asset && (asset.kind === 'image' ? fullImageUrl(asset.path, asset.mtime) : `${asset.path}:${asset.mtime}`);
   const decisionId = groupId ?? asset?.path;
   const round = inbox?.round;
   const roundComplete = !!round && inbox.remaining === 0;
@@ -436,7 +437,9 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
             onPointerDown={pressStart} onPointerMove={pressMove} onPointerUp={pressEnd} onPointerCancel={pressCancel} onLostPointerCapture={pressCancel}
             onDragStart={event => { if (zoomed) event.preventDefault(); }}>
             {!asset ? !path && (group.resource.state === 'error' || set && !set.items.length) ? <Empty title={t.review.noAssetsInThisSetCan} /> : fallback
-              : failed === src || (asset.kind === 'image' && original === null) ? <Empty title={t.review.cannotLoadOriginalPreview}>{t.review.downloadTheOriginalToViewIt2}<br /><DownloadOriginal asset={asset} /></Empty>
+              : failed === src || (asset.kind === 'image' && original === null) ? <>
+                {asset.kind === 'video' && <img className="media-preview" src={thumbUrl(asset.path, 1024, asset.mtime)} alt="" />}
+                <Empty title={t.review.cannotLoadOriginalPreview}>{t.review.downloadTheOriginalToViewIt2}<br /><DownloadOriginal asset={asset} /></Empty></>
               : asset.kind === 'model' && asset.ext !== 'glb' ? <Empty title={t.review.thisModelFormatCannotBePreviewed}>{t.review.downloadTheOriginalToViewIt}<br /><DownloadOriginal asset={asset} /></Empty>
                 : asset.kind === 'image' && original ? <OriginalImage image={original} name={asset.name} />
                   : <MediaPreview path={asset.path} kind={asset.kind} mtime={asset.mtime} w={1024}

@@ -3,6 +3,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { SearchResults, SearchRerankInput } from '@contract';
 import { t } from '../i18n';
 import { href } from '../routes';
+import { mediaKind } from '../shared/mediaTypes';
 
 type Candidate = SearchRerankInput['candidates'][number];
 export type SearchHit = { name: string; detail: string; ranges?: [number, number][]; icon?: LucideIcon; reason?: string; action?: string; flip?: string; thumb?: { path: string; mtime?: string } }
@@ -31,7 +32,7 @@ export function searchGroups(result: SearchResults | null, allowed?: ReadonlySet
   return [
     { label: t.app.search.files, action: t.common.open, icon: FolderTree, hits: selectedFiles(result.files).map(({ path, hidden }) => ({
       name: path.split('/').at(-1)!, detail: hidden ? t.app.search.hidden(path) : path, to: href('tree', { path }), file: { path, line: null },
-      thumb: /\.(png|jpe?g|webp|gif|avif|bmp|ico|svg)$/i.test(path) ? { path } : undefined,
+      thumb: mediaKind(path) === 'image' ? { path } : undefined,
     })) },
     { label: t.app.search.declarations, action: t.app.search.goDeclaration, icon: Braces, hits: selectedFiles(result.symbols).map(({ name, path, kind, scope, origin, line }) => ({
       name, detail: [kind, scope, origin.plugin_id, line ? `${path}:${line}` : path].filter(Boolean).join(' · '), to: href('tree', { path, line }), file: { path, line },

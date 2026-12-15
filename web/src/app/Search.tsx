@@ -12,6 +12,7 @@ import { t } from '../i18n';
 import { HoverPreview, useHoverPreview } from '../shared/HoverPreview';
 import type { HoverMedia } from '../shared/HoverPreview';
 import { ModelThumbnail } from '../shared/ModelThumbnail';
+import { mediaKind } from '../shared/mediaTypes';
 import { assetFolderParams, indexCategories } from '../shared/taxonomy';
 import { searchesContent } from '../features/docs/groups';
 import { findShelfDocs } from '../shared/docSearch';
@@ -36,8 +37,7 @@ const visitKinds: Record<VisitKind, string> = { doc: t.app.search.doc, asset: t.
 const shownVisits = 8;
 const shownActions = 4;
 const animatedRows = '[data-flip]';
-const imagePath = /\.(png|jpe?g|webp|gif|avif|bmp|ico|svg)$/i;
-const modelPath = /\.(glb|gltf|fbx|obj|blend)$/i;
+const modelPath = (path: string) => mediaKind(path) === 'model';
 
 function SearchLeading({ src, media, enabled, name, icon: Icon }: { src?: string; media?: HoverMedia; enabled?: boolean; name?: string; icon: LucideIcon }) {
   const [broken, setBroken] = useState(false);
@@ -121,7 +121,7 @@ export function Search({ open, onClose, repoRoot, restore }: { open: boolean; on
     return [
       { label: t.app.search.recent, action: t.common.back, icon: FileText, hits: visits.map(visit => {
         const legacyPath = visit.kind === 'asset' ? visit.id : visit.kind === 'set' ? covers.get(visit.id) : undefined;
-        const path = visit.thumb || (legacyPath && (imagePath.test(legacyPath) || modelPath.test(legacyPath)) ? legacyPath : undefined);
+        const path = visit.thumb || (legacyPath && (mediaKind(legacyPath) === 'image' || modelPath(legacyPath)) ? legacyPath : undefined);
         return { name: visit.title, icon: visitIcons[visit.kind], detail: visit.kind === 'set' ? visitKinds.set : `${visitKinds[visit.kind]} · ${visit.id}`,
           to: visit.hash, thumb: path ? { path, mtime: visit.thumb ? visit.mtime : undefined } : undefined };
       }) },
@@ -347,11 +347,11 @@ export function Search({ open, onClose, repoRoot, restore }: { open: boolean; on
           {hits.map((hit, groupIndex) => {
             const index = row++;
             const Icon = hit.icon ?? GroupIcon;
-            const modelFile = 'to' in hit && hit.to.startsWith('#/tree?') && hit.file?.line === null && modelPath.test(hit.file.path) ? hit.file.path : undefined;
+            const modelFile = 'to' in hit && hit.to.startsWith('#/tree?') && hit.file?.line === null && modelPath(hit.file.path) ? hit.file.path : undefined;
             const path = hit.thumb?.path ?? modelFile;
             const known = path ? mediaByPath.get(path) : undefined;
             const mtime = hit.thumb?.mtime || known?.mtime || `${repoRoot ?? ''}:${meta?.scan.version ?? 0}:${thumbVersion}`;
-            const media: HoverMedia | undefined = path ? { path, mtime, kind: known?.kind ?? (modelPath.test(path) ? 'model' : 'image'), size: known?.size } : undefined;
+            const media: HoverMedia | undefined = path ? { path, mtime, kind: known?.kind ?? (modelPath(path) ? 'model' : 'image'), size: known?.size } : undefined;
             const src = media && media.kind !== 'model' ? thumbUrl(media.path, 128, media.mtime) : undefined;
             const flip = question && 'to' in hit ? hit.flip ?? rowIdentity(label, groupIndex, hit.to, hit.name) : undefined;
             const detail = hit.ranges?.length ? <>{hit.ranges.map(([start, end], i, ranges) =>

@@ -5,3 +5,8 @@
 .gallery-feature .stack-drop-hint { position: absolute; inset: var(--space-2) auto auto var(--space-2); z-index: var(--z-sticky); display: flex; align-items: center; gap: 5px; width: max-content; max-width: calc(100% - 2 * var(--space-2)); padding: 4px 8px; border-radius: var(--radius); background: var(--accent); color: var(--accent-contrast); box-shadow: var(--card-shadow); font: 600 var(--sm)/1.4 var(--font-ui); pointer-events: none; }
 .gallery-feature .stack-drop-hint svg { flex: none; }
 .gallery-feature .stack-drop-hint > span { overflow-wrap: anywhere; }
+.gallery-feature .gallery-page { position: relative; }
+.gallery-feature .gallery-trash-zone { position: absolute; inset: auto 0 0; z-index: var(--z-drag); display: grid; place-items: center; min-block-size: 68px; padding: var(--space-3); border-block-start: 2px dashed var(--alert-ink); background: var(--alert-wash); color: var(--alert-ink); font: 600 var(--body)/1.4 var(--font-ui); }
+.gallery-feature .gallery-trash-zone > span { display: inline-flex; align-items: center; gap: var(--space-2); pointer-events: none; }
+.gallery-feature:has(.gallery-trash-zone) .gallery-selection-bar { visibility: hidden; }
+.gallery-feature .gallery-trash-zone[data-pointer-over] { border-block-start-style: solid; background: color-mix(in srgb, var(--alert-ink) 20%, var(--alert-wash)); }

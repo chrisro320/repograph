@@ -32,6 +32,13 @@ export type FileKind =
 
 export type MediaKind = "image" | "model" | "video" | "audio";
 
+export interface ThumbnailQuery {
+  path: string;
+  w?: number;
+  v?: string;
+  full?: boolean | 0 | 1;
+}
+
 /** Status stored in the catalog. */
 export type AssetStatus = "planned" | "draft" | "in_review" | "approved" | "rejected" | "archived";
 

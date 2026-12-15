@@ -11,6 +11,8 @@ import { CodeViewport } from './CodeViewport';
 import { syntaxLanguage } from './syntaxLanguage';
 import type { HighlightedCode } from './syntaxMarkup';
 import { prepareImage, preparedImage, watchImage } from './imagePreparation';
+import { fullImageUrl } from './imageUrls';
+import { animatedCapable, extension } from './mediaTypes';
 import './previews.css';
 
 const ModelPreview = lazy(() => import('./ModelPreview'));
@@ -31,10 +33,12 @@ export function CodePreviewSkeleton({ bytes }: { bytes: number }) {
   </div>;
 }
 
-export function MediaPreview({ path, kind, w = 640, mtime, modelPoster }: { path: string; kind: MediaKind; w?: number; mtime: string; modelPoster?: ReactNode }) {
+export function MediaPreview({ path, kind, w = 640, mtime, modelPoster, animate = false }: { path: string; kind: MediaKind; w?: number; mtime: string; modelPoster?: ReactNode; animate?: boolean }) {
   if (kind === 'image') {
-    const src = thumbUrl(path, w, mtime);
-    const fallbacks = [fileUrl(path, mtime), ...(w > 640 ? [thumbUrl(path, 640, mtime)] : []), ...(w > 320 ? [thumbUrl(path, 320, mtime)] : []), ...(w > 160 ? [thumbUrl(path, 160, mtime)] : [])];
+    const thumbnail = thumbUrl(path, w, mtime);
+    const full = fullImageUrl(path, mtime);
+    const src = animate && animatedCapable(extension(path)) ? full : thumbnail;
+    const fallbacks = [src === thumbnail ? full : thumbnail, ...(w > 640 ? [thumbUrl(path, 640, mtime)] : []), ...(w > 320 ? [thumbUrl(path, 320, mtime)] : []), ...(w > 160 ? [thumbUrl(path, 160, mtime)] : [])];
     return <PreviewImage key={src} path={path} src={src} fallbacks={fallbacks} />;
   }
   if (kind === 'video') return <video className="media-preview" key={path} controls preload="metadata" src={fileUrl(path, mtime)} aria-label={path} />;
@@ -56,29 +60,36 @@ function still(ratio: number | undefined, className?: string) {
 }
 
 function usePreparedImage(src: string) {
-  const [image, setImage] = useState(() => preparedImage(src));
+  const [state, setState] = useState(() => ({ src, image: preparedImage(src) }));
+  const image = state.src === src ? state.image : preparedImage(src);
   useLayoutEffect(() => {
     const current = preparedImage(src);
-    setImage(current);
+    setState({ src, image: current });
     if (current !== undefined) return;
-    const update = () => setImage(preparedImage(src));
+    const update = () => setState({ src, image: preparedImage(src) });
     const unwatch = watchImage(src, update);
     if (preparedImage(src) === undefined) void prepareImage(src);
     else update();
     return unwatch;
   }, [src]);
-  return [image, () => setImage(null)] as const;
+  return [image, () => setState({ src, image: null })] as const;
 }
 
 function PreviewImage({ path, src, fallbacks = [] }: { path: string; src: string; fallbacks?: readonly string[] }) {
-  const [image, fail] = usePreparedImage(src);
-  if (image === null) return <div className="media-missing"><FileImage size={24} aria-hidden="true" />{t.shared.previews.imageLoadFailed}</div>;
-  const displaySrc = image ? src : fallbacks.find(candidate => preparedImage(candidate));
+  const [index, setIndex] = useState(0);
+  const sources = [src, ...fallbacks];
+  const current = sources[index];
+  const [image, fail] = usePreparedImage(current);
+  useLayoutEffect(() => {
+    if (image === null && index + 1 < sources.length) setIndex(index + 1);
+  }, [image, index, sources.length]);
+  if (image === null && index + 1 >= sources.length) return <div className="media-missing"><FileImage size={24} aria-hidden="true" />{t.shared.previews.imageLoadFailed}</div>;
+  const displaySrc = image ? current : sources.slice(index + 1).find(candidate => preparedImage(candidate));
   if (!displaySrc) {
-    return <img className="media-preview" src={src} alt={path.split('/').at(-1) ?? path} onError={fail} />;
+    return <img className="media-preview" src={current} alt={path.split('/').at(-1) ?? path} onError={fail} />;
   }
   return <img {...still(ratioOf(image ?? preparedImage(displaySrc)), 'media-preview')} src={displaySrc} decoding="sync"
-    alt={path.split('/').at(-1) ?? path} onError={() => { if (displaySrc === src) fail(); }} />;
+    alt={path.split('/').at(-1) ?? path} onError={() => { if (displaySrc === current) fail(); }} />;
 }
 
 function PreparedContactImage({ src, kind, fallbacks = [] }: { src: string; kind: 'image' | 'video'; fallbacks?: readonly string[] }) {

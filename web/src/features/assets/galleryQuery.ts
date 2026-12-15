@@ -2,6 +2,7 @@ import { t } from '../../i18n';
 import type { EffectiveStatus, MediaKind, PlannedItem, ZoneSummary } from '@contract';
 import type { AssetQuery } from '../../api';
 import { assetPageSize } from '../../api/hooks';
+import { mediaExtensions as sharedMediaExtensions } from '../../shared/mediaTypes';
 import { categoryMatches } from '../../shared/taxonomy';
 import { planningLabel, withoutPlanningStatus } from '../../shared/planning';
 
@@ -66,10 +67,7 @@ export function activeFilters(query: AssetQuery) {
   return fields;
 }
 
-const mediaExtensions: Record<MediaKind, Set<string>> = {
-  image: new Set('png jpg jpeg webp gif bmp tga svg avif'.split(' ')), model: new Set('glb gltf fbx obj blend'.split(' ')),
-  video: new Set('mp4 webm mov m4v'.split(' ')), audio: new Set('wav mp3 ogg flac m4a'.split(' ')),
-};
+const mediaExtensions = sharedMediaExtensions;
 export function plannedKind(path: string): MediaKind | undefined {
   const ext = path.split('.').at(-1)?.toLowerCase() ?? '';
   return (Object.keys(mediaExtensions) as MediaKind[]).find(key => mediaExtensions[key].has(ext));

@@ -2,6 +2,7 @@ pub mod cache;
 pub(crate) mod encode;
 pub mod fingerprints;
 mod poster;
+mod psd;
 mod single_flight;
 use crate::{api::FileKind, error::missing, media::Format, scan::Repo};
 use anyhow::Result;
@@ -46,26 +47,31 @@ impl Thumbnails {
         })
     }
     pub fn get(&self, repo: &Repo, cache: &Path, p: &str, w: usize) -> Result<Thumbnail> {
+        self.get_size(repo, cache, p, w, false)
+    }
+    pub fn get_full(&self, repo: &Repo, cache: &Path, p: &str) -> Result<Thumbnail> {
+        self.get_size(repo, cache, p, 20_000, true)
+    }
+    fn get_size(&self, repo: &Repo, cache: &Path, p: &str, w: usize, full: bool) -> Result<Thumbnail> {
         let f = repo.file(p).ok_or_else(|| missing(p))?;
-        if !matches!(f.kind, FileKind::Image | FileKind::Video) {
+        if !matches!(f.kind, FileKind::Image | FileKind::Video) || full && f.kind != FileKind::Image {
             return Err(missing(crate::tr!("thumbs.no_preview")));
         }
         let input = repo.open(p)?;
         let format = Format::probe(&input)?;
-        if matches!(format, Some(Format::Svg | Format::Avif)) {
+        if format == Some(Format::Svg) || full && format == Some(Format::Avif) {
             return Ok(Thumbnail::Original(input));
         }
-        let w = WIDTHS
-            .into_iter()
-            .find(|&n| n >= w)
-            .unwrap_or(1024);
+        let w = if full { w } else {
+            WIDTHS.into_iter().find(|&n| n >= w).unwrap_or(1024)
+        };
         let m = input.metadata()?;
         let version = crate::identity::Identity::file(&input)?;
         let stem = cache::stem(cache, p, m.len(), m.modified()?, w);
         if let Some(path) = cache::hit(&stem, encode::OUTPUTS) {
             return Ok(Thumbnail::Cached(path));
         }
-        self.flights
+        let result = self.flights
             .run(&stem, || {
                 if let Some(path) = cache::hit(&stem, encode::OUTPUTS) {
                     return Ok(path);
@@ -81,9 +87,19 @@ impl Thumbnails {
                 let path = stem.with_extension(ext);
                 tmp.persist(&path)?;
                 Ok(path)
-            })
-            .map(Thumbnail::Cached)
+            });
+        match result {
+            Ok(path) => Ok(Thumbnail::Cached(path)),
+            Err(error) if format == Some(Format::Avif)
+                && !matches!(error.downcast_ref::<crate::error::DomainError>(), Some(crate::error::DomainError::SourceChanged(_))) => {
+                validate_source(repo, p, &input, version)?;
+                Ok(Thumbnail::Original(repo.open(p)?))
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod psd_tests;

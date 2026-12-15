@@ -124,7 +124,7 @@ test('read-only sessions keep nonwriting selection controls and explain the rest
   }
 });
 
-test('member cards retain their review link until selecting without a staging badge', () => {
+test('member cards retain their review link while selecting without a staging badge', () => {
   const props = { item: { ...asset, cleanup: 'to_clean' as const }, caption: '概念圖 v1', href: `${navigation.href}&set=set-00000001`, picked: false, selecting: false, disabled: false, toggle: unexpected, preview: unexpected, onFollow: unexpected, open: unexpected };
   const browsing = renderToStaticMarkup(createElement(SetMemberCard, props));
   assert.match(browsing, /<a href="#\/assets\?quick=art%2Fhero\.png&amp;set=set-00000001".+審閱 hero\.png/);
@@ -133,9 +133,8 @@ test('member cards retain their review link until selecting without a staging ba
   assert.match(browsing, /概念圖 v1/);
   assert.match(browsing, /class="member-fullname"[^>]*>hero\.png/);
   const selected = renderToStaticMarkup(createElement(SetMemberCard, { ...props, picked: true, selecting: true }));
-  assert.match(selected, /<a role="button".+aria-pressed="true"/);
+  assert.match(selected, /<a href="#\/assets\?quick=art%2Fhero\.png&amp;set=set-00000001"/);
   assert.match(selected, /role="checkbox" aria-checked="true"/);
-  assert.doesNotMatch(selected, /href=/);
 });
 
 test('cleanup rejection reasons explain protections and fall back to the field label or ID', () => {

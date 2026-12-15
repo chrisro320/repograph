@@ -2,26 +2,21 @@ import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import { FileImage, Folder, ZoomIn } from 'lucide-react';
 import type { FileKind } from '@contract';
-import { fileUrl, thumbUrl } from '../../api';
+import { thumbUrl } from '../../api';
 import { useMeta } from '../../api/hooks';
 import { Dialog } from '../../design/ui';
 import { t } from '../../i18n';
 import { ImageComparison } from '../../shared/ImageComparison';
 import { iconForKind } from '../../shared/fileKindIcons';
+import { fullImageUrl } from '../../shared/imageUrls';
+import { extension, mediaKind } from '../../shared/mediaTypes';
 import { ContactImage } from '../../shared/previews';
 import { syntaxLanguage } from '../../shared/syntaxLanguage';
 
-const images = /^(png|jpg|jpeg|webp|gif|bmp|tga|svg|avif)$/;
-const rasters = /^(png|jpg|jpeg|webp|gif|bmp|tga)$/;
-
-const extension = (path: string) => path.slice(path.lastIndexOf('/') + 1).split('.').slice(1).at(-1)?.toLowerCase() ?? '';
-
 function inferredKind(path: string): FileKind {
   const ext = extension(path);
-  if (images.test(ext)) return 'image';
-  if (/^(mp4|webm|mov|m4v)$/.test(ext)) return 'video';
-  if (/^(wav|mp3|ogg|flac|m4a)$/.test(ext)) return 'audio';
-  if (/^(glb|gltf|fbx|obj|blend)$/.test(ext)) return 'model';
+  const media = mediaKind(path);
+  if (media) return media;
   if (/^(md|markdown|txt|pdf)$/.test(ext)) return 'doc';
   if (syntaxLanguage('', path)) return 'code';
   return 'other';
@@ -32,7 +27,7 @@ export function radarImage(path: string, kind?: FileKind) {
 }
 
 export function radarRaster(path: string, kind?: FileKind) {
-  return radarImage(path, kind) && rasters.test(extension(path));
+  return radarImage(path, kind) && !['svg', 'avif'].includes(extension(path));
 }
 
 function useImageVersion() {
@@ -60,7 +55,7 @@ function RadarPreviewContent({ path, version }: { path: string; version: string 
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [ratio, setRatio] = useState<number>();
   const name = path.slice(path.lastIndexOf('/') + 1);
-  const image = { id: path, name, filePath: path, src: fileUrl(path, version), fallback: thumbUrl(path, 1024, version) };
+  const image = { id: path, name, filePath: path, src: fullImageUrl(path, version), fallback: thumbUrl(path, 1024, version) };
   return <>
     <div className="radar-image-preview" data-radar-preview={path} data-state={status}>
       {status !== 'error' && <img className={`media-preview${ratio ? ' still-image' : ''}`} src={thumbUrl(path, 640, version)} alt=""

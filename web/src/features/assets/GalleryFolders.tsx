@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef, useState } from 'react';
+import { Fragment, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check, ChevronRight, Folder, FolderOpen, Minus } from 'lucide-react';
 import type { AssetItem, CoverPreview, TaxNode } from '@contract';
 import type { AssetQuery } from '../../api';
@@ -16,6 +16,7 @@ import type { CategoryIndex } from '../../shared/taxonomy';
 import { ExpandedGroup } from './ExpandedGroup';
 import type { GroupActions, GroupHover } from './ExpandedGroup';
 import { categoryUrl } from './GalleryTaxonomy';
+import { clearCardKeyUp, markCardKeyDown, toggleCardClick } from './gallerySelection';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 
 export function GalleryPath({ category, categories, params }: {
@@ -68,11 +69,22 @@ interface FolderSelection {
   disabled: boolean;
   picked: (node: TaxNode) => boolean | 'mixed';
   toggle: (node: TaxNode) => void;
+  toggleMember?: (item: AssetItem, items: readonly AssetItem[], range: boolean) => void;
+  marquee?: {
+    subscribe: (listener: () => void) => () => void;
+    snapshot: () => number;
+    picked: (rect: DOMRect, previous: boolean | 'mixed') => boolean | 'mixed';
+  };
 }
+
+const noMarquee = { subscribe: () => () => {}, snapshot: () => 0 };
 
 export function GalleryFolders({ nodes, unsorted, sample, params, drag, onDropAssets, assetsLabel, selection, ...actions }:
   GalleryFolderList & FolderActions & { drag: DragPayload | null; selection?: FolderSelection }) {
   const root = useRef<HTMLElement>(null);
+  const cardLinks = useRef(new Map<string, HTMLAnchorElement>());
+  const preview = selection?.marquee ?? noMarquee;
+  useSyncExternalStore(preview.subscribe, preview.snapshot, preview.snapshot);
   const hover = useHoverPreview<HTMLAnchorElement>(actions.hoverEnabled && !drag);
   const entries: readonly TaxNode[] = unsorted > 0 ? [...nodes, {
     id: UNCATEGORIZED, label: t.assets.shared.unsorted, count: unsorted, children: [], note: '',
@@ -88,13 +100,24 @@ export function GalleryFolders({ nodes, unsorted, sample, params, drag, onDropAs
     const Icon = id === UNCATEGORIZED ? FolderOpen : Folder;
     const covers = folderArt(node);
     const expandable = count > 0 || node.children.length > 0;
-    const picked = selection?.picked(node) ?? false;
+    const prior = selection?.picked(node) ?? false;
+    const link = cardLinks.current.get(id);
+    const picked = link && selection?.marquee ? selection.marquee.picked(link.getBoundingClientRect(), prior) : prior;
     return <div key={id} className="gallery-folder-card">
       <a className="gallery-folder" data-folder-id={id} href={categoryUrl(params, id)} draggable={false}
+        ref={element => { if (element) cardLinks.current.set(id, element); else cardLinks.current.delete(id); }}
         aria-label={`${label} · ${t.assets.gallery.folderTotalAccessible(count)}`} data-pointer-drop={moving ? id : undefined}
+        onClick={event => { if (selection) toggleCardClick(event, selection.active, selection.disabled || !count, () => selection.toggle(node)); }}
+        onAuxClick={event => { if (selection?.active) event.preventDefault(); }}
         onPointerEnter={expandable ? hover.trigger : undefined} onPointerLeave={hover.leave}
-        onFocus={expandable ? hover.focus : undefined} onBlur={hover.leave}
+        onFocus={expandable ? hover.focus : undefined} onBlur={hover.leave} onKeyUp={clearCardKeyUp}
         onKeyDown={event => {
+          markCardKeyDown(event);
+          if (event.key === ' ' && selection?.active) {
+            event.preventDefault();
+            if (!selection.disabled && count && !event.repeat) selection.toggle(node);
+            return;
+          }
           if (!selection || selection.disabled || !count || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
             event.key.toLowerCase() !== 'x') return;
           event.preventDefault();
@@ -131,7 +154,7 @@ export function GalleryFolders({ nodes, unsorted, sample, params, drag, onDropAs
 function ExpandedFolder({ node, params, query, hover, hoverEnabled, memberHref, rememberOrigin, openAsset, selection }:
   FolderActions & { node: TaxNode; params: URLSearchParams; hover: GroupHover; selection?: FolderSelection }) {
   const folders = useMemo(() => node.children.map(child => ({
-    label: child.label, count: child.count, href: categoryUrl(params, child.id), cover: folderArt(child)[0],
+    id: child.id, label: child.label, count: child.count, href: categoryUrl(params, child.id), cover: folderArt(child)[0],
   })), [node.children, params]);
   const direct = directCategoryCount(node) > 0;
   const request = useMemo(() => ({ ...query, category: [node.id], descendants: false, sets: undefined, limit: assetPageSize }), [node.id, query]);
@@ -144,7 +167,12 @@ function ExpandedFolder({ node, params, query, hover, hoverEnabled, memberHref, 
   const pending = offsets.includes(next);
   const error = pending && pages.error(next);
   return <ExpandedGroup hover={hover} title={node.label} count={node.count} folders={folders} items={items}
-    selection={selection && node.count > 0 ? { picked: selection.picked(node), disabled: selection.disabled, toggle: () => selection.toggle(node) } : undefined}
+    selection={selection ? {
+      active: selection.active, picked: selection.picked(node), disabled: selection.disabled,
+      toggle: () => { if (node.count) selection.toggle(node); },
+      toggleMember: (item, members, range) => selection.toggleMember?.(item, members, range),
+      toggleFolder: id => { const child = node.children.find(entry => entry.id === id); if (child?.count) selection.toggle(child); },
+    } : undefined}
     ready={!direct || resource.state === 'error' || !!first && (folders.length > 0 || first.total > 0)}
     memberHref={memberHref} rememberOrigin={rememberOrigin} paused={!hoverEnabled}
     openMenu={(item, location, release) => { if (item) openAsset(item, location, release); }}

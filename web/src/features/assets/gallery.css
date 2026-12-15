@@ -102,12 +102,13 @@
 :where(.gallery-feature) .gallery-folder-name { font: 600 var(--body)/1.35 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :where(.gallery-feature) .gallery-folder-count { flex: none; color: var(--muted); font: 500 var(--xs)/1.35 var(--font-ui); font-variant-numeric: tabular-nums; }
 :where(.gallery-feature) .gallery-folder:focus-visible { outline: none; }
-:where(.gallery-feature) .gallery-folder:is(:hover, :focus-visible, [data-pointer-over]) .gallery-folder-art::after {
+:where(.gallery-feature) .gallery-folder:is(:hover, :focus-visible, [data-pointer-over]) .gallery-folder-art::after,
+:where(.gallery-feature) :where(.gallery-folder-card:has(> .plate-select:is([aria-checked='true'], [aria-checked='mixed']))) .gallery-folder-art::after {
   content: ''; position: absolute; inset: 0; z-index: var(--z-local); pointer-events: none;
   border: 2px solid var(--accent); border-radius: inherit;
 }
 :where(.gallery-feature) .gallery-folder[data-pointer-over] .gallery-folder-art::after { border: 2px dashed var(--ok); }
-:where(.gallery-feature) .wall-marquee { position: absolute; z-index: var(--z-sticky); inset: 0 auto auto 0; pointer-events: none; box-sizing: border-box; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); opacity: 0; visibility: hidden; transition: opacity var(--motion-snappy), visibility var(--motion-snappy); }
+:where(.gallery-feature) .wall-marquee { position: absolute; z-index: var(--z-sticky); inset: 0 auto auto 0; pointer-events: none; box-sizing: border-box; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); opacity: 0; visibility: hidden; }
 :where(.gallery-feature) .wall-marquee[data-active] { opacity: 1; visibility: visible; }
 :where(.gallery-feature) .marquee-pick { position: absolute; inset: 0; border: 1px solid var(--accent); border-radius: var(--card-radius); pointer-events: none; }
 :where(.gallery-feature) .gallery-scrollbar { position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: var(--gallery-scrollbar-gutter); touch-action: none; }

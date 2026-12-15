@@ -13,7 +13,7 @@ import { BrokenBulkActions, FixAllExtensions, FixExtension, LinkCauseNote, Relin
 import { useRadarRepairs } from './RadarRepairs';
 import { DETAIL_SIZE, groupBroken, managedEntries, paginate } from './model';
 import type { BrokenSource } from './model';
-import { RadarImagePreview, radarImage } from './RadarMedia';
+import { RadarImagePreview, radarImage, radarRaster } from './RadarMedia';
 import { Pager, RadarSection } from './RadarSection';
 import type { SectionProps } from './RadarSection';
 import { radarHref } from './route';
@@ -91,7 +91,7 @@ export function Formats(props: SectionProps) {
     measures={[{ kind: 'files', value: items.length, label: t.hygiene.dynamic.files(items.length) }]}
     filters={<><NoiseToggle route={route} count={noise} unit={t.hygiene.dynamic.shortFiles} /><FixAllExtensions items={report.format_mismatches} /></>}
     columns={[t.hygiene.text.filePath, t.hygiene.text.formatColumns, t.hygiene.text.fileSize]} empty={t.hygiene.text.noMismatchInScope}
-    row={item => <><PathLabel path={item.path} noise={item.noise} thumbnail={radarImage(`file.${item.detected}`) && !/^(svg|avif)$/i.test(item.detected)} /><span className="radar-meta"><FormatPair {...item} /></span>
+    row={item => <><PathLabel path={item.path} noise={item.noise} thumbnail={radarRaster(`file.${item.detected}`)} /><span className="radar-meta"><FormatPair {...item} /></span>
       <span className="radar-value"><strong>{bytes(item.size)}</strong><small>{zoneName(zones, item.zone)}</small></span></>}
     detail={item => <><PathHeading label={t.hygiene.text.formatMismatch} path={item.path} />
       {radarImage(item.path) && radarImage(`file.${item.detected}`) && <RadarImagePreview key={item.path} path={item.path} />}<Facts entries={[

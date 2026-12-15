@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { fileUrl, thumbUrl } from '../../api';
+import { thumbUrl } from '../../api';
 import { useMeta } from '../../api/hooks';
 import { prepareImage, preparedImage } from '../../shared/imagePreparation';
+import { fullImageUrl } from '../../shared/imageUrls';
 import { modelThumbnailKey, subscribeModelThumbnail } from '../../shared/modelThumbnailCache';
 import type { Snapshot } from './catalog';
 
@@ -32,7 +33,7 @@ export function usePreviewFrame(expanded: boolean, snapshot: Snapshot | null) {
   const asset = expanded ? snapshot?.asset : undefined;
   const { meta } = useMeta();
   const modelPath = asset?.kind === 'model' && asset.ext === 'glb' ? asset.path : null;
-  const source = asset?.kind === 'image' ? fileUrl(asset.path, asset.mtime)
+  const source = asset?.kind === 'image' ? fullImageUrl(asset.path, asset.mtime)
     : modelPath && meta && asset ? modelThumbnailKey(meta.repo_root, modelPath, asset.mtime, asset.size) : null;
   const thumbnail = asset?.kind === 'image' ? thumbUrl(asset.path, 1024, asset.mtime) : null;
   useEffect(() => {

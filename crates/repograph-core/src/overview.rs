@@ -13,7 +13,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-const RASTER_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "avif", "bmp", "tga"];
+const RASTER_EXTS: &[&str] = &["png", "apng", "jpg", "jpeg", "webp", "gif", "avif", "bmp", "tga",
+    "ico", "tif", "tiff", "psd", "psb", "exr", "hdr", "dds", "qoi", "pnm", "pbm", "pgm", "ppm", "pam"];
 
 fn any_ci<T: AsRef<str>>(list: &[T], value: &str) -> bool {
     list.iter().any(|item| value.eq_ignore_ascii_case(item.as_ref()))

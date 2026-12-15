@@ -35,9 +35,11 @@ impl FileKind {
 
     pub fn of_ext(ext: &str) -> Self {
         match ext {
-            "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tga" | "svg" | "avif" => Self::Image,
+            "png" | "apng" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tga" | "svg" | "avif"
+            | "ico" | "tif" | "tiff" | "psd" | "psb" | "exr" | "hdr" | "dds" | "qoi"
+            | "pnm" | "pbm" | "pgm" | "ppm" | "pam" => Self::Image,
             "glb" | "gltf" | "fbx" | "obj" | "blend" => Self::Model,
-            "mp4" | "webm" | "mov" | "m4v" => Self::Video,
+            "mp4" | "webm" | "mov" | "m4v" | "mkv" => Self::Video,
             "wav" | "mp3" | "ogg" | "flac" | "m4a" => Self::Audio,
             "md" | "markdown" => Self::Doc,
             "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "rs" | "py" | "cs" | "html"
@@ -54,5 +56,20 @@ impl FileKind {
 
     pub fn media(self) -> bool {
         matches!(self, Self::Image | Self::Model | Self::Video | Self::Audio)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn image_and_video_extensions_are_classified_case_insensitively() {
+        for ext in ["png", "apng", "jpg", "jpeg", "webp", "gif", "bmp", "tga", "svg", "avif",
+            "ico", "tif", "tiff", "psd", "psb", "exr", "hdr", "dds", "qoi", "pnm", "pbm", "pgm", "ppm", "pam"] {
+            assert_eq!(FileKind::of(&format!("asset.{}", ext.to_uppercase())), FileKind::Image, "{ext}");
+        }
+        for ext in ["mp4", "webm", "mov", "m4v", "mkv"] {
+            assert_eq!(FileKind::of(&format!("asset.{ext}")), FileKind::Video);
+        }
     }
 }

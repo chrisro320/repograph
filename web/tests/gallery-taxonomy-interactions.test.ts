@@ -217,7 +217,7 @@ const folderActions = {
   rememberOrigin: () => {}, openAsset: () => {},
 };
 
-test('gallery ticks select individual and grouped cards without changing views', async t => {
+test('gallery cards and marquees select assets, sets, and folders without changing views', async t => {
   const { GalleryWall } = await import('../src/features/assets/GalleryWall');
   const { api } = await import('../src/api');
   const source = await mock.assets({ limit: 3 });
@@ -269,19 +269,42 @@ test('gallery ticks select individual and grouped cards without changing views',
     onOpenSet: () => {}, drag: null, clearSelectionSignal: 0, startDrag: () => {}, onManageAction: () => {},
   };
   await render(createElement(GalleryWall, wallProps));
+  async function click(target: Element, options: MouseEventInit = {}) {
+    let prevented: boolean | undefined;
+    const observe = (event: Event) => { prevented = event.defaultPrevented; event.preventDefault(); };
+    const event = new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ...options });
+    win.addEventListener('click', observe, { once: true });
+    await act(async () => { target.dispatchEvent(event); });
+    win.removeEventListener('click', observe);
+    return prevented ?? event.defaultPrevented;
+  }
   const ticks = () => [...mount.querySelectorAll<HTMLButtonElement>('.plate-cell > .plate-select')];
   assert.equal(ticks().length, page.items.length);
   assert.equal(mount.querySelector('[data-selection=\"enter\"]'), null);
   assert.ok(mount.querySelector('.wall-caption [data-selection=\"all\"]'));
   const link = mount.querySelector('.plate-cell .plate-link')!;
   const address = link.getAttribute('href');
+  assert.equal(await click(link), false);
   await act(async () => { ticks()[0].click(); });
   assert.equal(ticks()[0].getAttribute('aria-checked'), 'true');
   assert.equal(link.getAttribute('href'), address);
   assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /1/);
-  await act(async () => { ticks()[1].click(); });
+  const links = () => [...mount.querySelectorAll('.plate-cell .plate-link')];
+  assert.equal(await click(links()[1]), true);
   assert.equal(ticks()[1].getAttribute('aria-checked'), 'true');
   assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /2/);
+  assert.equal(await click(links()[1]), true);
+  assert.equal(ticks()[1].getAttribute('aria-checked'), 'false');
+  assert.equal(await click(links()[2], { shiftKey: true }), true);
+  assert.deepEqual(ticks().map(tick => tick.getAttribute('aria-checked')), ['true', 'true', 'true']);
+  await act(async () => { mount.querySelector<HTMLButtonElement>('[data-selection=\"clear\"]')!.click(); });
+  await act(async () => { ticks()[0].click(); });
+  await act(async () => { links()[1].dispatchEvent(new win.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })); });
+  assert.equal(ticks()[1].getAttribute('aria-checked'), 'true');
+  await act(async () => { links()[1].dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  assert.equal(await click(links()[1], { detail: 0 }), false);
+  await act(async () => { links()[1].dispatchEvent(new win.KeyboardEvent('keyup', { key: 'Enter', bubbles: true })); });
+  assert.equal(ticks()[1].getAttribute('aria-checked'), 'true');
   await act(async () => { mount.querySelector<HTMLButtonElement>('[data-selection=\"clear\"]')!.click(); });
   assert.equal(mount.querySelector('.gallery-selection-bar'), null);
   await act(async () => { mount.querySelector<HTMLButtonElement>('.wall-caption [data-selection=\"all\"]')!.click(); });
@@ -290,6 +313,25 @@ test('gallery ticks select individual and grouped cards without changing views',
   assert.equal(mount.querySelector('.gallery-selection-bar'), null);
   await act(async () => { link.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true })); });
   assert.equal(ticks()[0].getAttribute('aria-checked'), 'true');
+  await act(async () => { mount.querySelector<HTMLButtonElement>('[data-selection=\"clear\"]')!.click(); });
+
+  const flatViewport = mount.querySelector<HTMLElement>('.gallery-scroller')!;
+  const flatWall = mount.querySelector<HTMLElement>('.plate-wall')!;
+  Object.defineProperty(flatViewport, 'getBoundingClientRect', { value: () => new win.DOMRect(0, 0, 900, 700) });
+  Object.defineProperty(flatWall, 'getBoundingClientRect', { value: () => new win.DOMRect(0, 100, 900, 400) });
+  Object.defineProperty(flatWall, 'offsetTop', { value: 100 });
+  const flatPointer = { bubbles: true, cancelable: true, button: 0, isPrimary: true, pointerId: 8, pointerType: 'mouse' };
+  await act(async () => { flatWall.dispatchEvent(new win.PointerEvent('pointerdown', { ...flatPointer, clientX: 298, clientY: 110 })); });
+  await act(async () => {
+    flatViewport.dispatchEvent(new win.PointerEvent('pointermove', { ...flatPointer, clientX: 120, clientY: 240 }));
+    flushFrames();
+  });
+  await act(async () => {
+    flatViewport.dispatchEvent(new win.PointerEvent('pointerup', { ...flatPointer, clientX: 120, clientY: 240 }));
+    flatViewport.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    await delay(20);
+  });
+  assert.deepEqual(ticks().map(tick => tick.getAttribute('aria-checked')), ['true', 'false', 'false']);
   await act(async () => { mount.querySelector<HTMLButtonElement>('[data-selection=\"clear\"]')!.click(); });
 
   const emptyPage = { ...page, items: [], total: 0 };
@@ -313,9 +355,35 @@ test('gallery ticks select individual and grouped cards without changing views',
   assert.deepEqual(collected.at(-1)?.category, ['building']);
   assert.equal(collected.at(-1)?.descendants, true);
   assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /3/);
+  const previewFolder = mount.querySelector('.hover-preview .set-hover-members a')!;
+  assert.equal(await click(previewFolder), true);
+  assert.deepEqual(collected.at(-1)?.category, ['building/tower']);
+  assert.equal(mount.querySelector('.gallery-selection-bar'), null);
+  await act(async () => { folderPreviewTick.click(); });
+  assert.equal(await click(folderLink), true);
+  assert.equal(mount.querySelector('.gallery-selection-bar'), null);
+  assert.equal(await click(folderLink), false);
+  await act(async () => { folderPreviewTick.click(); });
   await act(async () => { mount.querySelector<HTMLButtonElement>('[data-selection=\"clear\"]')!.click(); });
   await act(async () => { mount.querySelector<HTMLButtonElement>('.wall-caption [data-selection=\"all\"]')!.click(); });
   assert.equal(collected.at(-1)?.descendants, true);
+  assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /3/);
+  await act(async () => { mount.querySelector<HTMLButtonElement>('[data-selection=\"clear\"]')!.click(); });
+  const folderViewport = mount.querySelector<HTMLElement>('.gallery-scroller')!;
+  const folderWall = mount.querySelector<HTMLElement>('.plate-wall')!;
+  Object.defineProperty(folderViewport, 'getBoundingClientRect', { value: () => new win.DOMRect(0, 0, 900, 700) });
+  Object.defineProperty(folderWall, 'getBoundingClientRect', { value: () => new win.DOMRect(0, 300, 900, 0) });
+  Object.defineProperty(folderWall, 'offsetTop', { value: 300 });
+  Object.defineProperty(folderLink, 'getBoundingClientRect', { value: () => new win.DOMRect(0, 80, 260, 150) });
+  await act(async () => {
+    mount.querySelector('.gallery-folders h2')!.dispatchEvent(new win.PointerEvent('pointerdown', { ...flatPointer, clientX: 0, clientY: 20 }));
+    folderViewport.dispatchEvent(new win.PointerEvent('pointermove', { ...flatPointer, clientX: 280, clientY: 240 }));
+    flushFrames();
+    folderViewport.dispatchEvent(new win.PointerEvent('pointerup', { ...flatPointer, clientX: 280, clientY: 240 }));
+    folderViewport.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    await delay(20);
+  });
+  assert.equal(folder.querySelector('button')?.getAttribute('aria-checked'), 'true');
   assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /3/);
 
   const matched = page.items.slice(0, 2).map(item => item.path);
@@ -336,6 +404,7 @@ test('gallery ticks select individual and grouped cards without changing views',
   const groupMatches = groupLink.matches.bind(groupLink);
   Object.defineProperty(groupLink, 'matches', { value: (selector: string) => selector === ':focus-visible' || groupMatches(selector) });
   await act(async () => { (groupLink as unknown as HTMLAnchorElement).focus(); });
+  assert.equal(await click(groupLink), false);
   const groupPreviewTick = mount.querySelector<HTMLButtonElement>('.hover-preview [data-group-select]')!;
   assert.ok(groupPreviewTick);
   await act(async () => { groupPreviewTick.click(); await delay(20); });
@@ -343,6 +412,24 @@ test('gallery ticks select individual and grouped cards without changing views',
   assert.equal(groupPreviewTick.getAttribute('aria-checked'), 'true');
   assert.equal(groupLink.getAttribute('href'), groupAddress);
   assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /2/);
+  const previewMember = mount.querySelector('.hover-preview [data-set-hover-member]')!;
+  assert.ok(previewMember);
+  assert.equal(await click(previewMember), true);
+  assert.equal(ticks()[0].getAttribute('aria-checked'), 'mixed');
+  assert.equal(await click(groupLink), true);
+  await act(async () => { await delay(20); });
+  assert.equal(ticks()[0].getAttribute('aria-checked'), 'true');
+  await act(async () => { groupLink.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  assert.equal(await click(groupLink, { detail: 0 }), false);
+  await act(async () => { groupLink.dispatchEvent(new win.KeyboardEvent('keyup', { key: 'Enter', bubbles: true })); });
+  assert.equal(ticks()[0].getAttribute('aria-checked'), 'true');
+  await act(async () => {
+    groupLink.dispatchEvent(new win.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+    await delay(20);
+  });
+  assert.equal(mount.querySelector('.gallery-selection-bar'), null);
+  assert.equal(await click(groupLink), false);
+  await act(async () => { ticks()[0].click(); await delay(20); });
   await act(async () => { win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
   assert.equal(mount.querySelector('.gallery-selection-bar'), null);
   await act(async () => { ticks()[0].click(); await delay(20); });
@@ -352,6 +439,67 @@ test('gallery ticks select individual and grouped cards without changing views',
   await act(async () => { mount.querySelector<HTMLButtonElement>('.wall-caption [data-selection=\"all\"]')!.click(); await delay(20); });
   assert.equal(ticks()[0].getAttribute('aria-checked'), 'true');
   assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /2/);
+
+  const mixedPage = { ...groupPage, items: [groupPage.items[0], page.items[2]], total: 2 };
+  await act(async () => {
+    root!.render(createElement(GalleryWall, { ...wallProps, key: 'marquee', filterKey: 'sets=collapse&folders=1',
+      query: { sets: 'collapse', limit: 120, descendants: false },
+      folders: { nodes: [{ ...tree[0], count: 3 }], unsorted: 0, params: new URLSearchParams(), assetsLabel: 'Only this category' },
+      page: mixedPage, pages: { resource: { state: 'ready', data: mixedPage }, retry() {}, error: null, cached: () => [mixedPage] } }));
+  });
+  const viewport = mount.querySelector<HTMLElement>('.gallery-scroller')!;
+  const wall = mount.querySelector<HTMLElement>('.plate-wall')!;
+  const folderTile = mount.querySelector<HTMLElement>('.gallery-folder')!;
+  Object.defineProperty(viewport, 'getBoundingClientRect', { value: () => new win.DOMRect(0, 0, 900, 700) });
+  Object.defineProperty(wall, 'getBoundingClientRect', { value: () => new win.DOMRect(0, 300, 900, 400) });
+  Object.defineProperty(wall, 'offsetTop', { value: 300 });
+  Object.defineProperty(folderTile, 'getBoundingClientRect', { value: () => new win.DOMRect(0, 80, 260, 150) });
+  const pointer = { bubbles: true, cancelable: true, button: 0, isPrimary: true, pointerId: 9, pointerType: 'mouse' };
+  let captures = 0;
+  Object.defineProperty(viewport, 'setPointerCapture', { value: () => { captures++; } });
+  await act(async () => {
+    folderTile.dispatchEvent(new win.PointerEvent('pointerdown', { ...pointer, clientX: 30, clientY: 90 }));
+    mount.querySelector('.plate-cell .plate-link')!.dispatchEvent(new win.PointerEvent('pointerdown', { ...pointer, clientX: 30, clientY: 320 }));
+    mount.querySelector('.plate-select')!.dispatchEvent(new win.PointerEvent('pointerdown', { ...pointer, clientX: 10, clientY: 320 }));
+  });
+  assert.equal(captures, 0);
+  async function dragArea(target: Element, fromX: number, fromY: number, toX: number, toY: number, ctrlKey = false, preview?: () => void) {
+    await act(async () => { target.dispatchEvent(new win.PointerEvent('pointerdown', { ...pointer, clientX: fromX, clientY: fromY, ctrlKey })); });
+    await act(async () => {
+      viewport.dispatchEvent(new win.PointerEvent('pointermove', { ...pointer, clientX: toX, clientY: toY, ctrlKey }));
+      flushFrames();
+    });
+    preview?.();
+    await act(async () => {
+      viewport.dispatchEvent(new win.PointerEvent('pointerup', { ...pointer, clientX: toX, clientY: toY, ctrlKey }));
+      viewport.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      await delay(20);
+    });
+  }
+  await dragArea(wall, 298, 310, 120, 450, false, () => {
+    assert.equal(ticks()[0].getAttribute('aria-checked'), 'true');
+    assert.equal(ticks()[1].getAttribute('aria-checked'), 'false');
+  });
+  assert.equal(ticks()[0].getAttribute('aria-checked'), 'true');
+  assert.equal(ticks()[1].getAttribute('aria-checked'), 'false');
+  assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /2/);
+  const sectionHeader = mount.querySelector('.gallery-folder-region > h2')!;
+  await dragArea(sectionHeader, 280, 270, 0, 20, true, () => {
+    assert.equal(mount.querySelector('[data-folder-select]')!.getAttribute('aria-checked'), 'true');
+    assert.equal(ticks()[0].getAttribute('aria-checked'), 'true');
+  });
+  assert.deepEqual(collected.at(-1)?.category, ['building']);
+  assert.equal(collected.at(-1)?.sets, undefined);
+  assert.equal(mount.querySelector('[data-folder-select]')!.getAttribute('aria-checked'), 'true');
+  assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /3/);
+  const folderHeader = mount.querySelector('.gallery-folders h2 span')!;
+  await dragArea(folderHeader, 0, 15, 280, 240);
+  assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /3/);
+  await act(async () => {
+    sectionHeader.dispatchEvent(new win.PointerEvent('pointerdown', { ...pointer, clientX: 270, clientY: 270 }));
+    viewport.dispatchEvent(new win.PointerEvent('pointerup', { ...pointer, clientX: 270, clientY: 270 }));
+  });
+  assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /3/);
 });
 
 test('folder ticks select separately from navigation and X toggles the focused group', async () => {
@@ -375,6 +523,53 @@ test('folder ticks select separately from navigation and X toggles the focused g
   assert.equal(first.querySelector('button')?.getAttribute('aria-checked'), 'mixed');
   assert.equal(first.querySelector('button')?.getAttribute('data-active'), 'true');
   assert.equal(first.querySelector('a')?.getAttribute('href'), '#/assets?category=building&descendants=0');
+  const selectedClick = new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 });
+  await act(async () => { link.dispatchEvent(selectedClick); });
+  assert.equal(selectedClick.defaultPrevented, true);
+  assert.deepEqual(toggled, ['building', 'building', 'building']);
+  const space = new win.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+  await act(async () => { link.dispatchEvent(space); });
+  assert.equal(space.defaultPrevented, true);
+  assert.deepEqual(toggled, ['building', 'building', 'building', 'building']);
+  await act(async () => { link.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  let enterPrevented = true;
+  const preventNavigation = (event: Event) => { enterPrevented = event.defaultPrevented; event.preventDefault(); };
+  win.addEventListener('click', preventNavigation, { once: true });
+  await act(async () => { link.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })); });
+  assert.equal(enterPrevented, false);
+  assert.deepEqual(toggled, ['building', 'building', 'building', 'building']);
+});
+
+test('set drawer member clicks and Space select while Enter follows the review link', async () => {
+  const { SetMemberCard } = await import('../src/features/assets/SetPlate');
+  const item = (await mock.assets({ limit: 1 })).items[0];
+  const toggled: boolean[] = [];
+  let followed = 0;
+  const props = {
+    item, caption: item.name, href: '#/assets?quick=member', picked: false, selecting: true, disabled: false,
+    toggle: (range: boolean) => { toggled.push(range); }, preview: () => {}, open: () => {},
+    onFollow: (event: { preventDefault: () => void }) => { event.preventDefault(); followed++; },
+  };
+  await render(createElement(SetMemberCard, props));
+  const link = mount.querySelector('.set-member a')!;
+  const selectedClick = new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, shiftKey: true });
+  await act(async () => { link.dispatchEvent(selectedClick); });
+  assert.equal(selectedClick.defaultPrevented, true);
+  assert.deepEqual(toggled, [true]);
+  const space = new win.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+  await act(async () => { link.dispatchEvent(space); });
+  assert.equal(space.defaultPrevented, true);
+  assert.deepEqual(toggled, [true, false]);
+  await act(async () => {
+    link.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    link.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 }));
+  });
+  assert.equal(followed, 1);
+  assert.deepEqual(toggled, [true, false]);
+  await act(async () => { root!.render(createElement(SetMemberCard, { ...props, selecting: false })); });
+  await act(async () => { link.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })); });
+  assert.equal(followed, 2);
+  assert.deepEqual(toggled, [true, false]);
 });
 
 test('folder cards show up to three distinct covers, total count and a fallback without asset indices', async () => {

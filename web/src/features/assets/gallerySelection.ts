@@ -1,9 +1,30 @@
 import { t } from '../../i18n';
 import type { AssetItem } from '@contract';
+import type { KeyboardEvent, MouseEvent } from 'react';
 import { RequestError } from '../../api';
 import type { api, AssetQuery } from '../../api';
 import { errorMessage } from '../../api/hooks';
 export const onlyPlans = (query: AssetQuery) => query.status?.length === 1 && query.status[0] === 'planned';
+
+const keyboardEnter = new WeakSet<HTMLAnchorElement>();
+
+export function markCardKeyDown(event: KeyboardEvent<HTMLAnchorElement>) {
+  if (event.key === 'Enter') keyboardEnter.add(event.currentTarget);
+}
+
+export function clearCardKeyUp(event: KeyboardEvent<HTMLAnchorElement>) {
+  if (event.key === 'Enter') keyboardEnter.delete(event.currentTarget);
+}
+
+export function toggleCardClick(event: MouseEvent<HTMLAnchorElement>, active: boolean, disabled: boolean, toggle: (range: boolean) => void) {
+  const enter = event.detail === 0 && keyboardEnter.has(event.currentTarget);
+  keyboardEnter.delete(event.currentTarget);
+  if (!active || enter) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!disabled) toggle(event.shiftKey);
+  return true;
+}
 
 export interface PathSelection {
   paths: ReadonlySet<string>;

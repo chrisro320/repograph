@@ -3,9 +3,10 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import { ArrowLeftRight, Contrast, Equal, EqualNot, Link2, LoaderCircle, Scan, SplitSquareHorizontal, ZoomIn, ZoomOut } from 'lucide-react';
 import type { AssetItem } from '@contract';
-import { fileUrl, thumbUrl } from '../api';
+import { thumbUrl } from '../api';
 import { Button, Dialog } from '../design/ui';
 import { prepareImage, preparedImage } from './imagePreparation';
+import { fullImageUrl } from './imageUrls';
 import { fitComparison, fittedView, positionComparison, sameImageSize, zoomComparison } from './comparisonView';
 import type { ImageSize } from './comparisonView';
 import { sectionLevel, useCommandSection } from './commandRegistry';
@@ -14,7 +15,7 @@ import { useHoverIntent } from './hoverIntent';
 export interface ComparisonImage { id: string; name: string; src: string; fallback?: string; label?: string; filePath?: string; copyPath?: string }
 
 export function assetComparisonImage(item: Pick<AssetItem, 'path' | 'name' | 'mtime'>): ComparisonImage {
-  return { id: item.path, filePath: item.path, name: item.name, src: fileUrl(item.path, item.mtime), fallback: thumbUrl(item.path, 1024, item.mtime) };
+  return { id: item.path, filePath: item.path, name: item.name, src: fullImageUrl(item.path, item.mtime), fallback: thumbUrl(item.path, 1024, item.mtime) };
 }
 
 type Picture = { item: ComparisonImage; image: HTMLImageElement | null | undefined };

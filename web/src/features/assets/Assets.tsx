@@ -37,6 +37,7 @@ import { onlyPlans } from './gallerySelection';
 import { SetCandidateReview } from './SetCandidateReview';
 import { SetDrawer } from './SetDrawer';
 import { StackGallery, stackSession } from './StackDrag';
+import { GalleryTrash } from './GalleryTrash';
 import { PointerDragOverlay, usePointerDrag } from '../../shared/pointerDrag';
 import { RehomePopover } from './RehomePopover';
 import { UndoBar } from '../../shared/UndoBar';
@@ -602,6 +603,8 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
               startDrag={startDrag}
               onManageAction={showNotice} />
         </StackGallery>
+      <GalleryTrash drag={drag} writable={writable} revision={catalog?.revision} onNotice={showNotice}
+        onDiscarded={() => setClearSelectionSignal(count => count + 1)} />
       {!showCandidates && !reviewOpen && !(planning && creating !== null) && !rehome && <AccessNote meta={meta} />}
     </section>
     {savedViews.dialog}

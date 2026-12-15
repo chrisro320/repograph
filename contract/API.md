@@ -29,9 +29,9 @@ Shared by the Rust backend (`crates/`, Cargo workspace) and the web UI (`web/`).
 
 | Kind | Extensions |
 |---|---|
-| image | png jpg jpeg webp gif bmp tga svg avif |
+| image | png apng jpg jpeg webp gif bmp tga svg avif ico tif tiff psd psb exr hdr dds qoi pnm pbm pgm ppm pam |
 | model | glb gltf fbx obj blend |
-| video | mp4 webm mov m4v |
+| video | mp4 webm mov m4v mkv |
 | audio | wav mp3 ogg flac m4a |
 | doc | md markdown |
 | code | ts tsx js jsx mjs cjs mts rs py cs html css scss sh |
@@ -472,8 +472,9 @@ Key HTTP invariants beyond the type signatures:
 
 ### Thumbnails
 
-- `w` ∈ {160, 320, 640, 1024}, snapped up. Raster images decode with the `image` crate using the format detected from content, never the extension, resize preserving aspect ratio, and encode WebP (lossless when the source has alpha) or JPEG q82 when opaque. Images smaller than `w` are re-encoded at original size. A file that cannot be decoded, or exceeds 20,000 px on either axis or a 512 MiB decode budget, returns `415` (as `/api/text` does for binary files), never `500`.
-- SVG and AVIF: served as-is (browsers render both; no native codec dependency in the binary). Models, audio: `404`. Video: poster frame via `ffmpeg` when it is on `PATH` (killed after 10 s, output capped at 16 MiB → `415`), else `404`; the UI falls back to a typed placeholder.
+- `GET /api/thumb` accepts `path`, `w`, `v`, and `full` (`ThumbnailQuery`). `w` snaps up to 160, 320, 640 or 1024. `full=1` returns a full-resolution image render instead of a thumbnail; it is only available for images. Raster formats are detected from content, resized preserving aspect ratio, and encoded as lossless WebP when transparent or JPEG q82 when opaque. Images smaller than `w` are re-encoded at original size. Raster decoding is limited to 20,000 px on either axis and a 512 MiB decode budget. Unsupported or undecodable images return `415`.
+- PSD and PSB render the merged 8- or 16-bit RGB/RGBA, grayscale or CMYK image, with raw or PackBits compression. If the merged image is unavailable, a valid embedded JPEG thumbnail resource is used instead. Width and height are read from the document header.
+- SVG is served as-is. AVIF thumbnails use `ffmpeg` when available and otherwise serve the original; full AVIF previews use the original. Models and audio return `404`. Video posters use `ffmpeg` when available (10-second timeout, 16 MiB output limit); otherwise the UI uses a typed placeholder. Raw browser-supported images are used for animated GIF, WebP and APNG playback.
 - Cache: `<cache_dir>/thumbs/<first 2 hex>/<sha256(path|size|mtime|w)>.<ext>`; `cache_dir` = `$XDG_CACHE_HOME/repograph/<repo-name>-<8 hex of sha256(repo_root)>` (default `~/.cache/…`). Generation runs on a bounded blocking pool (CPU count); concurrent requests for the same key share one job. Response `Cache-Control: private, max-age=31536000, immutable`. The `v` query parameter is an opaque browser-cache version the server ignores: the UI must pass a value that changes whenever the file does — its `mtime`, or its content `sha256` where that is what it has (e.g. `CleanupCandidate`).
 
 ### Visual matches

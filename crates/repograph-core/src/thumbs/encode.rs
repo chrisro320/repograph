@@ -28,6 +28,9 @@ pub(crate) fn raster_image(
     input: &File,
     format: Option<Format>,
 ) -> std::result::Result<DynamicImage, image::ImageError> {
+    if format == Some(Format::Psd) {
+        return super::psd::decode(input);
+    }
     let reader = image::ImageReader::new(BufReader::new(input));
     let mut reader = if format == Some(Format::Tga) {
         image::ImageReader::with_format(reader.into_inner(), image::ImageFormat::Tga)
@@ -62,10 +65,10 @@ pub(super) fn generate(
     w: u32,
     out: &mut File,
 ) -> Result<&'static str> {
-    let video = matches!(format, Some(Format::Mp4 | Format::Mov | Format::Webm))
+    let video = matches!(format, Some(Format::Mp4 | Format::Mov | Format::Webm | Format::Mkv))
         || format.is_none() && kind == FileKind::Video;
-    let img = if video {
-        super::poster::frame(input, format == Some(Format::Webm), w)?
+    let img = if video || format == Some(Format::Avif) {
+        super::poster::frame(input, matches!(format, Some(Format::Webm | Format::Mkv)), w)?
     } else {
         raster(input, format)?
     };

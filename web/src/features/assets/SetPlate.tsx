@@ -10,6 +10,7 @@ import { useHoverPreview } from '../../shared/HoverPreview';
 import { Failure } from '../../shared/ui';
 import { SetThumb } from '../../shared/SetThumb';
 import { isPlainNavigationClick, markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
+import { clearCardKeyUp, markCardKeyDown, toggleCardClick } from './gallerySelection';
 import { StackPlate } from './StackDrag';
 import { PlateCommands } from './GalleryPlates';
 import { ExpandedGroup } from './ExpandedGroup';
@@ -30,17 +31,17 @@ export function SetMemberCard({ item, caption, href, picked, selecting, disabled
     event.preventDefault();
     open({ x: event.clientX, y: event.clientY, trigger });
   }}>
-    <a href={selecting ? undefined : href} role={selecting ? 'button' : undefined} tabIndex={selecting ? 0 : undefined}
-      aria-pressed={selecting ? picked : undefined} aria-disabled={selecting && disabled || undefined} title={item.name}
+    <a href={href} aria-disabled={selecting && disabled || undefined} title={item.name}
       aria-label={t.assets.sets.selectOrReview(selecting, name)}
-      onClick={selecting ? event => { if (!disabled) toggle(event.shiftKey); } : onFollow}
+      onClick={event => { if (!toggleCardClick(event, selecting, disabled, toggle)) onFollow(event); }}
+      onAuxClick={event => { if (selecting) event.preventDefault(); }} onKeyUp={clearCardKeyUp}
       onKeyDown={event => {
+        markCardKeyDown(event);
         if (!selecting && isFileCopyShortcut(event.nativeEvent)) {
           event.preventDefault(); void copyFiles([item.path]); return;
         }
         context.onContextKeyDown(event);
-        if (event.defaultPrevented) return;
-        if (event.key !== ' ' && (!selecting || event.key !== 'Enter')) return;
+        if (event.defaultPrevented || event.key !== ' ') return;
         event.preventDefault();
         if (!disabled && !event.repeat) {
           if (selecting || event.shiftKey) toggle(event.shiftKey);
@@ -97,12 +98,14 @@ function SetPlateFace({ set, cover, href, memberHref, current, rememberOrigin, d
   const hover = useHoverPreview<HTMLAnchorElement>(hoverEnabled && !drag?.dragging);
   return <StackPlate card={{ set: set.id, size: set.size, title: set.title }} className={`atlas-card plate set-plate${drag?.dragging ? ' is-dragging' : ''}`}>
     <a className="plate-link" tabIndex={tab} data-set-plate={set.id} href={href} aria-current={current ? 'true' : undefined} onClick={event => {
+      if (selection && toggleCardClick(event, selection.active, selection.disabled, selection.toggle)) return;
       if (!isPlainNavigationClick(event)) return;
       markSharedMediaOrigin(event.currentTarget, cover.path, 'card', event.currentTarget.hash);
       rememberOrigin(event);
-    }}
+    }} onAuxClick={event => { if (selection?.active) event.preventDefault(); }}
       aria-label={t.assets.sets.accessibleSummary(set.title, statusLabel, countText)}
-      data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
+      data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu}
+      onKeyDown={event => { markCardKeyDown(event); onContextKeyDown?.(event); }} onKeyUp={clearCardKeyUp}
       onPointerEnter={hover.trigger} onPointerLeave={hover.leave} onFocus={hover.focus} onBlur={hover.leave}>
       <span className="plate-image set-mosaic" data-thumbs={1 + previews.length} data-shared-media={cover.path} data-shared-role="card">
         <SetThumb item={cover} kind={cover.kind} width={320} eager />

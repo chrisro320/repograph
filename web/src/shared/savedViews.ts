@@ -6,6 +6,7 @@ import type { AssetQuery } from '../api';
 import { href } from '../routes';
 import { maturityLabels } from './documentMaturity';
 import { orphanLabels } from './format';
+import { mediaKind } from './mediaTypes';
 import { planningLabel, withoutPlanningStatus } from './planning';
 import { categoryMatches, indexCategories } from './taxonomy';
 
@@ -121,13 +122,6 @@ export function assetQueryFromSavedParams(params: Params, planning = true): Asse
   };
 }
 
-const extensions = {
-  image: /^(png|jpg|jpeg|webp|gif|bmp|tga|svg|avif)$/,
-  model: /^(glb|gltf|fbx|obj|blend)$/,
-  video: /^(mp4|webm|mov|m4v)$/,
-  audio: /^(wav|mp3|ogg|flac|m4a)$/,
-};
-
 export function includesSavedPlans(query: AssetQuery) {
   return (!query.status?.length || query.status.some(status => status !== 'unreviewed')) &&
     !query.ref?.length && !query.tag?.length && !query.suggested && !query.suggestion;
@@ -142,8 +136,8 @@ export function countMatchingPlans(items: readonly PlannedItem[], query: AssetQu
   for (const item of items) {
     if (query.status?.length && !query.status.includes(item.status)) continue;
     if (query.kind?.length) {
-      const ext = item.target_path.split('.').at(-1)?.toLowerCase() ?? '';
-      if (!query.kind.some(kind => extensions[kind].test(ext))) continue;
+      const kind = mediaKind(item.target_path);
+      if (!kind || !query.kind.includes(kind)) continue;
     }
     if (query.category?.length && !query.category.some(id => categoryMatches(item.category, id, query.descendants))) continue;
     if (query.zone?.length && !query.zone.includes(prefixes.find(p => item.target_path === p.path || item.target_path.startsWith(`${p.path}/`))?.id ?? '_unzoned')) continue;

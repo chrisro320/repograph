@@ -12,6 +12,7 @@ import { accessIssue as getAccessIssue } from '../../shared/AccessNote';
 import { AtlasDirectory } from '../../shared/AtlasDirectory';
 import { DocumentRows } from '../../shared/DocumentRows';
 import { MarkdownPreview } from '../../shared/MarkdownPreview';
+import { mediaKind } from '../../shared/mediaTypes';
 import { RefSection } from '../../shared/RefSection';
 import { referenceGroup } from '../../shared/referenceGroups';
 import { Failure } from '../../shared/ui';
@@ -34,7 +35,6 @@ import { adjacentDocPages, directorySections, docPageQuery, isDocHome, readDocLo
 import type { DocLocation } from './groups';
 import './docs.css';
 
-const mediaLink = /\.(png|jpe?g|webp|gif|bmp|tga|svg|avif|glb|gltf|fbx|obj|blend|mp4|webm|mov|m4v|wav|mp3|ogg|flac|m4a)$/i;
 const hoverSignal = new AbortController().signal;
 
 function Reader({ doc, location, categories, accessIssue, readOnly, askable, undoing, onSaved, onNotice }: DocControlsProps & {
@@ -44,7 +44,7 @@ function Reader({ doc, location, categories, accessIssue, readOnly, askable, und
   const sources = useMemo(() => doc.inbound.filter(ref => ref.from !== doc.path), [doc]);
   const documentHref = useCallback((path: string, heading: string, directory: boolean) =>
     !directory && /\.(md|markdown)$/i.test(path) ? href('docs', { ...location, path, heading })
-      : !directory && mediaLink.test(path) ? href('assets', { path }) : href('tree', { path, heading }), [location]);
+      : !directory && mediaKind(path) ? href('assets', { path }) : href('tree', { path, heading }), [location]);
   const heading = doc.headings.find(item => item.level === 1);
   return <article className="doc-reader" data-file-path={doc.path} aria-label={doc.title} data-title-in-header={heading?.text === doc.title || undefined}>
     <div className="doc-masthead">

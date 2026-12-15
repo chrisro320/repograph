@@ -1,8 +1,9 @@
 import { t } from '../../i18n';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { AssetItem } from '@contract';
-import { cachedRead, cachedReview, fileUrl, loadRead, loadReview, thumbUrl } from '../../api';
+import { cachedRead, cachedReview, loadRead, loadReview, thumbUrl } from '../../api';
 import { imageState, prepareImage } from '../../shared/imagePreparation';
+import { fullImageUrl } from '../../shared/imageUrls';
 import { prepareMediaThumbnail } from './galleryPreparation';
 import type { KnownMediaAsset } from './galleryPreparation';
 
@@ -40,7 +41,7 @@ export function drawerLabel(target: DrawerTarget | null): string {
 export function hasDecodedPreview(asset: Pick<AssetItem, 'path' | 'kind' | 'mtime'>, width = 640): boolean {
   if (asset.kind !== 'image') return true;
   if (imageState(thumbUrl(asset.path, width, asset.mtime)) === 'ready') return true;
-  if (imageState(fileUrl(asset.path, asset.mtime)) === 'ready') return true;
+  if (imageState(fullImageUrl(asset.path, asset.mtime)) === 'ready') return true;
   if (width > 320 && imageState(thumbUrl(asset.path, 320, asset.mtime)) === 'ready') return true;
   return width > 160 && imageState(thumbUrl(asset.path, 160, asset.mtime)) === 'ready';
 }
@@ -80,7 +81,7 @@ function warmReadyTarget(target: DrawerTarget, repoRoot: string) {
       const previewPath = target.preview === '1' ? set.cover_path : target.preview!;
       const review = previewPath ? cachedReview(previewPath) : undefined;
       if (review?.asset.kind === 'image') {
-        void prepareImage(fileUrl(review.asset.path, review.asset.mtime));
+        void prepareImage(fullImageUrl(review.asset.path, review.asset.mtime));
         void prepareImage(thumbUrl(review.asset.path, 640, review.asset.mtime));
       }
       return;
@@ -124,7 +125,7 @@ export async function prepareDrawerTarget(
       if (signal.aborted) return;
       const review = previewPath ? cachedReview(previewPath) : undefined;
       if (review?.asset.kind === 'image') {
-        void prepareImage(fileUrl(review.asset.path, review.asset.mtime));
+        void prepareImage(fullImageUrl(review.asset.path, review.asset.mtime));
         void prepareImage(thumbUrl(review.asset.path, 640, review.asset.mtime));
       }
       return;

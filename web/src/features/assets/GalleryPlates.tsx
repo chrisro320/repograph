@@ -11,6 +11,7 @@ import { ContactImage } from '../../shared/previews';
 import { protectionText } from '../../shared/protection';
 import { isPlainNavigationClick, markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { kindOptions, statusOptions } from './galleryQuery';
+import { clearCardKeyUp, markCardKeyDown, toggleCardClick } from './gallerySelection';
 import { StackPlate } from './StackDrag';
 
 export interface CardStamp { path: string; revision: string; status: EffectiveStatus }
@@ -18,9 +19,9 @@ interface Navigation { href: string; current: boolean; rememberOrigin: MouseEven
 export interface PlateDrag { start: PointerEventHandler<HTMLElement>; dragging: boolean }
 const tones = { approved: 'good', in_review: 'warm', rejected: 'alert', unreviewed: 'empty', archived: 'neutral', planned: 'warm', draft: 'neutral' } as const;
 
-export function AssetPlate({ asset, stamp, navigation, reviewFields, drag, menu, tabbable, hoverEnabled = true, onContextMenu, onContextKeyDown }: {
+export function AssetPlate({ asset, stamp, navigation, reviewFields, drag, menu, tabbable, hoverEnabled = true, selection, onContextMenu, onContextKeyDown }: {
   asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; reviewFields: ReviewField[]; drag?: PlateDrag;
-  tabbable?: boolean; hoverEnabled?: boolean;
+  tabbable?: boolean; hoverEnabled?: boolean; selection?: { active: boolean; disabled: boolean; toggle: (range: boolean) => void };
   menu: (trigger: HTMLElement) => void;
   onContextMenu?: MouseEventHandler<HTMLElement>; onContextKeyDown?: KeyboardEventHandler<HTMLElement>;
 }) {
@@ -45,11 +46,13 @@ export function AssetPlate({ asset, stamp, navigation, reviewFields, drag, menu,
   return <StackPlate card={{ path: asset.path, title: asset.name, category: asset.category, memberOf: asset.set }} className={`atlas-card plate${drag?.dragging ? ' is-dragging' : ''}`}>
     <a className="plate-link" tabIndex={tab} data-plate-path={asset.path} href={navigation.href}
       onClick={event => {
+        if (selection && toggleCardClick(event, selection.active, selection.disabled, selection.toggle)) return;
         if (!isPlainNavigationClick(event)) return;
         markSharedMediaOrigin(event.currentTarget, asset.path, 'card', event.currentTarget.hash);
         navigation.rememberOrigin(event);
-      }} aria-current={navigation.current ? 'true' : undefined}
-      data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu} onKeyDown={onContextKeyDown}
+      }} onAuxClick={event => { if (selection?.active) event.preventDefault(); }} aria-current={navigation.current ? 'true' : undefined}
+      data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu}
+      onKeyDown={event => { markCardKeyDown(event); onContextKeyDown?.(event); }} onKeyUp={clearCardKeyUp}
       aria-label={t.assets.plates.reviewWithStatus(asset.name, status)} aria-describedby={description}>{body}</a>
     <div className="plate-actions"><PlateCommands name={asset.name} menu={menu} tabIndex={tab} /></div>
     {hover.preview && <HoverPreview {...hover.preview} media={asset} />}

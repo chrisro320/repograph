@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { edgeVelocity, intersectsMarquee, marqueeBounds, marqueeItems } from '../src/features/assets/wallMarquee';
+import { edgeVelocity, expandMarqueeItems, intersectsMarquee, marqueeBounds, marqueeItems } from '../src/features/assets/wallMarquee';
 
 const cells = [
   { x: 0, y: 0, width: 100, height: 210 }, { x: 115, y: 0, width: 100, height: 90 },
@@ -25,6 +25,31 @@ test('selection includes offscreen files, fetches only missing covered pages, an
 test('a missing file in a covered page fails the whole selection', async () => {
   await assert.rejects(marqueeItems(marqueeBounds(0, 0, 300, 900), cells, 4, 2,
     () => undefined, async offset => offset ? ['c'] : ['a', 'b'], new AbortController().signal), /重新框選/);
+});
+
+test('group expansion preserves order, limits concurrent loads, and stops on cancellation', async () => {
+  let active = 0, peak = 0;
+  const gate = Promise.withResolvers<void>();
+  const signal = new AbortController().signal;
+  const pending = expandMarqueeItems(Array.from({ length: 12 }, (_, i) => i), async index => {
+    active++;
+    peak = Math.max(peak, active);
+    await gate.promise;
+    active--;
+    return [`${index}-a`, `${index}-b`];
+  }, signal);
+  assert.equal(peak, 8);
+  gate.resolve();
+  const expanded = await pending;
+  assert.equal(peak, 8);
+  assert.deepEqual(expanded, Array.from({ length: 12 }, (_, index) => [`${index}-a`, `${index}-b`]).flat());
+
+  const controller = new AbortController();
+  const waiting = Promise.withResolvers<void>();
+  const cancelled = expandMarqueeItems([0, 1], async index => { await waiting.promise; return [index]; }, controller.signal);
+  controller.abort();
+  waiting.resolve();
+  await assert.rejects(cancelled, { name: 'AbortError' });
 });
 
 test('edge scrolling accelerates towards either edge and caps outside the viewport', () => {

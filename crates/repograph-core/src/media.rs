@@ -9,12 +9,15 @@ pub enum Format {
     Gif,
     Bmp,
     Tga,
+    Ico,
+    Psd,
     Svg,
     Avif,
     Glb,
     Mp4,
     Mov,
     Webm,
+    Mkv,
     Wav,
     Ogg,
     Flac,
@@ -36,6 +39,12 @@ impl Format {
         use Format::*;
         if b.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Some(Png);
+        }
+        if b.starts_with(b"8BPS") {
+            return Some(Psd);
+        }
+        if b.starts_with(b"\0\0\x01\0") {
+            return Some(Ico);
         }
         if b.starts_with(b"\xff\xd8\xff") {
             return Some(Jpeg);
@@ -67,8 +76,8 @@ impl Format {
         {
             return Some(Mp3);
         }
-        if b.starts_with(b"\x1a\x45\xdf\xa3") && b.windows(4).any(|w| w == b"webm") {
-            return Some(Webm);
+        if b.starts_with(b"\x1a\x45\xdf\xa3") {
+            return Some(if b.windows(4).any(|w| w == b"webm") { Webm } else { Mkv });
         }
         if b.get(4..8) == Some(b"ftyp")
             && let Some(major) = b.get(8..12)
@@ -150,12 +159,15 @@ impl Format {
             Gif => "gif",
             Bmp => "bmp",
             Tga => "tga",
+            Ico => "ico",
+            Psd => "psd",
             Svg => "svg",
             Avif => "avif",
             Glb => "glb",
             Mp4 => "mp4",
             Mov => "mov",
             Webm => "webm",
+            Mkv => "mkv",
             Wav => "wav",
             Ogg => "ogg",
             Flac => "flac",
@@ -172,12 +184,15 @@ impl Format {
             Gif => "image/gif",
             Bmp => "image/bmp",
             Tga => "image/x-tga",
+            Ico => "image/x-icon",
+            Psd => "image/vnd.adobe.photoshop",
             Svg => "image/svg+xml",
             Avif => "image/avif",
             Glb => "model/gltf-binary",
             Mp4 => "video/mp4",
             Mov => "video/quicktime",
             Webm => "video/webm",
+            Mkv => "video/x-matroska",
             Wav => "audio/wav",
             Ogg => "audio/ogg",
             Flac => "audio/flac",
@@ -196,6 +211,10 @@ mod tests {
             (b"\x89PNG\r\n\x1a\n".as_slice(), Png),
             (b"\xff\xd8\xff\xe0", Jpeg),
             (b"GIF89a", Gif),
+            (b"8BPS\0\x01", Psd),
+            (b"\0\0\x01\0", Ico),
+            (b"\x1a\x45\xdf\xa3webm", Webm),
+            (b"\x1a\x45\xdf\xa3matroska", Mkv),
             (b"RIFF\0\0\0\0WEBP", Webp),
             (b"glTF\x02\0\0\0", Glb),
             (b"\0\0\0\x18ftypisom", Mp4),
@@ -210,5 +229,7 @@ mod tests {
         assert_eq!(Format::audited("JPEG"), Some(Jpeg));
         assert_eq!(Format::audited("m4v"), Some(Mp4));
         assert_eq!(Format::detect(b"not an image"), None);
+        assert_eq!(Psd.mime(), "image/vnd.adobe.photoshop");
+        assert_eq!(Mkv.mime(), "video/x-matroska");
     }
 }
