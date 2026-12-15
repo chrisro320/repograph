@@ -226,6 +226,16 @@ catalog = "Cannot transfer the catalog entry unambiguously"
 pending = "Reference scan incomplete"
 mixed = "Repair one kind of issue at a time"
 
+[rename]
+changed = "The file changed and was not overwritten"
+destination_exists = "A file or catalog entry already exists at the destination: {path}"
+invalid_name = "Enter a valid file name"
+invalid_path = "Choose a valid asset path"
+missing = "Asset not found"
+rollback_failed = "Rename failed ({error}); could not safely restore the files"
+catalog_restore_failed = "Write failed ({error}); could not safely restore the catalog"
+catalog_changed = "The catalog changed during a failed write"
+
 [units]
 bad_move_rule = "The configured entry rule cannot move the unit into the target group"
 catalog_entry_exists = "A catalog entry already exists at the destination: {path}"

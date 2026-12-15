@@ -11,6 +11,7 @@ export interface AssetDragPayload {
   fromSelection?: boolean;
   singleLabel?: string;
   setSize?: number;
+  memberSet?: { id: string; title: string; revision: string; size: number };
   sourceCategories: string[];
 }
 

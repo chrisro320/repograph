@@ -2,7 +2,7 @@ import { number, t } from '../../i18n';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Film, Grid2X2, Image as ImageIcon, Scan, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Film, Grid2X2, Image as ImageIcon, Scan, Undo2, Ungroup, ZoomIn, ZoomOut } from 'lucide-react';
 import type { AssetDetail } from '@contract';
 import { thumbUrl } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
@@ -16,6 +16,8 @@ import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageCompa
 import { MediaPreview } from '../../shared/previews';
 import { prepareImage } from '../../shared/imagePreparation';
 import { fullImageUrl } from '../../shared/imageUrls';
+import { InlineName } from '../../shared/InlineName';
+import { PointerDragOverlay, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
 import type { FileReviewProps } from '../../shared/reviewNavigation';
 import { afterMemberRemoval } from '../../shared/reviewNavigation';
 import { href } from '../../routes';
@@ -33,6 +35,10 @@ import type { ContextMenuItem } from '../../shared/ContextMenu';
 import { canCopyImage, copyImage, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
 import { copyFiles, isFileCopyShortcut } from '../../shared/fileClipboard';
 import { fileMenu } from '../../shared/fileMenu';
+import { emptyPathSelection, togglePathSelection } from '../../shared/pathSelection';
+import type { PathSelection } from '../../shared/pathSelection';
+import { draggedMemberPaths, removeSetMembers } from '../../shared/setMemberDrag';
+import type { MemberSet } from '../../shared/setMemberDrag';
 import { clampStage, closeUpZoom, fittedStage, panStage, zoomStage } from './stageZoom';
 import type { StageGeometry, StageView } from './stageZoom';
 import { DownloadOriginal } from './ReviewMedia';
@@ -69,7 +75,12 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   const tabId = useId();
   const root = useRef<HTMLDivElement>(null);
   const imageArea = useRef<HTMLDivElement>(null);
+  const dropArea = useRef<HTMLDivElement>(null);
+  const { drag: memberDrag, start: startMemberDrag, ghost: memberGhost, cancel: cancelMemberDrag } =
+    usePointerDrag<{ set: MemberSet; paths: string[]; name: string }>();
+  const [memberDraft, setMemberDraft] = useState<(PathSelection & { id: string; revision: string }) | null>(null);
   const previousImage = useRef<{ key: unknown; path?: string }>({ key: undefined });
+  const renamedImage = useRef<string | null>(null);
   const launchedOpen = useRef(false);
   const [opening, setOpening] = useState(true);
   const retainedSource = useRef<SharedReviewSource | null>(null);
@@ -109,6 +120,9 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   const displayedPath = asset?.path;
   const openPath = displayedPath ?? path;
   const ix = members.findIndex(item => item.path === displayedPath);
+  const memberSelection = memberDraft && set && memberDraft.id === set.id && memberDraft.revision === set.revision
+    ? memberDraft : { ...emptyPathSelection, anchor: displayedPath ?? null };
+  useLayoutEffect(() => { cancelMemberDrag(); }, [cancelMemberDrag, groupId, set?.revision]);
   const shownImage = asset?.kind === 'image' ? original : displayedPath;
   const upcoming = ix < 0 ? [] : [...new Set([1, -1, 2, -2, 3, 4].flatMap(offset => {
     const item = members[walking ? (ix + offset + members.length) % members.length : ix + offset];
@@ -122,9 +136,18 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     return () => { live = false; };
   }, [opening, upcomingKey]);
   useLayoutEffect(() => {
+    const follow = (event: Event) => {
+      const change = (event as CustomEvent<{ from: string; to: string }>).detail;
+      if (change && previousImage.current.path === change.from) renamedImage.current = change.to;
+    };
+    window.addEventListener('repograph:asset-renamed', follow);
+    return () => window.removeEventListener('repograph:asset-renamed', follow);
+  }, []);
+  useLayoutEffect(() => {
     const previous = previousImage.current;
     if (!shownImage || previous.key === shownImage) return;
     previousImage.current = { key: shownImage, path: displayedPath };
+    if (renamedImage.current === displayedPath) { renamedImage.current = null; return; }
     if (!previous.key || !imageArea.current) return;
     cancelSharedMediaFlight();
     switchIn(imageArea.current);
@@ -328,6 +351,35 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
       else navigation.choose(path, id);
     });
   }
+  usePointerDrop(dropArea, () => {
+    const payload = memberDrag?.payload;
+    if (!payload || !set || locked || !writable || writing.current || payload.set.id !== set.id || payload.set.revision !== set.revision) return;
+    const route = window.location.hash;
+    writing.current = true; setBusy(true); setError('');
+    void (async () => {
+      try {
+        if (!(await beforeWrite())) return;
+        const dissolves = set.members.length - payload.paths.length < 2;
+        const removed = new Set(payload.paths);
+        let next: (() => void) | null | undefined;
+        if (dissolves || removed.has(openPath)) {
+          if (dissolves || payload.paths.length === 1) next = await afterMemberRemoval(navigation, dissolves, onDetach, () => onClose());
+          else {
+            const current = set.items.findIndex(item => item.path === openPath);
+            const survivor = [...set.items.slice(current + 1), ...set.items.slice(0, current)].find(item => !removed.has(item.path));
+            next = survivor ? () => navigation.choose(survivor.path, set.id) : await afterMemberRemoval(navigation, false, onDetach, () => onClose());
+          }
+        }
+        if (window.location.hash !== route) return;
+        const result = await removeSetMembers(payload.set, payload.paths, payload.name);
+        onManageAction(result);
+        setMemberDraft(null);
+        if (window.location.hash === route) next?.();
+      } catch (reason) { setError(errorMessage(reason)); }
+      finally { writing.current = false; setBusy(false); }
+    })();
+  });
+
   function nextSet() {
     if (!set || locked || writing.current) return;
     beforeWrite(() => {
@@ -360,6 +412,11 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (key === 'escape' && !showContact && memberSelection.paths.size) {
+      event.preventDefault();
+      setMemberDraft(null);
+      return;
+    }
     if (zoomed && key === 'escape') {
       event.preventDefault();
       fitStage();
@@ -422,7 +479,9 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   return <Dialog title={t.review.reviewWorkbench} titleClassName="visually-hidden" open onClose={requestClose}>
     <div className="review-workbench" data-review="workbench" ref={root} tabIndex={-1} onContextMenu={openMenu}>
       <div className="bench-main">
-        <header className="bench-tools"><SourceLink /><div className="bench-file" data-file-path={asset?.path}><strong title={asset?.path}>{asset?.name ?? t.review.assetPreview}</strong>
+        <header className="bench-tools"><SourceLink /><div className="bench-file" data-file-path={asset?.path}><strong title={asset?.path}>{asset
+          ? <InlineName target={{ kind: 'asset', path: asset.path }} name={asset.name} revision={revision} writable={writable && !locked}
+            beforeWrite={beforeWrite} onNotice={onManageAction} onBusy={setBusy} /> : t.review.assetPreview}</strong>
           <small>{asset && <>{kinds[asset.kind]} · {asset.ext.toUpperCase()} · {bytes(asset.size)}{asset.width && asset.height ? ` · ${asset.width} × ${asset.height}` : ''}</>}</small></div>
           <div className="bench-views"><SlidingSelection className="atlas-switch bench-grounds" role="group" aria-label={t.review.previewBackground}>
             {(Object.keys(grounds) as Ground[]).map(key => <button key={key} type="button" aria-pressed={ground === key} onClick={() => setGround(key)}>
@@ -430,7 +489,8 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
             {askable && asset && <AssistantAction className="bench-ask" disabled={locked} title={t.review.askTheAssistantAboutThisFile}
               onClick={() => onClose(() => openAssistant([asset.path]))}>{t.review.askTheAssistant}</AssistantAction>}
           </div></header>
-        <div className="bench-canvas" data-ground={ground}>
+        <div className="bench-canvas" ref={dropArea} data-ground={ground} data-pointer-zone="" data-pointer-drop={memberDrag ? 'remove' : undefined}>
+          {memberDrag && <div className="bench-member-drop" role="status" data-pointer-feedback><Ungroup size={16} aria-hidden="true" />{t.shared.objectActions.dropRemoveFromSet}</div>}
           <div className="bench-image-area" ref={imageArea} inert={showContact} onErrorCapture={() => setFailed(src ?? null)}
             data-zoomable={zoomable || undefined} data-zoomed={zoomed || undefined} data-panning={zoomed && panning || undefined} data-zoom-ease={staged?.eased || undefined}
             style={zoomed ? { '--zoom': view.zoom, '--zoom-x': view.zoom * view.x, '--zoom-y': view.zoom * view.y } as CSSProperties : undefined}
@@ -462,16 +522,36 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
           {membership && <button type="button" ref={gridButton} className="button quiet bench-index-button" aria-expanded={showContact} disabled={!set || locked}
             onClick={() => { if (showContact) closeContact(); else setContact(set?.id); }}><Grid2X2 size={14} />{showContact ? t.review.returnToSingleView : t.review.overviewSize(membership.size)}</button>}
           {set && compareFirst && compareSecond && <ComparisonTrigger key={set.id} className="bench-compare" items={comparison} initial={[compareFirst, compareSecond]} disabled={transitioning} />}</div>
-          <SlidingSelection className="bench-frames" options="button" reflow=":scope > button" aria-label={walking ? t.review.setAssetThumbnails : inbox ? t.review.nearbyTaskThumbnails : t.review.nearbyAssetThumbnails} scrollSelection>{members.map(item => <button type="button" key={item.path}
+          <SlidingSelection className="bench-frames" options={'button[aria-current="true"]'} reflow=":scope > button" aria-label={walking ? t.review.setAssetThumbnails : inbox ? t.review.nearbyTaskThumbnails : t.review.nearbyAssetThumbnails} scrollSelection>{members.map(item => <button type="button" key={item.path}
             data-file-path={item.path} data-file-open={item.path !== asset?.path || undefined}
-            aria-current={item.path === asset?.path ? 'true' : undefined} disabled={locked}
-            aria-label={t.review.viewAsset(item.name)} title={item.name} onClick={() => choose(item.path, walking && set ? set.id : undefined)}>
+            data-picked={walking && memberSelection.paths.has(item.path) || undefined}
+            data-dragging={memberDrag?.payload.paths.includes(item.path) || undefined}
+            data-pointer-source={!!walking && !!set && writable && !locked || undefined}
+            aria-current={item.path === asset?.path ? 'true' : undefined} aria-pressed={walking && set ? memberSelection.paths.has(item.path) : undefined} disabled={locked}
+            aria-label={t.review.viewAsset(item.name)} title={item.name}
+            onPointerDown={event => {
+              if (!walking || !set || !writable || locked) return;
+              startMemberDrag(event, () => {
+                const paths = draggedMemberPaths(item.path, set.items, memberSelection.paths);
+                return { payload: { set, paths, name: item.name }, count: paths.length,
+                  preview: <div className="member-drag-preview"><SetThumb item={item} kind={item.kind} /><strong>{item.name}</strong></div> };
+              });
+            }}
+            onClick={event => {
+              if (walking && set && !event.altKey && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+                const index = members.findIndex(member => member.path === item.path);
+                if (index >= 0) setMemberDraft({ ...togglePathSelection(memberSelection, members, index, event.shiftKey), id: set.id, revision: set.revision });
+              } else choose(item.path, walking && set ? set.id : undefined);
+            }}>
             <SetThumb item={item} kind={item.kind} /><span className="bench-caption">{captions.get(item.path)}</span>
-            <span className="member-fullname" aria-hidden="true">{item.name}</span></button>)}</SlidingSelection></footer>
+            <span className="member-fullname" aria-hidden="true">{item.name}</span>
+            {walking && memberSelection.paths.has(item.path) && <span className="bench-frame-check" aria-hidden="true"><Check size={14} strokeWidth={2.5} /></span>}</button>)}</SlidingSelection></footer>
       </div>
       <aside className="bench-rail asset-review" aria-label={t.review.reviewInformation}>
         <ResizeHandle edge="start" property="--bench-rail" storageKey="repograph.bench-rail-width" min={260} max={590} reserve={460} label={t.review.resizeReviewInformationPanel} />
-        <header className="bench-title"><span className="kicker">{inbox?.label ?? t.review.reviewWorkbench}</span><h2 title={heading}>{heading}</h2></header>
+        <header className="bench-title"><span className="kicker">{inbox?.label ?? t.review.reviewWorkbench}</span><h2 title={heading}>{groupId && (set || membership)
+          ? <InlineName target={{ kind: 'set', id: groupId }} name={heading} revision={set?.revision ?? revision} writable={writable && !locked}
+            beforeWrite={beforeWrite} onNotice={onManageAction} onBusy={setBusy} /> : heading}</h2></header>
         {inbox && <div className="bench-queue">
           <p>{inbox.position !== null && <strong>{t.review.queuePosition(inbox.position, round ? round.total : null)}</strong>}<span>{t.review.remainingTasks(inbox.remaining)}</span></p>
           <div><button type="button" className="button quiet" title={t.review.previousTask} aria-label={t.review.previousTask2} aria-keyshortcuts="ArrowUp" disabled={locked || !inbox.previous} onClick={() => step(-1, true)}><ChevronLeft size={16} /></button>
@@ -542,6 +622,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
       </aside>
       {menu && asset && createPortal(<ContextMenu label={asset.name} x={menu.x} y={menu.y} testId="stage" items={menuItems} restoreOnSelect
         onClose={restore => { setMenu(null); if (restore) root.current?.focus({ preventScroll: true }); }} />, root.current?.closest('dialog') ?? document.body)}
+      <PointerDragOverlay drag={memberDrag} ghost={memberGhost} className="gallery-feature" />
     </div>
   </Dialog>;
 }

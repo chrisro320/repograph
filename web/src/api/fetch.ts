@@ -133,6 +133,7 @@ export const api: Client = {
   patchAssetCategory: (id, patch, revision) => request('taxonomy/assets', { id }, write('PATCH', patch, revision)),
   deleteAssetCategory: (id, revision) => request('taxonomy/assets', { id }, write('DELETE', undefined, revision)),
   moveAssets: (input, revision) => request('assets/move', undefined, write('POST', input, revision)),
+  renameAsset: (input, revision) => request('assets/rename', undefined, write('POST', input, revision)),
   undo: revision => request('undo', undefined, write('POST', undefined, revision)),
   startRehome: input => request('judge/rehome', undefined, write('POST', input)),
   judge: signal => read('judge', undefined, signal),

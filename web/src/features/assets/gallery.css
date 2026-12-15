@@ -65,6 +65,10 @@
 :where(.gallery-feature) .gallery-tag-shortcuts small { color: var(--subtle); font-size: var(--xs); }
 :where(.gallery-feature) .gallery-scroll-frame { --gallery-scrollbar-gutter: 10px; position: relative; display: flex; flex: 1; min-block-size: 140px; padding-inline-end: var(--gallery-scrollbar-gutter); }
 :where(.gallery-feature) .gallery-scroller { flex: 1; min-inline-size: 0; padding-block-start: 2px; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: none; }
+:where(.gallery-feature) .gallery-scroller[data-pointer-drop] { outline: 2px dashed var(--accent); outline-offset: -3px; }
+:where(.gallery-feature) .gallery-scroller[data-pointer-over] { outline-style: solid; }
+:where(.gallery-feature) .gallery-member-drop { position: sticky; inset-block-start: var(--space-2); z-index: var(--z-sticky); display: flex; justify-content: end; block-size: 0; padding-inline-end: var(--space-2); pointer-events: none; }
+:where(.gallery-feature) .gallery-member-drop > span { display: inline-flex; align-items: center; gap: var(--space-2); align-self: start; padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--accent); color: var(--accent-contrast); font: 600 var(--sm)/1.4 var(--font-ui); }
 :where(.gallery-feature) .gallery-scroll-content { display: flow-root; position: relative; min-block-size: 100%; overflow: clip; overflow-clip-margin: 2px; }
 :where(.gallery-feature) .gallery-path { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); }
 :where(.gallery-feature) .gallery-path :is(a, svg) { color: var(--muted); }
@@ -278,6 +282,7 @@
 }
 .set-hover-members a { display: block; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
 .set-hover-members a:is(:hover, :focus-visible, [data-aimed]) { border-color: var(--accent); }
+.set-hover-members a[data-picked] { outline: 2px solid var(--accent); outline-offset: -2px; }
 .set-hover-thumb { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); aspect-ratio: var(--card-aspect); background: var(--wash); }
 .set-hover-name { display: block; padding: var(--space-1) var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--sm); }
 .set-hover-folder { display: flex; align-items: center; gap: var(--space-1); padding-inline: var(--space-2); color: var(--muted); font-size: var(--xs); }
@@ -323,6 +328,7 @@
 :where(.gallery-feature) .set-member { position: relative; min-inline-size: 0; }
 :where(.gallery-feature) .set-member-preview { position: relative; display: block; }
 :where(.gallery-feature) .set-member[data-picked] .set-member-preview { outline: 2px solid var(--accent); outline-offset: -2px; }
+:where(.gallery-feature) .set-member[data-dragging] { opacity: .45; }
 :where(.gallery-feature) .set-member a[role='button'] { cursor: pointer; }
 :where(.gallery-feature) .set-member-check { width: 24px; height: 24px; padding: 0; }
 :where(.gallery-feature) .set-member-name { font-size: var(--sm); line-height: 1.4; overflow-wrap: anywhere; }
@@ -343,6 +349,11 @@
 :where(.gallery-feature) .set-members-scroll { flex: 1 1 auto; min-block-size: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; padding: var(--space-2) var(--space-4); }
 :where(.gallery-feature) .set-drawer-footer { position: relative; min-block-size: 80px; padding: var(--space-2) var(--space-4); display: grid; align-items: center; background: var(--panel); border-block-start: 1px solid var(--line); }
 :where(.gallery-feature) .set-drawer-footer .selection-bar { background: transparent; padding: 0; margin: 0; }
+:where(.gallery-feature) .set-drawer-footer[data-pointer-drop] { outline: 2px dashed var(--accent); outline-offset: -3px; background: var(--accent-wash); }
+:where(.gallery-feature) .set-drawer-footer[data-pointer-over] { outline-style: solid; }
+:where(.gallery-feature) .set-drawer-footer[data-pointer-drop] .selection-bar { visibility: hidden; }
+:where(.gallery-feature) .set-member-drop { position: absolute; inset: 0; display: grid; place-items: center; color: var(--accent); font-weight: 600; pointer-events: none; }
+:where(.gallery-feature) .set-member-drop > span { display: flex; align-items: center; gap: var(--space-2); }
 :where(.gallery-feature) .set-drawer-footer .selection-actions > strong { flex-basis: 100%; font-size: var(--sm); }
 :where(.gallery-feature) .set-similar { display: grid; gap: var(--space-2); margin-block-start: var(--space-4); }
 :where(.gallery-feature) .set-similar ul { display: grid; gap: var(--space-1); list-style: none; margin: 0; padding: 0; }

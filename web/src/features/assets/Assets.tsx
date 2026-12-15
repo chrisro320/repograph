@@ -18,6 +18,7 @@ import { planningAvailable } from '../../shared/planning';
 import { inferredZoneLabel, zoneLabel } from '../../shared/zones';
 import { categoryPath, indexCategories } from '../../shared/taxonomy';
 import { findCategoryNode } from '../../shared/categoryPreview';
+import { followRenamedAsset } from '../../shared/InlineName';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { useSavedViewControls } from '../../shared/SaveViewDialog';
 import { SlidingSelection } from '../../shared/SlidingSelection';
@@ -326,7 +327,9 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
         showNotice({ message: t.assets.gallery.skippedAssetSetCandidateRestored, undoable: false });
         return;
       }
-      await api.undo();
+      const result = await api.undo();
+      window.dispatchEvent(new window.Event('repograph:undo'));
+      if (notice?.rename) followRenamedAsset(notice.rename.to, notice.rename.from, result.revision);
       if (setId) {
         try {
           await api.set(setId);
@@ -346,7 +349,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       undoingRef.current = false;
       setUndoing(false);
     }
-  }, [writable, setId, planId, notice?.restoreCandidate, showNotice]);
+  }, [writable, setId, planId, notice?.restoreCandidate, notice?.rename, showNotice]);
 
   async function handleCreateCategory(parent: string | null, label: string, note?: string) {
     await requireProjectConfig(meta, t.assets.gallery.newClassification);

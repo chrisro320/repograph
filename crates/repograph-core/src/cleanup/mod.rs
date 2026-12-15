@@ -3,7 +3,7 @@ mod basket;
 mod deduplicate;
 #[cfg(test)]
 mod deduplicate_tests;
-mod disk;
+pub(crate) mod disk;
 mod journal;
 #[cfg(test)]
 mod journal_tests;

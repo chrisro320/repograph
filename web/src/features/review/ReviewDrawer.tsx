@@ -1,5 +1,5 @@
 import { fullDate, number, t } from '../../i18n';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { TaxNode } from '@contract';
@@ -12,6 +12,7 @@ import { focusInOverlay, focusOrigin, returnFocus } from '../../design/outsideDi
 import { parseHash } from '../../routes';
 import { changedContentLabel, statuses } from '../../shared/format';
 import { prepareImage } from '../../shared/imagePreparation';
+import { InlineName } from '../../shared/InlineName';
 import { RefSection } from '../../shared/RefSection';
 import { SourceContext } from '../../shared/SourceLink';
 import { PluginPanels } from '../../shared/PluginPanels';
@@ -67,7 +68,22 @@ export function ReviewDrawer(props: FileReviewProps) {
   const { resource, retry } = useReview(path || null);
   const snapshot = resource.state === 'ready' ? resource.data : null;
   const frame = usePreviewFrame(expanded, snapshot);
-  const observed = expanded && path ? frame?.snapshot ?? snapshot : snapshot;
+  const previousSnapshot = useRef<Snapshot | null>(null);
+  if (snapshot) previousSnapshot.current = snapshot;
+  const [renamed, setRenamed] = useState<{ from: string; to: string; revision?: string } | null>(null);
+  useLayoutEffect(() => {
+    const follow = (event: Event) => {
+      const change = (event as CustomEvent<{ from: string; to: string; revision?: string }>).detail;
+      if (change && (change.from === path || change.from === previousSnapshot.current?.asset.path || change.from === frame?.snapshot.asset.path)) setRenamed(change);
+    };
+    window.addEventListener('repograph:asset-renamed', follow);
+    return () => window.removeEventListener('repograph:asset-renamed', follow);
+  }, [path, frame]);
+  const baseObserved = (expanded && path ? frame?.snapshot ?? snapshot : snapshot) ??
+    (renamed && (path === renamed.from || path === renamed.to) && previousSnapshot.current?.asset.path === renamed.from ? previousSnapshot.current : null);
+  const observed = useMemo(() => baseObserved && renamed && baseObserved.asset.path === renamed.from
+    ? { ...baseObserved, revision: renamed.revision ?? baseObserved.revision,
+      asset: { ...baseObserved.asset, path: renamed.to, name: renamed.to.split('/').at(-1)! } } : baseObserved, [baseObserved, renamed]);
   const displayedPath = observed?.asset.path;
   const shownPath = displayedPath ?? path;
   const fallback = resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="detail" label={t.review.loadingAsset} />;
@@ -100,14 +116,14 @@ export function ReviewDrawer(props: FileReviewProps) {
     const previous = previousAsset.current;
     if (previous?.path === displayedPath && previous.position === position) return;
     previousAsset.current = { path: displayedPath, position };
-    if (!previous || previous.path === displayedPath) return;
+    if (!previous || previous.path === displayedPath || renamed?.from === previous.path && renamed.to === displayedPath) return;
     if (body.current) switchIn(body.current);
-  }, [displayedPath, position]);
+  }, [displayedPath, position, renamed]);
   const transitioning = !!path && expanded && (!frame || frame.snapshot !== snapshot || shownPath !== path);
   const content = <ReviewDrawerContent key={shownPath} {...props} onExpand={openWithOrigin} navigation={navigation} path={shownPath} observed={observed} fallback={fallback}
     rail={rail} actionRail={actionRail} opinionRail={opinionRail} keys={keys} setGate={setGate} transitioning={transitioning}
     transitionError={frame && resource.state === 'error' ? errorMessage(resource.error) : ''} retryTransition={retry} />;
-  return <>{expanded && <ReviewWorkbench path={shownPath} asset={path ? frame?.snapshot.asset : undefined} revision={frame?.snapshot.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
+  return <>{expanded && <ReviewWorkbench path={shownPath} asset={path ? observed?.asset : undefined} revision={observed?.revision ?? null} original={frame?.original?.image} originalSize={frame?.original?.fullSize}
       quickLook={quickLook} setPanel={props.setPanel} setId={props.setId} showSet={props.showSet} memberUrl={props.memberUrl}
       fallback={fallback} transitioning={transitioning} pending={gate.pending} dirty={gate.dirty} saveFailed={gate.saveFailed}
       onClose={after => {
@@ -465,7 +481,10 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
   </>, rail);
   if (setPage || quickLook) return <>{comparison}{inspector}</>;
   return <div onKeyDown={handleKeys}>
-    <div ref={heading} tabIndex={-1}><PanelHeading kicker={t.review.collectionFilesAssets} onClose={() => requestLeave()}>{asset?.name ?? path.split('/').at(-1)}</PanelHeading></div>
+    <div ref={heading} tabIndex={-1}><PanelHeading kicker={t.review.collectionFilesAssets} onClose={() => requestLeave()}>{asset
+      ? <InlineName target={{ kind: 'asset', path: asset.path }} name={asset.name} revision={copy?.revision ?? observed?.revision ?? null}
+        writable={writable && !drawerLocked && !expanded} beforeWrite={beforeWrite} onNotice={onManageAction} onBusy={setActing} />
+      : path.split('/').at(-1)}</PanelHeading></div>
     <code className="panel-path">{path}</code>
     {reviewDecisions(false)}
     {stepError && <p className="review-step-error" role="alert">{t.review.nearbyLoadFailed(stepError)}</p>}

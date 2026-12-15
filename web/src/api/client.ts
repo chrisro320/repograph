@@ -10,7 +10,7 @@ import type {
   CleanupApplyInput, CleanupApplyResult, CleanupPlan, DiscardInput, CommitDetail, CommitNote, CommitNoteInput, DocContent, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
   SearchQuery, SearchResults, SearchRerank, SearchRerankInput,
-  FileDiff, FileExtracts, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PanelList, PanelMount, PlannedInput, PlannedItem, PluginChecks, PreviewPage,
+  FileDiff, FileExtracts, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, RenameAssetInput, RenameAssetResult, Overview, PanelList, PanelMount, PlannedInput, PlannedItem, PluginChecks, PreviewPage,
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult, SuggestionBatchInput, SuggestionBatchResult,
   SetCandidateDismissalInput, SetCandidateReview,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetStackInput, SetStackResult, SetState,
@@ -139,6 +139,7 @@ export interface Client extends ReadTransport {
   patchAssetCategory(id: string, patch: TaxPatchInput, revision?: string): Promise<WriteResult<TaxNodeRef>>;
   deleteAssetCategory(id: string, revision?: string): Promise<WriteResult<TaxNodeRef | null>>;
   moveAssets(input: MoveInput, revision?: string): Promise<WriteResult<{ moved: number }>>;
+  renameAsset(input: RenameAssetInput, revision: string): Promise<WriteResult<RenameAssetResult>>;
   saveModuleGroup(input: ModuleGroupInput, revision?: string): Promise<WriteResult<{ id: string }>>;
   deleteModuleGroup(id: string, revision?: string): Promise<{ revision: string }>;
   saveBoundaryRule(input: BoundaryRuleInput, revision?: string): Promise<WriteResult<BoundaryRule>>;

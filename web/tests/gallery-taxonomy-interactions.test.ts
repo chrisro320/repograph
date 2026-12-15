@@ -309,6 +309,18 @@ test('gallery cards and marquees select assets, sets, and folders without changi
   assert.equal(mount.querySelector('.gallery-selection-bar'), null);
   await act(async () => { mount.querySelector<HTMLButtonElement>('.wall-caption [data-selection=\"all\"]')!.click(); });
   assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, new RegExp(String(page.items.length)));
+  const title = link.querySelector('.inline-name')!;
+  await act(async () => {
+    title.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+    title.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 2 }));
+    title.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true, cancelable: true, button: 0, detail: 2 }));
+  });
+  const renameInput = title.querySelector('input')!;
+  assert.ok(renameInput);
+  assert.deepEqual(ticks().map(tick => tick.getAttribute('aria-checked')), ['true', 'true', 'true']);
+  await act(async () => { renameInput.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  assert.equal(title.querySelector('input'), null);
+  assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, new RegExp(String(page.items.length)));
   await act(async () => { win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
   assert.equal(mount.querySelector('.gallery-selection-bar'), null);
   await act(async () => { link.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true })); });

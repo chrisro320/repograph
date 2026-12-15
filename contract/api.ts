@@ -657,9 +657,19 @@ export interface TaxNodeRef {
   id: string;
 }
 
+export interface RenameAssetInput {
+  path: string;
+  name: string;
+}
+
+export interface RenameAssetResult {
+  path: string;
+  broken_refs: number;
+}
+
 /** POST /api/assets/move → WriteResult<{ moved: number }>: one step for a whole selection (drag or Move to…).
- * Files get a `human` category and lose their pending suggestion; sets get the category, and a proposed set is
- * confirmed (which clears its members' suggestions). Unknown path or set id → `400 bad_request`, nothing written. */
+ * Files get a `human` category and lose their pending suggestion; sets get the category, a proposed set is
+ * confirmed, and members drop their own category and suggestion to inherit the set's. Unknown path or set id → `400 bad_request`, nothing written. */
 export interface MoveInput {
   category: string | null; // null = unsorted
   paths: string[];

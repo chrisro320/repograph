@@ -1,7 +1,7 @@
 import { t, number } from '../../i18n';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from 'react';
-import { Check, Expand, Layers3 } from 'lucide-react';
+import { Check, Expand, Layers3, Ungroup } from 'lucide-react';
 import type { AssetItem, SetDetail, SetPatch, SetRole, SetSimilar } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
@@ -12,6 +12,8 @@ import { AccessNote, accessIssue } from '../../shared/AccessNote';
 import { indexRoles, memberCaptions, membersByRole } from '../../shared/assetSets';
 import { cardContext, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
 import { copyFiles, copySetFiles, isFileCopyShortcut } from '../../shared/fileClipboard';
+import { InlineName } from '../../shared/InlineName';
+import { PointerDragOverlay, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
 import { useReflow } from '../../shared/listMotion';
 import { SetIdentity } from '../../shared/SetIdentity';
 import { SetThumb } from '../../shared/SetThumb';
@@ -28,6 +30,8 @@ import { ObjectActions } from '../../shared/ObjectActions';
 import type { ActionLocation, ObjectChange } from '../../shared/ObjectActions';
 import { SetMemberCard } from './SetPlate';
 import { prepareFileDetail } from './galleryPreparation';
+import { draggedMemberPaths, removeSetMembers } from '../../shared/setMemberDrag';
+import type { MemberSet } from '../../shared/setMemberDrag';
 
 
 export function SetDrawer(props: SetReviewPanelProps) {
@@ -54,6 +58,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
   const footer = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const roleGrid = useRef<HTMLDivElement>(null);
+  const { drag, start: startDrag, ghost, cancel: cancelDrag } = usePointerDrag<{ set: MemberSet; paths: string[]; name: string }>();
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<(PathSelection & { revision: string }) | null>(null);
   const [menu, setMenu] = useState<{ path: string | null; location: ActionLocation; serial: number; revision: string } | null>(null);
@@ -97,6 +102,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
     if (set) setMenu({ location, path, serial: ++serial.current, revision: set.revision });
   }
   useLayoutEffect(() => { setMenu(null); }, [draft, section, set?.revision]);
+  useLayoutEffect(() => { cancelDrag(); }, [cancelDrag, set?.id, set?.revision]);
   useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0; }, [section, filteredRole, needle]);
 
   function changeBusy(next: boolean) {
@@ -119,7 +125,8 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
   function toggleMember(path: string, range: boolean) {
     if (set && !busy.current) {
       const index = visibleMembers.findIndex(item => item.path === path);
-      setDraft({ ...togglePathSelection(selection, visibleMembers, index, range), revision: set.revision });
+      const base = range && selection.anchor === null && activePath ? { ...selection, anchor: activePath } : selection;
+      setDraft({ ...togglePathSelection(base, visibleMembers, index, range), revision: set.revision });
     }
   }
 
@@ -153,6 +160,26 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
     const next = [...set.items.slice(index + 1), ...set.items.slice(0, index)].find(item => !paths.has(item.path));
     return next ? () => openPreview(next.path) : onClose;
   }
+
+  usePointerDrop(footer, () => {
+    const payload = drag?.payload;
+    if (!payload || !set || locked || busy.current || payload.set.id !== set.id || payload.set.revision !== set.revision) return;
+    const route = window.location.hash;
+    busy.current = true;
+    changeBusy(true); setError('');
+    void (async () => {
+      try {
+        if (beforeWrite && !(await beforeWrite())) return;
+        const next = await afterMemberChange('remove', set.members.length - payload.paths.length < 2, new Set(payload.paths));
+        if (window.location.hash !== route) return;
+        const notice = await removeSetMembers(payload.set, payload.paths, payload.name);
+        onManageAction(notice);
+        clearSelection();
+        if (window.location.hash === route) next?.();
+      } catch (reason) { setError(errorMessage(reason)); }
+      finally { busy.current = false; changeBusy(false); }
+    })();
+  });
 
   function patch(changes: SetPatch, message?: string, revisionOverride?: string) {
     if (!set || locked || busy.current) return;
@@ -202,8 +229,11 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
           event.preventDefault(); void copySetFiles(set.id); return;
         }
         cardContext((x, y, trigger) => openMenu({ x, y, trigger })).onContextKeyDown(event);
-      } : undefined}>{embedded ? <h3>{set?.title ?? t.assets.shared.assetSet}</h3>
-        : <PanelHeading kicker={t.assets.shared.assetSet} onClose={working ? undefined : onClose}>{set?.title ?? t.assets.shared.assetSet}</PanelHeading>}</div>
+      } : undefined}>{embedded ? <h3>{set ? <InlineName target={{ kind: 'set', id: set.id }} name={set.title} revision={set.revision}
+        writable={!locked} beforeWrite={beforeWrite} onNotice={onManageAction} onBusy={changeBusy} /> : t.assets.shared.assetSet}</h3>
+        : <PanelHeading kicker={t.assets.shared.assetSet} onClose={working ? undefined : onClose}>{set ? <InlineName target={{ kind: 'set', id: set.id }}
+          name={set.title} revision={set.revision} writable={!locked} beforeWrite={beforeWrite} onNotice={onManageAction} onBusy={changeBusy} />
+          : t.assets.shared.assetSet}</PanelHeading>}</div>
       {!set ? fallback : <>
         <div className="set-drawer-overview">
           {cover && <button className="set-cover" type="button" disabled={!!blocked} data-shared-media={cover.path} data-shared-role="drawer" aria-label={t.assets.sets.viewCover(cover.name)}
@@ -268,6 +298,11 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
             </div>
             <MemberList>{members.map(item => <SetMemberCard key={item.path} item={item} caption={captions.get(item.path)!} href={memberUrl(item.path)} selecting={selecting}
               picked={selection.paths.has(item.path)} disabled={!!blocked} toggle={range => toggleMember(item.path, range)} preview={() => openPreview(item.path)}
+              drag={locked ? undefined : { dragging: !!drag?.payload.paths.includes(item.path), start: event => startDrag(event, () => {
+                const paths = draggedMemberPaths(item.path, set.items, selection.paths);
+                return { payload: { set, paths, name: item.name }, count: paths.length,
+                  preview: <div className="member-drag-preview"><SetThumb item={item} kind={item.kind} /><strong>{item.name}</strong></div> };
+              }) }}
               onFollow={event => {
                 if (!embedded || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
                 event.preventDefault();
@@ -314,8 +349,9 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
           onBusy={changeBusy} blocked={blocked} onNotice={onManageAction} beforeWrite={beforeWrite}
           beforeChange={(kind, dissolves) => afterMemberChange(kind, dissolves, selection.paths.has(menuItem.path) ? selection.paths : new Set([menuItem.path]))}
           onChanged={clearSelection} onReview={embedded && activePath === menuItem.path ? undefined : () => openPreview(menuItem.path)} />}
-        {section === 'members' && <div className="set-drawer-footer" ref={footer}>
-          <section className="selection-bar" aria-label={t.assets.sets.selectSetMembersInBulk}>
+        {section === 'members' && <div className="set-drawer-footer" ref={footer} data-pointer-zone="" data-pointer-drop={drag ? 'remove' : undefined}>
+          {drag && <div className="set-member-drop" role="status"><span data-pointer-feedback><Ungroup size={16} aria-hidden="true" />{t.shared.objectActions.dropRemoveFromSet}</span></div>}
+          <section className="selection-bar" aria-label={t.assets.sets.selectSetMembersInBulk} aria-hidden={!!drag || undefined}>
             <div className="selection-actions">
               <strong role="status">{selecting ? t.assets.selection.selectedCount(selection.paths.size) : t.assets.sets.noAssetsSelected}</strong>
               {selecting && <>
@@ -329,6 +365,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
           </section>
         </div>}
       </>}
+      <PointerDragOverlay drag={drag} ghost={ghost} className="gallery-feature" />
     </div>;
 }
 

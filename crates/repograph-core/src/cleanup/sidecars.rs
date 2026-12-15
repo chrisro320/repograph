@@ -21,7 +21,7 @@ fn parts<'a>(template: &'a str, path: &'a str) -> Option<(&'a str, &'a str, &'a 
         .then_some((prefix, value, suffix))
 }
 
-pub(super) fn names<'a>(templates: &'a [String], path: &'a str) -> impl Iterator<Item = String> + 'a {
+pub(crate) fn names<'a>(templates: &'a [String], path: &'a str) -> impl Iterator<Item = String> + 'a {
     templates.iter().filter_map(move |s| {
         let (prefix, value, suffix) = parts(s, path)?;
         Some([prefix, value, suffix].concat())

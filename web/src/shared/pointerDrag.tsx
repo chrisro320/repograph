@@ -225,7 +225,14 @@ export function usePointerDrag<T>() {
 export function PointerDragOverlay({ drag, ghost, className = '' }: {
   drag: Drag<unknown> | null; ghost: RefObject<HTMLDivElement | null>; className?: string;
 }) {
-  const layer = usePresenceMotion<HTMLDivElement>();
+  const layerNode = useRef<HTMLDivElement>(null);
+  const layer = usePresenceMotion(layerNode);
+  useLayoutEffect(() => {
+    const node = layerNode.current;
+    if (!drag || !node) return;
+    node.showPopover();
+    return () => { if (node.matches(':popover-open')) node.hidePopover(); };
+  }, [drag]);
   useLayoutEffect(() => {
     const element = ghost.current;
     if (!drag || !element) return;
@@ -237,7 +244,7 @@ export function PointerDragOverlay({ drag, ghost, className = '' }: {
   }, [drag, ghost]);
   if (!drag) return null;
   const stacked = drag.count !== undefined && drag.count > 1;
-  return createPortal(<div className={`pointer-drag-layer ${className}`} ref={layer} aria-hidden="true" inert>
+  return createPortal(<div className={`pointer-drag-layer ${className}`} ref={layer} popover="manual" aria-hidden="true" inert>
     <div className="pointer-drag-ghost" ref={ghost} data-pointer-compact={drag.compact || undefined} data-pointer-stack={stacked || undefined}
       style={drag.compact ? undefined : { inlineSize: drag.rect.width, blockSize: drag.rect.height, scale: cardScale }}>
       <div className="pointer-drag-card">{drag.preview}</div>

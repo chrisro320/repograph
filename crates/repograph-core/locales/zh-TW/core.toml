@@ -226,6 +226,16 @@ catalog = "無法確定清冊紀錄的歸屬"
 pending = "引用掃描未完成"
 mixed = "一次只能修正同一類問題"
 
+[rename]
+changed = "檔案已變更，未覆寫"
+destination_exists = "目的地已有檔案或清冊紀錄：{path}"
+invalid_name = "請輸入有效的檔案名稱"
+invalid_path = "請選擇有效的素材路徑"
+missing = "找不到素材"
+rollback_failed = "重新命名失敗（{error}），無法安全還原檔案"
+catalog_restore_failed = "寫入失敗（{error}），無法安全還原清冊"
+catalog_changed = "寫入失敗時清冊已變更"
+
 [units]
 bad_move_rule = "設定的進入規則無法將單元歸入目的群組"
 catalog_entry_exists = "目的地已有清冊紀錄：{path}"

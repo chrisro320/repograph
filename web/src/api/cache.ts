@@ -233,7 +233,9 @@ export function createApiState(transport: Client) {
     } };
   }
 
-  function write<A extends unknown[], T extends { revision: string }>(operation: (...args: A) => Promise<T>, token: number | null, editsConfig = false) {
+  function write<A extends unknown[], T extends { revision: string }>(
+    operation: (...args: A) => Promise<T>, token: number | null, editsConfig = false, after?: (result: T) => Promise<void>,
+  ) {
     return (...args: A) => {
       const run = writing.then(async () => {
         const sent = [...args] as A;
@@ -248,6 +250,7 @@ export function createApiState(transport: Client) {
             setRevision(result.revision);
             invalidate('catalog');
           }
+          if (after) await after(result);
           return result;
         } catch (error) {
           if (error instanceof RequestError && (error.status === 409 || error.code === 'protected')) invalidate('catalog');
@@ -457,6 +460,7 @@ export function createApiState(transport: Client) {
       patchAssetCategory: write(transport.patchAssetCategory, 2, true),
       deleteAssetCategory: write(transport.deleteAssetCategory, 1, true),
       moveAssets: write(transport.moveAssets, 1),
+      renameAsset: write(transport.renameAsset, 1, false, () => scan.filesChanged()),
       undo: write(async (expected?: string) => {
         if (expected !== undefined && expected !== revision) throw expiredUndo();
         try {

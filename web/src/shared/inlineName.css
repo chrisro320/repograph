@@ -1,0 +1,9 @@
+.inline-name { position: relative; display: inline-grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; max-inline-size: 100%; vertical-align: baseline; }
+.inline-name-text, .inline-name-measure { grid-area: 1 / 1; }
+.inline-name-text, .inline-name-measure { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inline-name-measure { visibility: hidden; }
+.inline-name.plate-name { overflow: visible; }
+.inline-name input { position: absolute; inset: 0; box-sizing: border-box; inline-size: 100%; block-size: 100%; min-inline-size: 0; min-block-size: 0; margin: 0; padding: 0; border: 0; border-radius: var(--radius-xs); outline: 1px solid var(--accent); background: var(--surface); color: var(--ink); font: inherit; line-height: inherit; }
+.inline-name-error { position: absolute; z-index: var(--z-controls); inset: auto auto calc(100% + var(--space-1)) 0; inline-size: max-content; max-inline-size: min(24rem, 80vw); padding: var(--space-1) var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); box-shadow: var(--card-shadow); font: 400 var(--xs)/1.4 var(--font-ui); white-space: normal; }
+:is(.bench-file strong, .bench-title h2, .set-hover-content > header strong):has(> .inline-name :is(input, .inline-name-error)) { overflow: visible; }
+:is(.bench-file, .bench-title) .inline-name-error { inset: calc(100% + var(--space-1)) auto auto 0; }

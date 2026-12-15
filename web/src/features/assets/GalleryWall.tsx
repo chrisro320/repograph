@@ -2,9 +2,9 @@ import { t } from '../../i18n';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
 import { SlidingSelection } from '../../shared/SlidingSelection';
-import { Box, Check, Images, Layers3, Minus, SearchX } from 'lucide-react';
+import { Box, Check, Images, Layers3, Minus, SearchX, Ungroup } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef, TaxNode } from '@contract';
-import { assetPageSize, useAssetWindow, useMeta, useRead } from '../../api/hooks';
+import { assetPageSize, errorMessage, useAssetWindow, useMeta, useRead } from '../../api/hooks';
 import type { AssetPageRead, CatalogPage } from '../../api/hooks';
 import { api, loadAssetPage, loadRead, UserFacingError } from '../../api';
 import type { AssetQuery } from '../../api';
@@ -17,10 +17,13 @@ import { href, parseHash } from '../../routes';
 import type { CategoryIndex } from '../../shared/taxonomy';
 import { categoryMatches, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
+import { usePointerDrop } from '../../shared/pointerDrag';
 import type { StartPointerDrag } from '../../shared/pointerDrag';
+import { SetThumb } from '../../shared/SetThumb';
 import { cardContext, resolveAssetContextTarget, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
 import { ContextMenu } from '../../shared/ContextMenu';
 import { copyFiles, copySetFiles, isFileCopyShortcut } from '../../shared/fileClipboard';
+import { isTypingTarget } from '../../shared/shortcuts';
 import { registerAssistantGallerySelection } from '../../shared/assistantGalleryContext';
 import { useHoverIntent } from '../../shared/hoverIntent';
 import { ObjectActions } from '../../shared/ObjectActions';
@@ -41,6 +44,7 @@ import { SetPlate } from './SetPlate';
 import { GalleryFolders } from './GalleryFolders';
 import type { GalleryFolderList } from './GalleryFolders';
 import { buildMovePayload } from './taxonomyManage';
+import { draggedMemberPaths, removeSetMembers } from '../../shared/setMemberDrag';
 import type { AssetDragPayload, DragPayload } from './taxonomyManage';
 import { stepCell, wallMoves } from './wallKeys';
 import { edgeVelocity, expandMarqueeItems, intersectsMarquee, isMarqueeBackground, marqueeBounds, marqueeFolderIds, marqueeItems } from './wallMarquee';
@@ -57,6 +61,7 @@ type TileActions = {
   toggleAsset: (path: string, index: number, chunk: readonly AssetItem[], range: boolean) => void;
   toggleSet: (set: SetRef) => void;
   toggleMember: (item: AssetItem, items: readonly AssetItem[], range: boolean) => void;
+  onNotice: (notice: ManageNotice) => void;
 };
 
 const measured = { width: 0, height: 0, aspect: 1.65 };
@@ -183,7 +188,7 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
   disabled: boolean; tabbable: boolean; hoverEnabled: boolean; actions: TileActions;
   marquee: MarqueePreview; cell: WallCell;
 }) {
-  const { assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset, toggleSet, toggleMember } = actions;
+  const { assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset, toggleSet, toggleMember, onNotice } = actions;
   const detail = useRead('set', set && paths.size > 0 && !set.matching_members ? [set.id] : null).resource;
   const members = set?.matching_members ?? (detail.state === 'ready' && detail.data.revision === revision ? detail.data.items.map(item => item.path) : null);
   const prior = set ? members ? memberSelection(paths, members) : paths.has(asset.path) ? 'mixed' : false : paths.has(asset.path);
@@ -214,10 +219,19 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
   return <>
     {set ? <SetPlate set={set} cover={asset} href={assetUrl(asset.path, true, set.id)} memberHref={path => assetUrl(path, true, set.id)}
       openHover={(item, location, release) => open(item ?? asset, item ? null : set, location, release, item ? set.id : undefined)}
-      selection={{ active: selecting, picked, disabled, toggle: () => toggleSet(set), toggleMember }}
+      selection={{ active: selecting, picked, disabled, toggle: () => toggleSet(set), toggleMember, paths,
+        dragMember: writable && revision && !disabled ? (event, item, allItems) => startDrag(event, () => {
+          const selectedPaths = draggedMemberPaths(item.path, allItems, paths);
+          return { payload: { kind: 'assets', ...buildMovePayload({ paths: selectedPaths, singleLabel: item.name,
+            sourceOfPath: path => allItems.find(member => member.path === path)?.category ?? UNCATEGORIZED }),
+            fromSelection: paths.has(item.path), memberSet: { id: set.id, title: set.title, revision, size: set.size } },
+            count: selectedPaths.length, preview: <div className="member-drag-preview"><SetThumb item={item} kind={item.kind} /><strong>{item.name}</strong></div> };
+        }) : undefined }}
+      rename={{ revision, writable: writable && !disabled, onNotice }}
       tabbable={tabbable} hoverEnabled={hoverEnabled} current={current} rememberOrigin={rememberOrigin} drag={drag} menu={menu} {...cardContext(context, move)} />
       : <AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path, true), current, rememberOrigin }}
         selection={{ active: selecting, disabled: disabled || !chunk, toggle: range => { if (chunk) toggleAsset(asset.path, index, chunk, range); } }}
+        rename={{ revision, writable: writable && !disabled, onNotice }}
         tabbable={tabbable} hoverEnabled={hoverEnabled} drag={drag} menu={menu} {...cardContext(context, move)} />}
     <button type="button" className="plate-select" role="checkbox" aria-checked={picked}
       aria-label={t.assets.sets.selectNamed(set?.title ?? asset.name)} data-select-path={asset.path}
@@ -360,6 +374,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     setContextMenu({ target, location, draft: batch || undefined, fromSet, serial: ++serial.current });
   }, [selection]);
   const scroller = useRef<HTMLDivElement>(null);
+  const removingMember = useRef(false);
   const folderRegion = useRef<HTMLDivElement>(null);
   const [folderHeight, setFolderHeight] = useState(0);
   const wall = useRef<HTMLDivElement>(null);
@@ -665,10 +680,28 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     }) };
   }, [selection]);
   const actions = useMemo<TileActions>(() => ({
-    assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset, toggleSet, toggleMember,
-  }), [assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset, toggleSet, toggleMember]);
+    assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset, toggleSet, toggleMember, onNotice: onManageAction,
+  }), [assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset, toggleSet, toggleMember, onManageAction]);
   const writable = readonlyReason === null;
   const assetDragging = drag?.kind === 'assets' ? drag : null;
+  const memberDragging = assetDragging?.memberSet ? assetDragging : null;
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    if (!node || !memberDragging) return;
+    node.setAttribute('data-pointer-zone', '');
+    node.setAttribute('data-pointer-drop', 'remove');
+    return () => { node.removeAttribute('data-pointer-drop'); node.removeAttribute('data-pointer-zone'); };
+  }, [memberDragging]);
+  usePointerDrop(scroller, () => {
+    const source = memberDragging?.memberSet;
+    if (!source || !memberDragging || !writable || revision !== source.revision || removingMember.current) return;
+    removingMember.current = true;
+    void removeSetMembers(source, memberDragging.paths, memberDragging.singleLabel).then(notice => {
+      onManageAction(notice);
+      if (memberDragging.fromSelection) selection.reset();
+    }).catch(reason => onManageAction({ message: errorMessage(reason), undoable: false, tone: 'error' }))
+      .finally(() => { removingMember.current = false; });
+  });
   const usable = (index: number) => index < plates;
   function reveal(index: number) {
     const host = scroller.current, root = wall.current, cell = wallShape.cells[index];
@@ -795,7 +828,8 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   useLayoutEffect(() => {
     const clear = (event: globalThis.KeyboardEvent) => {
       const snapshot = selection.snapshot();
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !snapshot.draft || snapshot.working === 'submit' ||
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || isTypingTarget(event.target) ||
+        event.target instanceof HTMLInputElement || !snapshot.draft || snapshot.working === 'submit' ||
         escapeBlocked.current || cancelMarquee.current && consumed.current ||
         document.querySelector('dialog[open], [popover]:popover-open:not(.hover-preview)')) return;
       event.preventDefault();
@@ -879,6 +913,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     {backgroundMenu && <ContextMenu label={t.assets.wall.gallery} x={backgroundMenu.x} y={backgroundMenu.y} testId="gallery"
       items={backgroundActions} onClose={restore => { setBackgroundMenu(null); if (restore) backgroundMenu.trigger.focus({ preventScroll: true }); }} />}
     <GalleryScroller scroller={scroller}>
+      {memberDragging && <div className="gallery-member-drop"><span role="status" data-pointer-feedback><Ungroup size={16} aria-hidden="true" />{t.shared.objectActions.dropRemoveFromSet}</span></div>}
       <div className="gallery-folder-region" ref={folderRegion}>
         {folders && <GalleryFolders key={filterKey} {...folders} drag={drag} query={query} hoverEnabled={hoverEnabled}
           selection={{ active: selecting, disabled: selectionLocked, picked: folderPicked, toggle: toggleFolder, toggleMember, marquee: folderMarquee }}

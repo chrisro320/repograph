@@ -33,13 +33,27 @@ impl CatalogUndo {
     }
 }
 
+pub(super) enum MovedFiles {
+    Unit(crate::units::MovedUnit),
+    Asset(crate::rename::RenamedAsset),
+}
+
+impl MovedFiles {
+    fn undo(&mut self, catalog: impl FnOnce() -> Result<()>) -> Result<Vec<crate::rename::RestoredFile>> {
+        match self {
+            Self::Unit(unit) => unit.undo(catalog).map(|()| Vec::new()),
+            Self::Asset(asset) => asset.undo(catalog),
+        }
+    }
+}
+
 struct Step {
     tag: Option<String>,
     catalog: CatalogUndo,
     config: Option<Arc<str>>,
     after_config: Option<Arc<str>>,
     after_revision: String,
-    unit: Option<Box<crate::units::MovedUnit>>,
+    unit: Option<Box<MovedFiles>>,
     trash_batch: Option<String>,
 }
 
@@ -212,12 +226,12 @@ impl UndoHistory {
         });
     }
 
-    pub(super) fn record_unit(
+    pub(super) fn record_files(
         &self,
         catalog: CatalogUndo,
         config: Option<Arc<str>>,
         after_revision: &str,
-        unit: crate::units::MovedUnit,
+        unit: MovedFiles,
     ) {
         self.push(Step {
             catalog,
@@ -290,7 +304,7 @@ impl CatalogStore {
         };
         let _lock = catalog_lock(&dir)?;
         let mut steps = history.steps.lock().expect("undo journal");
-        let step = steps.back().ok_or_else(|| conflict(crate::tr!("catalog.undo_empty")))?;
+        let step = steps.back_mut().ok_or_else(|| conflict(crate::tr!("catalog.undo_empty")))?;
         let mut current = self.bytes_at(&dir)?;
         let current_rev = current.as_deref().map_or_else(|| "empty".into(), revision);
         super::check_revision(expected, &current_rev)?;
@@ -305,6 +319,7 @@ impl CatalogStore {
             .zip(step.config.as_deref())
             .filter(|(a, b)| a != b);
         let prepared = config.map(|(_, text)| prepare(text)).transpose()?;
+        let after_bytes = step.unit.is_some().then(|| current.clone());
         let restored = match &step.catalog {
             CatalogUndo::Unchanged => current_rev,
             CatalogUndo::Remove => "empty".into(),
@@ -316,16 +331,36 @@ impl CatalogStore {
         };
         let restore_catalog = || {
             let name = self.path.file_name().context("catalog filename")?;
-            match &step.catalog {
+            let result = match &step.catalog {
                 CatalogUndo::Unchanged => Ok(()),
                 CatalogUndo::Remove => {
-                    unlinkat(&dir, name, AtFlags::empty())?;
-                    Ok(sync_dir(&dir)?)
+                    unlinkat(&dir, name, AtFlags::empty()).map_err(std::io::Error::from)
+                        .and_then(|()| sync_dir(&dir)).map_err(Into::into)
                 }
                 CatalogUndo::Replace { .. } => {
                     Self::install(&dir, name, current.as_deref().expect("restored catalog"), true, None)
                 }
+            };
+            if let (Err(error), Some(after)) = (&result, &after_bytes) {
+                let observed = self.bytes_at(&dir)?;
+                let intended = match &step.catalog {
+                    CatalogUndo::Unchanged => after.as_deref(),
+                    CatalogUndo::Remove => None,
+                    CatalogUndo::Replace { .. } => current.as_deref(),
+                };
+                if observed.as_deref() == intended {
+                    match after.as_deref() {
+                        Some(bytes) => Self::install(&dir, name, bytes, true, None),
+                        None => unlinkat(&dir, name, AtFlags::empty())
+                            .map_err(std::io::Error::from)
+                            .and_then(|()| sync_dir(&dir))
+                            .map_err(Into::into),
+                    }.with_context(|| crate::tr!("rename.catalog_restore_failed", error = format!("{error:#}")))?;
+                } else if observed.as_deref() != after.as_deref() {
+                    return Err(changed());
+                }
             }
+            result
         };
         let moved_unit = step.unit.is_some();
         let discard = step.trash_batch.as_ref().map(|batch_id| DiscardUndo {
@@ -335,12 +370,21 @@ impl CatalogStore {
                 revision: step.after_revision.clone(),
             },
         });
-        if let Some(unit) = &step.unit {
-            unit.undo(restore_catalog)?;
+        let restored_files = if let Some(unit) = &mut step.unit {
+            unit.undo(restore_catalog)?
         } else {
             history.commit_pair(config, restore_catalog)?;
-        }
+            Vec::new()
+        };
         steps.pop_back();
+        if !restored_files.is_empty() {
+            for step in steps.iter_mut() {
+                if let Some(unit) = &mut step.unit
+                    && let MovedFiles::Asset(asset) = unit.as_mut() {
+                    asset.refresh_restored(&restored_files);
+                }
+            }
+        }
         Ok(CatalogUndoResult { revision: restored, prepared, moved_unit, discard })
     }
 }

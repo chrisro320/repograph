@@ -52,18 +52,35 @@ export const refPosition = (ref: Ref) => JSON.stringify([ref.line, ref.col, ref.
 export let fileGeneration = 0;
 const originals = new Map<string, string>();
 export function renameMedia(path: string, next: string) {
+  if (!assets.has(path)) missing(path);
+  renameFile(path, next);
+}
+export function renameFile(path: string, next: string) {
   const node = nodes.get(path) ?? missing(path);
-  const asset = assets.get(path) ?? missing(path);
+  const asset = assets.get(path);
   if (nodes.has(next) || parent(path) !== parent(next)) throw new RequestError(409, 'conflict', next);
   const name = next.slice(next.lastIndexOf('/') + 1);
   const target = { ...node, path: next, name };
   const siblings = dirChildren.get(parent(path))!;
   siblings[siblings.findIndex(item => item.path === path)] = target;
+  siblings.sort((a, b) => Number(a.type === 'file') - Number(b.type === 'file') || comparePath(a.name, b.name));
   nodes.delete(path);
   nodes.set(next, target);
   originalNodes.set(next, target);
-  assets.delete(path);
-  assets.set(next, { ...asset, path: next, name, ext: name.slice(name.lastIndexOf('.') + 1) });
+  if (asset) {
+    assets.delete(path);
+    assets.set(next, { ...asset, path: next, name, ext: name.slice(name.lastIndexOf('.') + 1) });
+  }
+  if (fileEdits.has(path)) {
+    const source = fileEdits.get(path)!;
+    fileEdits.delete(path);
+    fileEdits.set(next, source);
+  }
+  if (textEdits.has(path)) {
+    const edit = textEdits.get(path)!;
+    textEdits.delete(path);
+    textEdits.set(next, { ...edit, text: { ...edit.text, path: next } });
+  }
   const original = originals.get(path) ?? path;
   originals.delete(path);
   if (next !== original) originals.set(next, original);
@@ -110,16 +127,18 @@ export function treeChildren(path: string, includeNoise: boolean) {
 export function textFile(path: string) {
   const source = sourceOf(path);
   if (source === null || !nodes.has(path)) return missing(path);
-  const text = textEdits.get(source)?.text ?? structureTexts[source] ?? texts[source];
+  const original = originals.get(source) ?? source;
+  const text = textEdits.get(source)?.text ?? structureTexts[original] ?? texts[original];
   if (!text) throw new RequestError(415, 'bad_request', '此檔案沒有文字預覽。');
-  return source === path ? text : { ...text, path };
+  return text.path === path ? text : { ...text, path };
 }
 const refs = [...sampledRefs.filter(ref => (ref.kind !== 'import' || ref.from === entryPoint)
   && (ref.target === null || !Object.hasOwn(mediaRefs, ref.target))), ...Object.values(mediaRefs).flat()]
   .sort((a, b) => comparePath(a.from, b.from) || a.line - b.line || a.col - b.col);
 function liveRef(row: Ref): Ref {
   const ref = textEdits.get(row.from)?.refs.get(refPosition(row)) ?? row;
-  return ref.target !== null && fileEdits.get(ref.target) === null ? { ...ref, target_type: 'missing', broken: true } : ref;
+  return ref.target !== null && (fileEdits.get(ref.target) === null || ref.target_type === 'file' && !nodes.has(ref.target))
+    ? { ...ref, target_type: 'missing', broken: true } : ref;
 }
 
 export function currentRefs() {

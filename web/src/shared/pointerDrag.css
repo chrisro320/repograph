@@ -1,8 +1,12 @@
 [data-pointer-source], [data-pointer-source] :is(a, img) { -webkit-user-drag: none; user-select: none; }
 [data-pointer-source] { cursor: grab; }
-.pointer-drag-layer { position: fixed; inset: 0; z-index: var(--z-drag); overflow: clip; pointer-events: none; }
+.pointer-drag-layer { position: fixed; inset: 0; z-index: var(--z-drag); width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; overflow: clip; pointer-events: none; }
 .pointer-drag-ghost { position: absolute; inset: 0 auto auto 0; color: var(--ink); opacity: .6; isolation: isolate; transform-origin: top left; }
 .pointer-drag-card { inline-size: 100%; block-size: 100%; overflow: clip; border: 1px solid var(--line-strong); border-radius: var(--card-radius); background: var(--raised); box-shadow: var(--float-shadow); }
+.member-drag-preview { block-size: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.member-drag-preview .set-thumb { min-block-size: 0; }
+.member-drag-preview .set-thumb img { inline-size: 100%; block-size: 100%; object-fit: contain; }
+.member-drag-preview strong { padding: var(--space-2); font-size: var(--sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pointer-drag-ghost[data-pointer-compact] { inline-size: max-content; max-inline-size: min(22rem, calc(100vw - 2 * var(--space-3))); }
 .pointer-drag-ghost[data-pointer-compact] .pointer-drag-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); font: 600 var(--body)/1.4 var(--font-ui); }
 .pointer-drag-ghost[data-pointer-compact] .pointer-drag-card > svg { color: var(--subtle); }

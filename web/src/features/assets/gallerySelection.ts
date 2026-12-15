@@ -4,6 +4,8 @@ import type { KeyboardEvent, MouseEvent } from 'react';
 import { RequestError } from '../../api';
 import type { api, AssetQuery } from '../../api';
 import { errorMessage } from '../../api/hooks';
+import { emptyPathSelection, extendPathSelection, togglePathSelection } from '../../shared/pathSelection';
+import type { PathSelection } from '../../shared/pathSelection';
 export const onlyPlans = (query: AssetQuery) => query.status?.length === 1 && query.status[0] === 'planned';
 
 const keyboardEnter = new WeakSet<HTMLAnchorElement>();
@@ -26,30 +28,8 @@ export function toggleCardClick(event: MouseEvent<HTMLAnchorElement>, active: bo
   return true;
 }
 
-export interface PathSelection {
-  paths: ReadonlySet<string>;
-  anchor: string | null;
-}
-
-export const emptyPathSelection: PathSelection = { paths: new Set(), anchor: null };
-
-export function togglePathSelection(selection: PathSelection, ordered: readonly Pick<AssetItem, 'path'>[], index: number, range: boolean): PathSelection {
-  const { path } = ordered[index];
-  const paths = new Set(selection.paths);
-  const from = range && selection.anchor !== null ? ordered.findIndex(item => item.path === selection.anchor) : -1;
-  if (from >= 0) {
-    for (let i = Math.min(from, index); i <= Math.max(from, index); i++) paths.add(ordered[i].path);
-    return { paths, anchor: selection.anchor };
-  }
-  if (!paths.delete(path)) paths.add(path);
-  return { paths, anchor: path };
-}
-
-export function extendPathSelection(selection: PathSelection, members: readonly Pick<AssetItem, 'path'>[]): PathSelection {
-  const paths = new Set(selection.paths);
-  for (const { path } of members) paths.add(path);
-  return { paths, anchor: null };
-}
+export { emptyPathSelection, extendPathSelection, togglePathSelection };
+export type { PathSelection };
 
 export function memberSelection(paths: ReadonlySet<string>, members: readonly string[]): boolean | 'mixed' {
   const count = members.reduce((total, path) => total + Number(paths.has(path)), 0);

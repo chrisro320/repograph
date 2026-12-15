@@ -6,6 +6,8 @@ import type { AssetItem, EffectiveStatus, PlannedItem, ReviewField } from '@cont
 import { Stamp, StatusDot } from '../../design/ui';
 import { changedContentLabel } from '../../shared/format';
 import { HoverPreview, useHoverPreview } from '../../shared/HoverPreview';
+import { InlineName, requestInlineRename } from '../../shared/InlineName';
+import type { InlineNameOptions } from '../../shared/InlineName';
 import { ModelThumbnail } from '../../shared/ModelThumbnail';
 import { ContactImage } from '../../shared/previews';
 import { protectionText } from '../../shared/protection';
@@ -19,8 +21,8 @@ interface Navigation { href: string; current: boolean; rememberOrigin: MouseEven
 export interface PlateDrag { start: PointerEventHandler<HTMLElement>; dragging: boolean }
 const tones = { approved: 'good', in_review: 'warm', rejected: 'alert', unreviewed: 'empty', archived: 'neutral', planned: 'warm', draft: 'neutral' } as const;
 
-export function AssetPlate({ asset, stamp, navigation, reviewFields, drag, menu, tabbable, hoverEnabled = true, selection, onContextMenu, onContextKeyDown }: {
-  asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; reviewFields: ReviewField[]; drag?: PlateDrag;
+export function AssetPlate({ asset, stamp, navigation, reviewFields, drag, menu, tabbable, hoverEnabled = true, selection, rename, onContextMenu, onContextKeyDown }: {
+  asset: AssetItem; stamp: CardStamp | null; navigation: Navigation; reviewFields: ReviewField[]; drag?: PlateDrag; rename?: InlineNameOptions;
   tabbable?: boolean; hoverEnabled?: boolean; selection?: { active: boolean; disabled: boolean; toggle: (range: boolean) => void };
   menu: (trigger: HTMLElement) => void;
   onContextMenu?: MouseEventHandler<HTMLElement>; onContextKeyDown?: KeyboardEventHandler<HTMLElement>;
@@ -41,7 +43,8 @@ export function AssetPlate({ asset, stamp, navigation, reviewFields, drag, menu,
       {stamp?.path === asset.path && stamp.status === asset.status && <Stamp key={stamp.revision} label={statusOptions[asset.status]} positive={asset.status === 'approved'} />}
     </span>
     {reason && <span id={id} className="visually-hidden">{reason}</span>}
-    <span className="plate-caption"><span className="plate-name" title={asset.name}>{asset.name}</span><StatusDot quiet label={status} tone={tones[asset.status]} /></span>
+    <span className="plate-caption">{rename ? <InlineName className="plate-name" target={{ kind: 'asset', path: asset.path }} name={asset.name} {...rename} />
+      : <span className="plate-name" title={asset.name}>{asset.name}</span>}<StatusDot quiet label={status} tone={tones[asset.status]} /></span>
   </>;
   return <StackPlate card={{ path: asset.path, title: asset.name, category: asset.category, memberOf: asset.set }} className={`atlas-card plate${drag?.dragging ? ' is-dragging' : ''}`}>
     <a className="plate-link" tabIndex={tab} data-plate-path={asset.path} href={navigation.href}
@@ -52,7 +55,11 @@ export function AssetPlate({ asset, stamp, navigation, reviewFields, drag, menu,
         navigation.rememberOrigin(event);
       }} onAuxClick={event => { if (selection?.active) event.preventDefault(); }} aria-current={navigation.current ? 'true' : undefined}
       data-pointer-source={!!drag || undefined} onPointerDown={drag?.start} onContextMenu={onContextMenu}
-      onKeyDown={event => { markCardKeyDown(event); onContextKeyDown?.(event); }} onKeyUp={clearCardKeyUp}
+      onKeyDown={event => {
+        if (event.key === 'F2' && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+          requestInlineRename({ kind: 'asset', path: asset.path }, event.currentTarget)) { event.preventDefault(); return; }
+        markCardKeyDown(event); onContextKeyDown?.(event);
+      }} onKeyUp={clearCardKeyUp}
       aria-label={t.assets.plates.reviewWithStatus(asset.name, status)} aria-describedby={description}>{body}</a>
     <div className="plate-actions"><PlateCommands name={asset.name} menu={menu} tabIndex={tab} /></div>
     {hover.preview && <HoverPreview {...hover.preview} media={asset} />}

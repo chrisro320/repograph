@@ -11,6 +11,7 @@ import { href } from '../../routes';
 import { AccessNote, accessIssue } from '../../shared/AccessNote';
 import { cardContext } from '../../shared/contextMenuSupport';
 import { copyFiles, copySetFiles, isFileCopyShortcut } from '../../shared/fileClipboard';
+import { followRenamedAsset } from '../../shared/InlineName';
 import { ObjectActions } from '../../shared/ObjectActions';
 import type { ActionLocation, ActionTarget } from '../../shared/ObjectActions';
 import { statuses } from '../../shared/format';
@@ -48,6 +49,14 @@ function scopedNodes(nodes: TaxNode[]): TaxNode[] {
 type Changes = Record<string, string | null>;
 type Settling = 'pending' | 'done';
 const itemKey = (kind: InboxRow['kind'], id: string) => `${kind}:${id}`;
+export function renamedRound(round: ReviewRound | undefined, from: string, to: string) {
+  if (!round || !round.entries.some(entry => entry.id === from || entry.path === from) && !round.completed.has(from)) return round;
+  const entries = round.entries.map(entry => entry.id === from || entry.path === from
+    ? { ...entry, id: entry.id === from ? to : entry.id, path: entry.path === from ? to : entry.path } : entry);
+  const completed = new Set(round.completed);
+  if (completed.delete(from)) completed.add(to);
+  return { ...round, entries, completed };
+}
 function opened(row: InboxRow, expanded = false): Changes {
   if (expanded && row.media) return { set: row.kind === 'set' ? row.id : null, path: row.media.path, preview: '1' };
   return row.kind === 'set' ? { set: row.id, path: null, preview: null } : { path: row.id, set: null, preview: null };
@@ -146,6 +155,20 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   const undoingRef = useRef(false);
   const [undoing, setUndoing] = useState(false);
   const [session, setSession] = useState<{ current: ReviewRound; previous?: ReviewRound } | null>(null);
+  useLayoutEffect(() => {
+    const follow = (event: Event) => {
+      const change = (event as CustomEvent<{ from: string; to: string }>).detail;
+      if (!change) return;
+      setSession(session => {
+        if (!session) return session;
+        const current = renamedRound(session.current, change.from, change.to)!;
+        const previous = renamedRound(session.previous, change.from, change.to);
+        return current === session.current && previous === session.previous ? session : { current, previous };
+      });
+    };
+    window.addEventListener('repograph:asset-renamed', follow);
+    return () => window.removeEventListener('repograph:asset-renamed', follow);
+  }, []);
   const [kindChoice, setKindChoice] = useState<RoundKind>('set');
   const writable = accessIssue(meta) === null;
   const disabled = !writable || !revision || busy;
@@ -455,7 +478,9 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     setUndoing(true);
     try {
       const bulk = bulkUndo.current;
-      await api.undo(bulk && noticeRef.current === bulk.notice ? bulk.revision : undefined);
+      const result = await api.undo(bulk && noticeRef.current === bulk.notice ? bulk.revision : undefined);
+      window.dispatchEvent(new window.Event('repograph:undo'));
+      if (noticeRef.current?.rename) followRenamedAsset(noticeRef.current.rename.to, noticeRef.current.rename.from, result.revision);
       bulkUndo.current = null;
       const decided = lastDecision.current;
       if (decided && noticeRef.current === decided.notice) {

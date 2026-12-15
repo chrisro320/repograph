@@ -167,6 +167,22 @@ export function useDrawerPresentation(
   }, []);
 
   useLayoutEffect(() => {
+    const follow = (event: Event) => {
+      const change = (event as CustomEvent<{ from: string; to: string }>).detail;
+      const current = presentedRef.current;
+      if (!change || !current || current.path !== change.from && current.preview !== change.from) return;
+      const next = { ...current, path: current.path === change.from ? change.to : current.path,
+        preview: current.preview === change.from ? change.to : current.preview };
+      presentedRef.current = next;
+      setPresented(next);
+      setWaitingKey(undefined);
+      setFailure(undefined);
+    };
+    window.addEventListener('repograph:asset-renamed', follow);
+    return () => window.removeEventListener('repograph:asset-renamed', follow);
+  }, []);
+
+  useLayoutEffect(() => {
     const target = requestedRef.current;
     if (!target) {
       setPresented(null);

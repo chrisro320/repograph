@@ -251,6 +251,7 @@ export const shared: Messages['shared'] = {
     moveToCategory: "Move to category",
     noCategoriesYet: "Categories not yet available.",
     removeFromSet: "Remove from set",
+    dropRemoveFromSet: "Remove from asset set",
     setAssetsUnavailable: "Set assets not yet available.",
     setCover: "Set as cover",
     alreadySetCover: "Already the set cover.",

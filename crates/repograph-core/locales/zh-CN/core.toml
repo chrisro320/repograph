@@ -226,6 +226,16 @@ catalog = "无法确定图录记录的归属"
 pending = "引用扫描未完成"
 mixed = "一次只能修正同一类问题"
 
+[rename]
+changed = "文件已更改，未覆盖"
+destination_exists = "目标位置已有文件或图录记录：{path}"
+invalid_name = "请输入有效的文件名"
+invalid_path = "请选择有效的素材路径"
+missing = "找不到素材"
+rollback_failed = "重命名失败（{error}），无法安全还原文件"
+catalog_restore_failed = "写入失败（{error}），无法安全还原图录"
+catalog_changed = "写入失败时图录已更改"
+
 [units]
 bad_move_rule = "设置的进入规则无法将单元归入目标分组"
 catalog_entry_exists = "目标位置已有图录记录：{path}"

@@ -95,6 +95,14 @@ pub(crate) async fn delete(
     })
     .await
 }
+pub(crate) async fn rename_asset(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+    with_unit_refresh(app, move |app, i| {
+        let revision = expected(&h)?.ok_or_else(|| crate::error::bad(repograph_core::tr!("server.message_071")))?;
+        let input = body(&b)?;
+        let (revision, item, moved) = app.catalog(i)?.rename_asset(revision, i, &input)?;
+        Ok((ok(&WriteResult { revision, item }), moved))
+    }).await
+}
 pub(crate) async fn move_assets(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
     run(app, move |app, i| {
         let input: MoveInput = body(&b)?;

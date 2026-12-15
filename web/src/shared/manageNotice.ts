@@ -8,6 +8,7 @@ export interface ManageNotice {
   queueLabel?: string;
   tone?: 'default' | 'error';
   durationMs?: number;
+  rename?: { from: string; to: string };
 }
 
 export function categoryCreatedNotice(id: string, label: string, parent: string | null): ManageNotice {

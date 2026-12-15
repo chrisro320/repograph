@@ -1,17 +1,50 @@
 import type { AssetSet, JudgeJob, MoveInput, RehomeInput, TaxCreateInput, TaxPatchInput } from '@contract';
 import { assetMeta } from '../../../mock/catalog';
+import { sidecarTemplates } from '../../../mock/snapshot/taxonomy';
+import { t } from '../../i18n';
 import { RequestError } from '../client';
 import type { Client } from '../client';
-import { authorize, changed, entries, plans, revision, setPlans, trackMember } from './catalog';
+import { authorize, changed, docEntries, entries, plans, revision, setPlans, trackMember } from './catalog';
 import { contentHash } from './content';
-import { assets, isUnder, missing, nodes } from './files';
-import { markProjectConfigured, requireWritable, waitForScan } from './jobs';
+import { assets, isUnder, missing, nodes, pathRefs, renameFile } from './files';
+import { inboundIndex } from './assetFacts';
+import { markProjectConfigured, requireWritable, scanAfterMove, waitForScan } from './jobs';
 import { judgeIds, judgeSignal, notePluginResult } from './plugins';
 import { replaceSet, setOf, sets } from './setFacts';
 import { addDocNode, assetRuleCategory, classified, currentAssetNodes, currentDocNodes, knownCategory, replaceAssetNodes, ruleOverrides } from './taxonomy';
 import type { AssetNodeDef } from './taxonomy';
-import { applyUndo, runUndoable } from './undo';
+import { applyUndo, registerUndoSource, runUndoable } from './undo';
 
+let renames: { from: string; to: string }[][] = [];
+registerUndoSource({
+  capture: () => renames.length,
+  validate: (snapshot, operation) => {
+    if (operation !== 'rename') return;
+    for (const { from, to } of renames.slice(snapshot as number).flat().reverse()) {
+      if (!nodes.has(to) || nodes.has(from)) throw new RequestError(409, 'conflict', t.errors.conflict);
+    }
+  },
+  restore: snapshot => {
+    const count = snapshot as number;
+    if (count === renames.length) return;
+    for (const { from, to } of renames.slice(count).flat().reverse()) {
+      renameFile(to, from);
+      if (assets.has(from)) {
+        inboundIndex.delete(to);
+        inboundIndex.set(from, pathRefs(from).inbound);
+      }
+    }
+    renames = renames.slice(0, count);
+    scanAfterMove();
+  },
+});
+function validName(value: string) {
+  const reserved = /^(con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
+  return !!value.trim() && !/[\/\\\p{Cc}<>:"|?*]/u.test(value) && !value.includes('..')
+    && !/[. ]$/.test(value) && !reserved.test(value.split('.')[0].trimEnd());
+}
+const sidecarName = (template: string, path: string) =>
+  template.replace('{path}', path).replace('{stem}', path.replace(/\.[^/.]*$/, ''));
 const invalid = (message: string): never => { throw new RequestError(400, 'bad_request', message); };
 const parentOf = (id: string) => id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : null;
 const underSubtree = (value: string | null | undefined, root: string): value is string =>
@@ -129,7 +162,7 @@ function stopJudgeTimer() {
 
 export const manageMethods: Pick<
   Client,
-  'createAssetCategory' | 'createDocCategory' | 'createProjectConfig' | 'patchAssetCategory' | 'deleteAssetCategory' | 'moveAssets' | 'undo' | 'startRehome' | 'judge'
+  'createAssetCategory' | 'createDocCategory' | 'createProjectConfig' | 'patchAssetCategory' | 'deleteAssetCategory' | 'moveAssets' | 'renameAsset' | 'undo' | 'startRehome' | 'judge'
 > = {
   createProjectConfig: async () => {
     requireWritable();
@@ -235,6 +268,55 @@ export const manageMethods: Pick<
       const moved = applyMove(input.category, input.paths, input.sets);
       return { revision: moved ? changed() : revision(), item: { moved } };
     });
+  },
+
+  renameAsset: async ({ path, name }, match) => {
+    const failure = authorize(match);
+    if (failure) return failure;
+    if (!validName(name)) invalid(t.errors.invalid);
+    if (!assets.has(path) || !nodes.has(path)) return missing(path);
+    const filename = path.slice(path.lastIndexOf('/') + 1);
+    const dot = filename.lastIndexOf('.');
+    const extension = dot > 0 ? filename.slice(dot) : '';
+    const next = path.slice(0, path.length - filename.length) + name + extension;
+    const broken_refs = pathRefs(path).inbound.filter(ref => ref.match === 'exact' && ref.source === 'official'
+      && (nodes.get(ref.from)?.kind === 'code' || nodes.get(ref.from)?.kind === 'data' || ref.kind !== 'mention')).length;
+    if (next === path) return { revision: revision(), item: { path, broken_refs } };
+    const pairs = [{ from: path, to: next }, ...sidecarTemplates.map(template => ({
+      from: sidecarName(template, path), to: sidecarName(template, next),
+    })).filter(({ from, to }) => from !== path && to !== next && from !== to)];
+    if (pairs.some(({ to }) => nodes.has(to)) || new Set(pairs.map(({ to }) => to)).size !== pairs.length) {
+      throw new RequestError(409, 'conflict', t.errors.conflict);
+    }
+    const moves = pairs.filter(({ from }) => nodes.has(from));
+    if (moves.some(({ to }) => entries.has(to) || docEntries.has(to) || [...sets.values()].some(set => set.members.includes(to)))) {
+      throw new RequestError(409, 'conflict', t.errors.conflict);
+    }
+    return runUndoable(() => {
+      for (const { from, to } of moves) {
+        renameFile(from, to);
+        const entry = entries.get(from);
+        if (entry) { entries.delete(from); entries.set(to, entry); }
+        const doc = docEntries.get(from);
+        if (doc) { docEntries.delete(from); docEntries.set(to, doc); }
+        for (const [key, value] of docEntries) if (value.replaced_by === from) docEntries.set(key, { ...value, replaced_by: to });
+        setPlans(plans.map(plan => plan.target_path === from ? { ...plan, target_path: to } : plan));
+        for (const [id, set] of sets) if (set.members.includes(from)) {
+          const roles = { ...set.roles };
+          if (from in roles) { roles[to] = roles[from]; delete roles[from]; }
+          replaceSet(id, { ...set, members: set.members.map(member => member === from ? to : member),
+            cover: set.cover === from ? to : set.cover, roles });
+        }
+        if (assets.has(to)) {
+          inboundIndex.delete(from);
+          inboundIndex.set(to, pathRefs(to).inbound);
+        }
+      }
+      renames = [...renames, moves];
+      const result = { revision: changed(), item: { path: next, broken_refs } };
+      scanAfterMove();
+      return result;
+    }, false, 'rename');
   },
 
   undo: async match => applyUndo(match),

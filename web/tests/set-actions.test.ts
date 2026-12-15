@@ -63,6 +63,7 @@ before(async () => {
     const url = new URL(String(address), win.location.origin);
     const method = options?.method ?? 'GET';
     if (method === 'GET') {
+      if (url.pathname === '/api/catalog/planned') return Response.json({ revision, items: [] });
       if (url.pathname === '/api/sets') return Response.json({ revision, items: [summary] });
       if (url.pathname === '/api/sets/folder') return folderResponse ?? Response.json(folderPreview);
       if (url.pathname === '/api/taxonomy') return Response.json({ assets: [], max_leaf: null });

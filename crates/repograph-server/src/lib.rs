@@ -142,6 +142,7 @@ fn project_routes(app: App) -> Router {
         )
         .route("/api/taxonomy/docs", post(routes::manage::create_doc))
         .route("/api/assets/move", post(routes::manage::move_assets))
+        .route("/api/assets/rename", post(routes::manage::rename_asset))
         .route("/api/undo", post(routes::manage::undo))
         .route("/api/actions/plan", post(routes::changes::plan_action))
         .route("/api/imports/plan", post(routes::changes::plan_import))

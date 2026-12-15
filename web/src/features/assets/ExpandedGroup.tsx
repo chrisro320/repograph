@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import type { KeyboardEvent, MouseEvent, ReactNode, UIEventHandler } from 'react';
+import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode, UIEventHandler } from 'react';
 import { Check, Folder, Minus } from 'lucide-react';
 import type { AssetItem, CoverPreview } from '@contract';
 import { number, t } from '../../i18n';
@@ -26,11 +26,13 @@ export interface GroupSelection {
   disabled: boolean;
   toggle: () => void;
   toggleMember: (item: AssetItem, items: readonly AssetItem[], range: boolean) => void;
+  paths?: ReadonlySet<string>;
+  dragMember?: (event: PointerEvent<HTMLElement>, item: AssetItem, items: readonly AssetItem[]) => void;
   toggleFolder?: (id: string) => void;
 }
 
-export function ExpandedGroup({ hover, title, count, cover, folders = [], items, memberHref, rememberOrigin, paused, openMenu, onScroll, children, ready = true, selection }: GroupActions & {
-  hover: GroupHover; title: string; count: number; cover?: AssetItem; folders?: FolderEntry[]; items: AssetItem[]; paused: boolean;
+export function ExpandedGroup({ hover, title, heading, count, cover, folders = [], items, allItems = items, memberHref, rememberOrigin, paused, openMenu, onScroll, children, ready = true, selection }: GroupActions & {
+  hover: GroupHover; title: string; heading?: ReactNode; count: number; cover?: AssetItem; folders?: FolderEntry[]; items: AssetItem[]; allItems?: readonly AssetItem[]; paused: boolean;
   selection?: GroupSelection;
   openMenu: (item: AssetItem | null, location: ActionLocation, release?: () => void) => void;
   onScroll?: UIEventHandler<HTMLDivElement>; children?: ReactNode; ready?: boolean;
@@ -86,7 +88,7 @@ export function ExpandedGroup({ hover, title, count, cover, folders = [], items,
           if (selection && toggleCardClick(event, selection.active, selection.disabled, selection.toggle)) return;
           if (cover) follow(event, cover.path, origin);
         }} onAuxClick={event => { if (selection?.active) event.preventDefault(); }}
-          onKeyDown={event => selectionKey(event, () => selection?.toggle())} onKeyUp={clearCardKeyUp}><strong>{title}</strong></a>
+          onKeyDown={event => selectionKey(event, () => selection?.toggle())} onKeyUp={clearCardKeyUp}><strong>{heading ?? title}</strong></a>
         <span>{t.assets.sets.count(count)}</span>
         {cover && <div className="set-hover-actions"><PlateCommands name={title} tabIndex={-1} menu={trigger => {
           const rect = trigger.getBoundingClientRect();
@@ -107,7 +109,15 @@ export function ExpandedGroup({ hover, title, count, cover, folders = [], items,
           {items.map(item => <li key={item.path}>
             <a href={memberHref(item.path)} tabIndex={-1} data-set-hover-member={item.path}
               data-aimed={member.preview?.open && path === item.path || undefined}
+              data-picked={selection?.paths?.has(item.path) || undefined}
+              data-pointer-source={!!selection?.dragMember || undefined}
+              onPointerDown={selection?.dragMember ? event => selection.dragMember?.(event, item, allItems) : undefined}
               onClick={event => {
+                if (selection && !event.altKey && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+                  event.preventDefault(); event.stopPropagation();
+                  if (!selection.disabled) selection.toggleMember(item, items, event.shiftKey);
+                  return;
+                }
                 if (selection && toggleCardClick(event, selection.active, selection.disabled, range => selection.toggleMember(item, items, range))) return;
                 follow(event, item.path, event.currentTarget);
               }} onAuxClick={event => { if (selection?.active) event.preventDefault(); }}

@@ -3,7 +3,7 @@ import { RequestError } from '../client';
 import { requireWritable } from './jobs';
 import { restoreRevision, revision } from './revision';
 
-type FileOperation = 'discard' | 'unit';
+type FileOperation = 'discard' | 'unit' | 'rename';
 
 export interface UndoSource {
   capture(): unknown;

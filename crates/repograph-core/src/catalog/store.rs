@@ -27,6 +27,10 @@ pub struct CatalogStore {
     history: Option<Arc<UndoHistory>>,
     undo_tag: Option<String>,
 }
+enum FileMove {
+    Unit(crate::units::UnitMove),
+    Asset(crate::rename::AssetRename),
+}
 struct Loaded {
     revision: String,
     catalog: CatalogFile,
@@ -276,9 +280,27 @@ impl CatalogStore {
                 None => false,
             };
             let moved = unit.is_some();
-            Ok((Edit { item: (id, moved), changed }, None, unit))
+            Ok((Edit { item: (id, moved), changed }, None, unit.map(FileMove::Unit)))
         })
         .map(|(revision, _, (id, moved))| (revision, id, moved))
+    }
+    pub fn rename_asset(
+        &self,
+        expected: &str,
+        index: &crate::index::Index,
+        input: &crate::api::RenameAssetInput,
+    ) -> Result<(String, crate::api::RenameAssetResult, bool)> {
+        self.history.as_ref().context(crate::tr!("catalog.unit_move_no_history"))?;
+        self.transact_files(self.parent(true)?, Some(expected), |catalog, _| {
+            let (result, rename) = crate::rename::AssetRename::prepare(index, input)?;
+            let changed = match &rename {
+                Some(rename) => rename.edit_catalog(catalog)?,
+                None => false,
+            };
+            let moved = rename.is_some();
+            Ok((Edit { item: (result, moved), changed }, None, rename.map(FileMove::Asset)))
+        })
+        .map(|(revision, _, (result, moved))| (revision, result, moved))
     }
     fn transact<T>(
         &self,
@@ -295,7 +317,7 @@ impl CatalogStore {
         &self,
         dir: File,
         expected: Option<&str>,
-        apply: impl FnOnce(&mut CatalogFile, Option<&str>) -> Result<(Edit<T>, Option<String>, Option<crate::units::UnitMove>)>,
+        apply: impl FnOnce(&mut CatalogFile, Option<&str>) -> Result<(Edit<T>, Option<String>, Option<FileMove>)>,
     ) -> Result<(String, CatalogFile, T)> {
         let _lock = catalog_lock(&dir).context("lock catalog directory")?;
         let Loaded {
@@ -347,16 +369,34 @@ impl CatalogStore {
                         None,
                     )?;
                 }
-                Self::install(&dir, filename, bytes, true, None)?;
+                if let Err(error) = Self::install(&dir, filename, bytes, true, None) {
+                    let observed = self.bytes_at(&dir)?;
+                    if observed.as_deref() == Some(bytes.as_slice()) {
+                        let restored = match original.as_deref() {
+                            Some(before) => Self::install(&dir, filename, before, true, None),
+                            None => unlinkat(&dir, filename, AtFlags::empty())
+                                .map_err(io)
+                                .and_then(|()| sync_dir(&dir))
+                                .map_err(Into::into),
+                        };
+                        restored.with_context(|| crate::tr!("rename.catalog_restore_failed", error = format!("{error:#}")))?;
+                    } else if observed.as_deref() != original.as_deref() {
+                        return Err(crate::error::conflict(crate::tr!("rename.catalog_changed")));
+                    }
+                    return Err(error);
+                }
             }
             Ok(())
         };
         let after_revision = bytes.as_deref().map_or(current, revision);
         if let Some(history) = &self.history {
             if let Some(unit) = unit {
-                let unit = unit.commit(install)?;
+                let moved = match unit {
+                    FileMove::Unit(unit) => history::MovedFiles::Unit(unit.commit(install)?),
+                    FileMove::Asset(asset) => history::MovedFiles::Asset(asset.commit(install)?),
+                };
                 let undo = history::CatalogUndo::capture(original, bytes.as_deref());
-                history.record_unit(undo, before, &after_revision, unit);
+                history.record_files(undo, before, &after_revision, moved);
             } else {
                 history.commit_pair(before.as_deref().zip(next.as_deref()), install)?;
                 let after = next.map(Arc::from).or_else(|| before.clone());

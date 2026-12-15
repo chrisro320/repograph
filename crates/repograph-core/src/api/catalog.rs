@@ -6,6 +6,17 @@ pub struct UndoResult {
     pub revision: String,
     pub files: bool,
 }
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenameAssetInput {
+    pub path: String,
+    pub name: String,
+}
+#[derive(Serialize)]
+pub struct RenameAssetResult {
+    pub path: String,
+    pub broken_refs: usize,
+}
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Provenance {
     pub tool: String,

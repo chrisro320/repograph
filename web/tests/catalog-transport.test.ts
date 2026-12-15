@@ -23,6 +23,22 @@ test('PATCH sends the loaded revision and only the edited fields; URL encoding p
   assert.deepEqual(JSON.parse(String(request.init.body)), {status:'approved'});
 });
 
+test('asset rename sends its filename and revision once', async t => {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return Response.json({ revision: 'new', item: { path: 'art/new.png', broken_refs: 2 } });
+  });
+  const input = { path: 'art/old.png', name: 'new' };
+  const result = await api.renameAsset(input, 'previous');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, '/api/assets/rename');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(new Headers(calls[0].init.headers).get('If-Match'), 'previous');
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), input);
+  assert.deepEqual(result.item, { path: 'art/new.png', broken_refs: 2 });
+});
+
 test('server conflict is exposed without replaying a catalog write against a newer revision', async t => {
   const http = t.mock.method(globalThis, 'fetch', async () => Response.json({error:{code:'conflict',message:'revision OLD is stale'}}, {status:409}));
   await assert.rejects(api.addPlan({title:'渡口概念圖', target_path:'art/ford.jpg'}, 'OLD'), err => err instanceof RequestError && err.status === 409 && err.code === 'conflict');

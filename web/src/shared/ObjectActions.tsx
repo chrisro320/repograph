@@ -10,6 +10,7 @@ import { Button, Dialog } from '../design/ui';
 import { ContextMenu } from './ContextMenu';
 import { downloadFile } from './contextMenuSupport';
 import { copyCommands, isFileCopyShortcut } from './fileClipboard';
+import { filenameParts, filenameStem, renameObject, requestInlineRename } from './InlineName';
 import { categoryCreatedNotice } from './manageNotice';
 import type { ManageNotice } from './manageNotice';
 import { discardObjects } from './objectDiscard';
@@ -180,8 +181,12 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
       add(command.id, command.label, command.icon, command.select, reason, false, command.key);
     }
   }
+  if (group || asset) add('rename', t.shared.objectActions.renameAction, Pencil, anchor => {
+    const subject = group ? { kind: 'set' as const, id: membership!.id } : { kind: 'asset' as const, path: asset!.path };
+    if (requestInlineRename(subject, anchor)) return;
+    setName(group ? membership!.title : asset!.name); setNameError(false); openForm('rename');
+  }, readOnly, false, 'F2');
   if (group) {
-    add('rename', t.shared.objectActions.renameAction, Pencil, () => { setName(membership!.title); setNameError(false); openForm('rename'); }, readOnly);
     add('dissolve', t.shared.objectActions.dissolveSet, Ungroup, () => void run(async () => ({ ...await api.deleteSet(membership!.id, token!), message: t.shared.objectActions.dissolvedTitle(title) }), 'dissolve', true), readOnly, false, membership?.state === 'proposed' ? 'X' : undefined);
   } else {
     if (asset && onReview) add('review', t.shared.objectActions.reviewDesk, Expand, onReview, undefined, true, 'Space');
@@ -235,20 +240,28 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
         ...await api.moveAssets({ paths: paths(), sets: group ? [membership!.id] : [], category }, token!),
         message: t.shared.objectActions.categoryChanged(title, category ? categoryPath(indexCategories(tree.assets), category) : null, group && membership?.state === 'proposed'),
       }), 'move')} onCreate={createCategory} />}
-    {form === 'rename' && <Dialog title={t.shared.objectActions.renameSet} open onClose={() => { if (!working) setForm(null); }}><form className="set-rename" onSubmit={event => {
+    {form === 'rename' && <Dialog title={group ? t.shared.objectActions.renameSet : t.shared.objectActions.renameAction} open onClose={() => { if (!working) setForm(null); }}><form className="set-rename" onSubmit={event => {
       event.preventDefault();
-      const next = name.trim();
+      const original = group ? membership!.title : asset!.name;
+      const next = group ? name.trim() : filenameStem(name, original);
+      const previous = group ? original.trim() : filenameParts(original).stem;
       if (!next) {
         setNameError(true);
         nameInput.current?.focus();
-      } else if (next === membership?.title.trim()) setForm(null);
+      } else if (next === previous) setForm(null);
       else if (readOnly) setOperationError(readOnly);
-      else void run(async () => ({ ...await api.patchSet(membership!.id, { title: next }, token!), message: t.shared.objectActions.renamedTitle(title, next) }));
-    }}><label className="gallery-field">{t.shared.general.setName}<input autoFocus ref={nameInput} value={name} disabled={working}
+      else void run(async () => {
+        let notice: ManageNotice | undefined;
+        const subject = group ? { kind: 'set' as const, id: membership!.id } : { kind: 'asset' as const, path: asset!.path };
+        const result = await renameObject(subject, original, next, beforeWrite ? (await api.planned()).revision : token!, value => { notice = value; });
+        return { revision: result.revision, message: notice!.message, notice };
+      });
+    }}><label className="gallery-field">{group ? t.shared.general.setName : t.shared.objectActions.renameAction}<input autoFocus ref={nameInput} value={name} disabled={working}
       aria-describedby={nameError || operationError ? nameHint : undefined} aria-invalid={nameError || undefined}
+      onFocus={event => { if (asset) event.currentTarget.setSelectionRange(0, filenameParts(asset.name).stem.length); }}
       onChange={event => { setName(event.target.value); setNameError(false); setOperationError(''); }} /></label>
       {(nameError || operationError) && <p id={nameHint} className="review-warning" role="alert">{nameError ? t.shared.general.enterName : operationError}</p>}
-      <Button type="submit" disabled={working}>{t.shared.objectActions.saveSetName}</Button></form></Dialog>}
+      <Button type="submit" disabled={working}>{t.shared.objectActions.renameAction}</Button></form></Dialog>}
     {form === 'join' && <AddToSet count={count} blocked={readOnly} pending={working} moving={moving} exclude={excluded} initialName={initialName}
       operationError={operationError} onClose={() => setForm(null)} onCreate={next => create(next, setCategory)}
       onAdd={id => run(async () => {

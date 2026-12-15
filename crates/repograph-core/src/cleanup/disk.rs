@@ -27,7 +27,7 @@ pub(super) fn original(p: &str) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn ordinary(root: &Path, settings: &Settings, p: &str) -> Result<()> {
+pub(crate) fn ordinary(root: &Path, settings: &Settings, p: &str) -> Result<()> {
     original(p)?;
     #[cfg(not(target_os = "linux"))]
     let canonical = root.canonicalize()?;

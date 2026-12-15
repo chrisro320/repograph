@@ -28,6 +28,7 @@ pub mod platform;
 mod platform_fs;
 pub mod plugins;
 pub mod refs;
+mod rename;
 pub mod scan;
 pub mod search;
 pub mod sets;
