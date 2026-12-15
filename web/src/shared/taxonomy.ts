@@ -20,6 +20,11 @@ export function indexCategories(nodes: readonly TaxNode[]): CategoryIndex {
   return index;
 }
 
+export function parentCategory(index: CategoryIndex, id: string | null): CategoryCrumb | null {
+  const crumbs = id ? index.get(id) : undefined;
+  return crumbs && crumbs.length > 1 ? crumbs[crumbs.length - 2] : null;
+}
+
 export function categoryPath(index: CategoryIndex, id: string | null) {
   return id === null || id === UNCATEGORIZED ? t.shared.general.uncategorized : index.get(id)?.map(crumb => crumb.label).join(' › ') ?? id;
 }

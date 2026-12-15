@@ -2,8 +2,8 @@ import { number, t } from '../../i18n';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Film, Grid2X2, Image as ImageIcon, Scan, Undo2, Ungroup, ZoomIn, ZoomOut } from 'lucide-react';
-import type { AssetDetail } from '@contract';
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Film, FolderUp, Grid2X2, Image as ImageIcon, Scan, Undo2, Ungroup, ZoomIn, ZoomOut } from 'lucide-react';
+import type { AssetDetail, AssetItem } from '@contract';
 import { thumbUrl } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
 import { Button, Dialog, Empty, ResizeHandle, StatusDot } from '../../design/ui';
@@ -17,7 +17,7 @@ import { MediaPreview } from '../../shared/previews';
 import { prepareImage } from '../../shared/imagePreparation';
 import { fullImageUrl } from '../../shared/imageUrls';
 import { InlineName } from '../../shared/InlineName';
-import { PointerDragOverlay, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
+import { PointerDragOverlay, pointerDropLabel, usePointerDrag, usePointerDrop } from '../../shared/pointerDrag';
 import type { FileReviewProps } from '../../shared/reviewNavigation';
 import { afterMemberRemoval } from '../../shared/reviewNavigation';
 import { href } from '../../routes';
@@ -25,7 +25,7 @@ import { SetThumb } from '../../shared/SetThumb';
 import { SlidingSelection } from '../../shared/SlidingSelection';
 import { shortcutLabel, usesFieldKey } from '../../shared/shortcuts';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
-import { indexCategories } from '../../shared/taxonomy';
+import { categoryPath, indexCategories, parentCategory } from '../../shared/taxonomy';
 import { useVisit } from '../../shared/recentVisits';
 import { SourceLink } from '../../shared/SourceLink';
 import { ObjectActions } from '../../shared/ObjectActions';
@@ -37,8 +37,8 @@ import { copyFiles, isFileCopyShortcut } from '../../shared/fileClipboard';
 import { fileMenu } from '../../shared/fileMenu';
 import { emptyPathSelection, togglePathSelection } from '../../shared/pathSelection';
 import type { PathSelection } from '../../shared/pathSelection';
-import { draggedMemberPaths, removeSetMembers } from '../../shared/setMemberDrag';
-import type { MemberSet } from '../../shared/setMemberDrag';
+import { draggedMemberPaths, liftMembers, removeSetMembers } from '../../shared/setMemberDrag';
+import type { LiftTarget, MemberSet } from '../../shared/setMemberDrag';
 import { clampStage, closeUpZoom, fittedStage, panStage, zoomStage } from './stageZoom';
 import type { StageGeometry, StageView } from './stageZoom';
 import { DownloadOriginal } from './ReviewMedia';
@@ -77,7 +77,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   const imageArea = useRef<HTMLDivElement>(null);
   const dropArea = useRef<HTMLDivElement>(null);
   const { drag: memberDrag, start: startMemberDrag, ghost: memberGhost, cancel: cancelMemberDrag } =
-    usePointerDrag<{ set: MemberSet; paths: string[]; name: string }>();
+    usePointerDrag<{ set?: MemberSet; lift?: LiftTarget; paths: string[]; name: string }>();
   const [memberDraft, setMemberDraft] = useState<(PathSelection & { id: string; revision: string }) | null>(null);
   const previousImage = useRef<{ key: unknown; path?: string }>({ key: undefined });
   const renamedImage = useRef<string | null>(null);
@@ -120,9 +120,14 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   const displayedPath = asset?.path;
   const openPath = displayedPath ?? path;
   const ix = members.findIndex(item => item.path === displayedPath);
-  const memberSelection = memberDraft && set && memberDraft.id === set.id && memberDraft.revision === set.revision
+  const strip = walking ? set && { id: set.id, revision: set.revision } : !inbox && revision ? { id: '', revision } : null;
+  const memberSelection = memberDraft && strip && memberDraft.id === strip.id && memberDraft.revision === strip.revision
     ? memberDraft : { ...emptyPathSelection, anchor: displayedPath ?? null };
-  useLayoutEffect(() => { cancelMemberDrag(); }, [cancelMemberDrag, groupId, set?.revision]);
+  const liftTarget = (item: AssetItem): LiftTarget | null => {
+    const parent = !walking && strip && revision ? parentCategory(categories, item.category) : null;
+    return parent && revision ? { id: parent.id, label: categoryPath(categories, parent.id), revision } : null;
+  };
+  useLayoutEffect(() => { cancelMemberDrag(); }, [cancelMemberDrag, groupId, set?.revision, revision]);
   const shownImage = asset?.kind === 'image' ? original : displayedPath;
   const upcoming = ix < 0 ? [] : [...new Set([1, -1, 2, -2, 3, 4].flatMap(offset => {
     const item = members[walking ? (ix + offset + members.length) % members.length : ix + offset];
@@ -353,7 +358,29 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
   }
   usePointerDrop(dropArea, () => {
     const payload = memberDrag?.payload;
-    if (!payload || !set || locked || !writable || writing.current || payload.set.id !== set.id || payload.set.revision !== set.revision) return;
+    const lift = payload?.lift;
+    if (payload && lift) {
+      if (locked || !writable || writing.current || lift.revision !== revision) return;
+      const route = window.location.hash;
+      writing.current = true; setBusy(true); setError('');
+      void (async () => {
+        try {
+          if (!(await beforeWrite())) return;
+          const lifted = new Set(payload.paths);
+          const current = members.findIndex(item => item.path === openPath);
+          const survivor = lifted.has(openPath) && current >= 0
+            ? [...members.slice(current + 1), ...members.slice(0, current)].find(item => !lifted.has(item.path)) : undefined;
+          const result = await liftMembers(lift, payload.paths, payload.name);
+          onManageAction(result);
+          setMemberDraft(null);
+          if (survivor && window.location.hash === route) navigation.choose(survivor.path);
+        } catch (reason) { setError(errorMessage(reason)); }
+        finally { writing.current = false; setBusy(false); }
+      })();
+      return;
+    }
+    if (!payload?.set || !set || locked || !writable || writing.current || payload.set.id !== set.id || payload.set.revision !== set.revision) return;
+    const source = payload.set;
     const route = window.location.hash;
     writing.current = true; setBusy(true); setError('');
     void (async () => {
@@ -371,7 +398,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
           }
         }
         if (window.location.hash !== route) return;
-        const result = await removeSetMembers(payload.set, payload.paths, payload.name);
+        const result = await removeSetMembers(source, payload.paths, payload.name);
         onManageAction(result);
         setMemberDraft(null);
         if (window.location.hash === route) next?.();
@@ -490,7 +517,9 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
               onClick={() => onClose(() => openAssistant([asset.path]))}>{t.review.askTheAssistant}</AssistantAction>}
           </div></header>
         <div className="bench-canvas" ref={dropArea} data-ground={ground} data-pointer-zone="" data-pointer-drop={memberDrag ? 'remove' : undefined}>
-          {memberDrag && <div className="bench-member-drop" role="status" data-pointer-feedback><Ungroup size={16} aria-hidden="true" />{t.shared.objectActions.dropRemoveFromSet}</div>}
+          {memberDrag && <div className="bench-member-drop" role="status" data-pointer-feedback>{memberDrag.payload.lift
+            ? <><FolderUp size={16} aria-hidden="true" />{pointerDropLabel({ action: 'rehome', target: memberDrag.payload.lift.label, count: memberDrag.payload.paths.length })}</>
+            : <><Ungroup size={16} aria-hidden="true" />{t.shared.objectActions.dropRemoveFromSet}</>}</div>}
           <div className="bench-image-area" ref={imageArea} inert={showContact} onErrorCapture={() => setFailed(src ?? null)}
             data-zoomable={zoomable || undefined} data-zoomed={zoomed || undefined} data-panning={zoomed && panning || undefined} data-zoom-ease={staged?.eased || undefined}
             style={zoomed ? { '--zoom': view.zoom, '--zoom-x': view.zoom * view.x, '--zoom-y': view.zoom * view.y } as CSSProperties : undefined}
@@ -524,28 +553,31 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
           {set && compareFirst && compareSecond && <ComparisonTrigger key={set.id} className="bench-compare" items={comparison} initial={[compareFirst, compareSecond]} disabled={transitioning} />}</div>
           <SlidingSelection className="bench-frames" options={'button[aria-current="true"]'} reflow=":scope > button" aria-label={walking ? t.review.setAssetThumbnails : inbox ? t.review.nearbyTaskThumbnails : t.review.nearbyAssetThumbnails} scrollSelection>{members.map(item => <button type="button" key={item.path}
             data-file-path={item.path} data-file-open={item.path !== asset?.path || undefined}
-            data-picked={walking && memberSelection.paths.has(item.path) || undefined}
+            data-picked={strip && memberSelection.paths.has(item.path) || undefined}
             data-dragging={memberDrag?.payload.paths.includes(item.path) || undefined}
-            data-pointer-source={!!walking && !!set && writable && !locked || undefined}
-            aria-current={item.path === asset?.path ? 'true' : undefined} aria-pressed={walking && set ? memberSelection.paths.has(item.path) : undefined} disabled={locked}
+            data-pointer-source={writable && !locked && (walking ? !!set : !!liftTarget(item)) || undefined}
+            aria-current={item.path === asset?.path ? 'true' : undefined} aria-pressed={strip ? memberSelection.paths.has(item.path) : undefined} disabled={locked}
             aria-label={t.review.viewAsset(item.name)} title={item.name}
             onPointerDown={event => {
-              if (!walking || !set || !writable || locked) return;
+              if (!writable || locked) return;
+              const lift = walking ? null : liftTarget(item);
+              const target = walking ? set && { set } : lift && { lift };
+              if (!target) return;
               startMemberDrag(event, () => {
-                const paths = draggedMemberPaths(item.path, set.items, memberSelection.paths);
-                return { payload: { set, paths, name: item.name }, count: paths.length,
+                const paths = draggedMemberPaths(item.path, members, memberSelection.paths);
+                return { payload: { ...target, paths, name: item.name }, count: paths.length,
                   preview: <div className="member-drag-preview"><SetThumb item={item} kind={item.kind} /><strong>{item.name}</strong></div> };
               });
             }}
             onClick={event => {
-              if (walking && set && !event.altKey && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+              if (strip && !event.altKey && (event.ctrlKey || event.metaKey || event.shiftKey)) {
                 const index = members.findIndex(member => member.path === item.path);
-                if (index >= 0) setMemberDraft({ ...togglePathSelection(memberSelection, members, index, event.shiftKey), id: set.id, revision: set.revision });
+                if (index >= 0) setMemberDraft({ ...togglePathSelection(memberSelection, members, index, event.shiftKey), ...strip });
               } else choose(item.path, walking && set ? set.id : undefined);
             }}>
             <SetThumb item={item} kind={item.kind} /><span className="bench-caption">{captions.get(item.path)}</span>
             <span className="member-fullname" aria-hidden="true">{item.name}</span>
-            {walking && memberSelection.paths.has(item.path) && <span className="bench-frame-check" aria-hidden="true"><Check size={14} strokeWidth={2.5} /></span>}</button>)}</SlidingSelection></footer>
+            {strip && memberSelection.paths.has(item.path) && <span className="bench-frame-check" aria-hidden="true"><Check size={14} strokeWidth={2.5} /></span>}</button>)}</SlidingSelection></footer>
       </div>
       <aside className="bench-rail asset-review" aria-label={t.review.reviewInformation}>
         <ResizeHandle edge="start" property="--bench-rail" storageKey="repograph.bench-rail-width" min={260} max={590} reserve={460} label={t.review.resizeReviewInformationPanel} />

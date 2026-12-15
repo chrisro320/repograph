@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { PointerEvent } from 'react';
 import { Check, ChevronRight, Folder, FolderOpen, Minus } from 'lucide-react';
 import type { AssetItem, CoverPreview, TaxNode } from '@contract';
 import type { AssetQuery } from '../../api';
@@ -70,6 +71,7 @@ interface FolderSelection {
   picked: (node: TaxNode) => boolean | 'mixed';
   toggle: (node: TaxNode) => void;
   toggleMember?: (item: AssetItem, items: readonly AssetItem[], range: boolean) => void;
+  dragMember?: (event: PointerEvent<HTMLElement>, item: AssetItem, items: readonly AssetItem[]) => void;
   marquee?: {
     subscribe: (listener: () => void) => () => void;
     snapshot: () => number;
@@ -171,6 +173,7 @@ function ExpandedFolder({ node, params, query, hover, hoverEnabled, memberHref, 
       active: selection.active, picked: selection.picked(node), disabled: selection.disabled,
       toggle: () => { if (node.count) selection.toggle(node); },
       toggleMember: (item, members, range) => selection.toggleMember?.(item, members, range),
+      dragMember: selection.dragMember,
       toggleFolder: id => { const child = node.children.find(entry => entry.id === id); if (child?.count) selection.toggle(child); },
     } : undefined}
     ready={!direct || resource.state === 'error' || !!first && (folders.length > 0 || first.total > 0)}

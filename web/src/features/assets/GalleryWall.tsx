@@ -2,7 +2,7 @@ import { t } from '../../i18n';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
 import { SlidingSelection } from '../../shared/SlidingSelection';
-import { Box, Check, Images, Layers3, Minus, SearchX, Ungroup } from 'lucide-react';
+import { Box, Check, FolderUp, Images, Layers3, Minus, SearchX, Ungroup } from 'lucide-react';
 import type { AssetItem, PlannedItem, ReviewField, SetRef, TaxNode } from '@contract';
 import { assetPageSize, errorMessage, useAssetWindow, useMeta, useRead } from '../../api/hooks';
 import type { AssetPageRead, CatalogPage } from '../../api/hooks';
@@ -15,9 +15,9 @@ import { Failure } from '../../shared/ui';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { href, parseHash } from '../../routes';
 import type { CategoryIndex } from '../../shared/taxonomy';
-import { categoryMatches, UNCATEGORIZED } from '../../shared/taxonomy';
+import { categoryMatches, categoryPath, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
-import { usePointerDrop } from '../../shared/pointerDrag';
+import { pointerDropLabel, usePointerDrop } from '../../shared/pointerDrag';
 import type { StartPointerDrag } from '../../shared/pointerDrag';
 import { SetThumb } from '../../shared/SetThumb';
 import { cardContext, resolveAssetContextTarget, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
@@ -684,7 +684,15 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   }), [assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset, toggleSet, toggleMember, onManageAction]);
   const writable = readonlyReason === null;
   const assetDragging = drag?.kind === 'assets' ? drag : null;
-  const memberDragging = assetDragging?.memberSet ? assetDragging : null;
+  const memberDragging = assetDragging?.memberSet || assetDragging?.memberFolder ? assetDragging : null;
+  const folderHome = folders?.onDropAssets && query.category?.length === 1 && categories.has(query.category[0]) ? query.category[0] : null;
+  const dragFolderMember = writable && revision && folderHome ? (event: PointerEvent<HTMLElement>, item: AssetItem, allItems: readonly AssetItem[]) => startDrag(event, () => {
+    const selectedPaths = draggedMemberPaths(item.path, allItems, state.draft?.paths ?? noPaths);
+    return { payload: { kind: 'assets', ...buildMovePayload({ paths: selectedPaths, singleLabel: item.name,
+      sourceOfPath: path => allItems.find(member => member.path === path)?.category ?? UNCATEGORIZED }),
+      fromSelection: !!state.draft?.paths.has(item.path), memberFolder: { id: folderHome, label: categoryPath(categories, folderHome) } },
+      count: selectedPaths.length, preview: <div className="member-drag-preview"><SetThumb item={item} kind={item.kind} /><strong>{item.name}</strong></div> };
+  }) : undefined;
   useLayoutEffect(() => {
     const node = scroller.current;
     if (!node || !memberDragging) return;
@@ -693,6 +701,13 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     return () => { node.removeAttribute('data-pointer-drop'); node.removeAttribute('data-pointer-zone'); };
   }, [memberDragging]);
   usePointerDrop(scroller, () => {
+    const home = memberDragging?.memberFolder;
+    if (memberDragging && home) {
+      if (!writable || removingMember.current || !folders?.onDropAssets) return;
+      removingMember.current = true;
+      void folders.onDropAssets(home.id, memberDragging).finally(() => { removingMember.current = false; });
+      return;
+    }
     const source = memberDragging?.memberSet;
     if (!source || !memberDragging || !writable || revision !== source.revision || removingMember.current) return;
     removingMember.current = true;
@@ -913,10 +928,13 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     {backgroundMenu && <ContextMenu label={t.assets.wall.gallery} x={backgroundMenu.x} y={backgroundMenu.y} testId="gallery"
       items={backgroundActions} onClose={restore => { setBackgroundMenu(null); if (restore) backgroundMenu.trigger.focus({ preventScroll: true }); }} />}
     <GalleryScroller scroller={scroller}>
-      {memberDragging && <div className="gallery-member-drop"><span role="status" data-pointer-feedback><Ungroup size={16} aria-hidden="true" />{t.shared.objectActions.dropRemoveFromSet}</span></div>}
+      {memberDragging && <div className="gallery-member-drop"><span role="status" data-pointer-feedback>{memberDragging.memberFolder
+        ? <><FolderUp size={16} aria-hidden="true" />{pointerDropLabel({ action: 'rehome', target: memberDragging.memberFolder.label, count: memberDragging.count })}</>
+        : <><Ungroup size={16} aria-hidden="true" />{t.shared.objectActions.dropRemoveFromSet}</>}</span></div>}
       <div className="gallery-folder-region" ref={folderRegion}>
         {folders && <GalleryFolders key={filterKey} {...folders} drag={drag} query={query} hoverEnabled={hoverEnabled}
-          selection={{ active: selecting, disabled: selectionLocked, picked: folderPicked, toggle: toggleFolder, toggleMember, marquee: folderMarquee }}
+          selection={{ active: selecting, disabled: selectionLocked, picked: folderPicked, toggle: toggleFolder, toggleMember, marquee: folderMarquee,
+            dragMember: selectionLocked ? undefined : dragFolderMember }}
           memberHref={assetUrl} rememberOrigin={rememberOrigin} openAsset={(item, location, release) => open(item, null, location, release)} />}
       </div>
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label={t.assets.wall.loadingAssets} />)}

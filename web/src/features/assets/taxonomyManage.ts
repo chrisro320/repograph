@@ -12,6 +12,7 @@ export interface AssetDragPayload {
   singleLabel?: string;
   setSize?: number;
   memberSet?: { id: string; title: string; revision: string; size: number };
+  memberFolder?: { id: string; label: string };
   sourceCategories: string[];
 }
 
