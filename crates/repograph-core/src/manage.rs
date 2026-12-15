@@ -85,10 +85,12 @@ pub fn move_selection(
             .ok_or_else(|| invalid(crate::tr!("manage.set_missing", id = id)))?;
         let confirmed = set.info.state == SetState::Proposed
             && sets::confirm_members(repo, &mut c.assets, set, &now)?;
-        if set.info.category == *dest && !confirmed {
+        let placed = set.info.category != *dest;
+        set.info.category.clone_from(dest);
+        let followed = sets::members_follow(&mut c.assets, set, &now);
+        if !(placed || confirmed || followed) {
             continue;
         }
-        set.info.category.clone_from(dest);
         set.info.updated_at.clone_from(&now);
         moved += 1;
     }

@@ -140,7 +140,7 @@ async fn reparent_and_delete_follow_the_subtree_without_reformatting_the_project
 }
 
 #[tokio::test]
-async fn move_confirms_a_proposal_and_clears_member_suggestions_not_file_categories() {
+async fn move_confirms_a_proposal_and_members_follow_the_set() {
     let f = Fixture::new().await;
     let out = f
         .api(
@@ -156,11 +156,44 @@ async fn move_confirms_a_proposal_and_clears_member_suggestions_not_file_categor
     assert_eq!(set["state"], "confirmed");
     assert_eq!(set["category"], "dest");
     assert!(c["assets"]["one.png"]["suggestion"].is_null());
-    assert_eq!(c["assets"]["one.png"]["category"], "old/leaf");
+    assert!(c["assets"]["one.png"]["category"].is_null());
     let loose = &c["assets"]["loose.png"];
     assert_eq!(loose["category_source"], "human");
     assert_eq!(loose["category"], "dest");
     assert!(loose["suggestion"].is_null());
+    for path in ["one.png", "two.png"] {
+        let detail = f.api("GET", &format!("/api/asset?path={path}"), Value::Null, 200).await;
+        assert_eq!(detail["category"], "dest");
+        assert_eq!(detail["category_source"], "set");
+    }
+    let listed = f.api("GET", "/api/assets?category=dest&sets=collapse", Value::Null, 200).await;
+    assert!(listed["items"].as_array().unwrap().iter().any(|item| item["set"]["id"] == "set-abcd1234"));
+    let elsewhere = f.api("GET", "/api/assets?category=old%2Fleaf&sets=collapse", Value::Null, 200).await;
+    assert!(!elsewhere["items"].as_array().unwrap().iter().any(|item| item["set"]["id"] == "set-abcd1234"));
+    let again = f
+        .api("POST", "/api/assets/move", json!({"category":"dest", "sets":["set-abcd1234"]}), 200)
+        .await;
+    assert_eq!(again["item"]["moved"], 0);
+}
+
+#[tokio::test]
+async fn moving_a_confirmed_set_again_pulls_members_that_kept_their_own_category() {
+    let f = Fixture::new().await;
+    f.api("POST", "/api/assets/move", json!({"category":"dest", "sets":["set-abcd1234"]}), 200).await;
+    f.api("POST", "/api/assets/move", json!({"category":"old", "paths":["one.png"]}), 200).await;
+    assert_eq!(f.disk()["assets"]["one.png"]["category"], "old");
+    let out = f
+        .api("POST", "/api/assets/move", json!({"category":"dest", "sets":["set-abcd1234"]}), 200)
+        .await;
+    assert_eq!(out["item"]["moved"], 1);
+    assert!(f.disk()["assets"]["one.png"]["category"].is_null());
+    let renamed = f
+        .api("PATCH", "/api/set?id=set-abcd1234", json!({"category":"old"}), 200)
+        .await;
+    assert!(renamed["revision"].is_string());
+    let detail = f.api("GET", "/api/asset?path=one.png", Value::Null, 200).await;
+    assert_eq!(detail["category"], "old");
+    assert_eq!(detail["category_source"], "set");
 }
 
 #[tokio::test]

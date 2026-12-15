@@ -155,6 +155,25 @@ pub(super) fn track_member_hash(
     }
     Ok(false)
 }
+pub(crate) fn members_follow(assets: &mut BTreeMap<String, AssetMeta>, set: &AssetSet, now: &str) -> bool {
+    if set.info.state != SetState::Confirmed {
+        return false;
+    }
+    let mut changed = false;
+    for path in &set.members {
+        let Some(m) = assets.get_mut(path) else {
+            continue;
+        };
+        let category = m.category.take().is_some();
+        let source = m.category_source.take().is_some();
+        let suggestion = m.suggestion.take().is_some();
+        if category || source || suggestion {
+            now.clone_into(&mut m.updated_at);
+            changed = true;
+        }
+    }
+    changed
+}
 pub fn create(repo: &Repo, c: &mut CatalogFile, input: &SetCreateInput) -> Result<Edit<String>> {
     let roles = BTreeMap::new();
     check_input(repo, input, &roles, &HashSet::new(), false, 1)?;
@@ -353,6 +372,9 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
     set.members.extend(add.into_iter().map(str::to_owned));
     changed |= patch.title.apply(&mut set.info.title);
     changed |= patch.category.apply(&mut set.info.category);
+    if matches!(patch.category, Change::Set(_)) {
+        changed |= members_follow(&mut c.assets, set, &now);
+    }
     changed |= patch.note.apply(&mut set.info.note);
     changed |= patch.cover.apply(&mut set.cover);
     for (path, role) in &patch.roles {
