@@ -1,6 +1,6 @@
 {
   "name": "repograph-web",
-  "version": "0.2.16",
+  "version": "0.2.17",
   "private": true,
   "license": "MIT OR Apache-2.0",
   "type": "module",
