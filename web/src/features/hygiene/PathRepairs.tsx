@@ -15,17 +15,28 @@ import './repairs.css';
 
 function filename(path: string) { return path.slice(path.lastIndexOf('/') + 1); }
 function parent(path: string) { return path.slice(0, Math.max(0, path.lastIndexOf('/'))); }
+const occurrence = ({ from: path, line, col, raw }: BrokenRef) => ({ path, line, col, raw });
 
 export function Relink({ link, expanded, toggle }: { link: BrokenRef; expanded: boolean; toggle: () => void }) {
-  const { writable, enabled, busy } = useRadarRepairs();
+  const { writable, enabled, busy, cause, repair } = useRadarRepairs();
   const trigger = useRef<HTMLButtonElement>(null);
   if (!writable || !relinkable(link)) return null;
+  const found = cause(link);
+  const target = found?.kind === 'renamed' && found.new_path ? found.new_path : null;
+  const pickerLabel = expanded ? t.common.cancel : target ? t.hygiene.text.chooseAnotherTarget : t.hygiene.text.relink;
   return <>
-    <button type="button" ref={trigger} className="button quiet radar-relink" disabled={busy || (!expanded && !enabled)} aria-expanded={expanded}
-      aria-label={`${t.hygiene.text.relink} · ${link.raw}:${link.line}`} onClick={toggle}>
-      {expanded ? <X size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
-      {expanded ? t.common.cancel : t.hygiene.text.relink}
-    </button>
+    <div className="radar-relink-actions">
+      {target && <button type="button" className="button primary radar-relink-direct" data-direct-relink={target} disabled={busy || !enabled}
+        title={`${t.hygiene.text.relinkTo} ${target}`} aria-label={`${t.hygiene.text.relinkTo} ${target} · ${link.raw}:${link.line}`}
+        onClick={async () => { if (await repair({ kind: 'broken', ...occurrence(link), new_path: target }) && expanded) toggle(); }}>
+        <Link2 size={16} aria-hidden="true" /><span>{t.hygiene.text.relinkTo}</span><code dir="rtl"><bdi dir="ltr">{target}</bdi></code>
+      </button>}
+      <button type="button" ref={trigger} className="button quiet radar-relink" disabled={busy || (!expanded && !enabled)} aria-expanded={expanded}
+        aria-label={`${pickerLabel} · ${link.raw}:${link.line}`} onClick={toggle}>
+        {expanded ? <X size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
+        {pickerLabel}
+      </button>
+    </div>
     {expanded && <TargetPicker link={link} close={() => { toggle(); trigger.current?.focus(); }} />}
   </>;
 }
@@ -82,7 +93,6 @@ function TargetPicker({ link, close }: { link: BrokenRef; close: () => void }) {
 }
 
 const unlinkable = (link: BrokenRef, cause: LinkCause | undefined) => relinkable(link) && link.kind === 'md_link' && cause?.kind === 'gone' && !!cause.commit;
-const occurrence = ({ from: path, line, col, raw }: BrokenRef) => ({ path, line, col, raw });
 
 export function LinkCauseNote({ link, cause }: { link: BrokenRef; cause: LinkCause }) {
   const { writable, enabled, busy, repair } = useRadarRepairs();

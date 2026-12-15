@@ -1,7 +1,7 @@
 use super::catalog::body;
 use crate::{changes, error::{Fault, bad, classify, ok}, plugins::runtime::{Link, Outcome, Session, TurnEvent, TurnImage}, state::{App, Generation}, topics::{IMAGE_BYTES, Topics, image_kind}};
 use anyhow::Result;
-use axum::{body::{Body, Bytes}, extract::{Path, State}, http::{StatusCode, header}, response::{IntoResponse, Response}};
+use axum::{body::{Body, Bytes}, extract::{Path, Query, State}, http::{StatusCode, header}, response::{IntoResponse, Response}};
 use base64::Engine;
 use repograph_core::{api::FileKind, context::focus::{Focus, MAX_FOCUS, resolve}};
 use serde::{Deserialize, Serialize};
@@ -55,12 +55,31 @@ pub(crate) async fn rename_topic(State(app): State<App>, Path(id): Path<String>,
     }.await)
 }
 
-pub(crate) async fn delete_topic(State(app): State<App>, Path(id): Path<String>) -> Response {
+#[derive(Deserialize)]
+pub(crate) struct TopicOperation { operation: Option<String> }
+
+pub(crate) async fn delete_topic(State(app): State<App>, Path(id): Path<String>, Query(query): Query<TopicOperation>) -> Response {
     reply(async {
-        let topic = { let id = id.clone(); store(&app, move |topics| topics.get(&id)).await? };
-        app.0.sessions.close_topic(&topic.id).await;
-        store(&app, move |topics| topics.delete(&id)).await?;
-        Ok(ok(&json!({"id": topic.id, "deleted": true})))
+        let deletable = {
+            let id = id.clone();
+            let operation = query.operation.clone();
+            store(&app, move |topics| topics.deletable(&id, operation.as_deref())).await?
+        };
+        if !deletable { return Ok(ok(&json!({"id": id, "deleted": false}))); }
+        app.0.sessions.close_topic(&id).await;
+        let deleted = {
+            let id = id.clone();
+            store(&app, move |topics| topics.delete(&id, query.operation.as_deref())).await?
+        };
+        Ok(ok(&json!({"id": id, "deleted": deleted})))
+    }.await)
+}
+
+pub(crate) async fn restore_topic(State(app): State<App>, Path(id): Path<String>, Query(query): Query<TopicOperation>) -> Response {
+    reply(async {
+        let target = id.clone();
+        store(&app, move |topics| topics.restore(&target, query.operation.as_deref())).await?;
+        Ok(ok(&json!({"id": id, "restored": true})))
     }.await)
 }
 

@@ -40,6 +40,24 @@ struct Step {
     after_config: Option<Arc<str>>,
     after_revision: String,
     unit: Option<Box<crate::units::MovedUnit>>,
+    trash_batch: Option<String>,
+}
+
+pub(crate) struct DiscardCheckpoint {
+    config: Option<Arc<str>>,
+    revision: String,
+}
+
+pub struct DiscardUndo {
+    pub batch_id: String,
+    checkpoint: DiscardCheckpoint,
+}
+
+pub struct CatalogUndoResult<T> {
+    pub revision: String,
+    pub prepared: Option<T>,
+    pub moved_unit: bool,
+    pub discard: Option<DiscardUndo>,
 }
 
 struct Target {
@@ -190,6 +208,7 @@ impl UndoHistory {
             after_config,
             after_revision: after_revision.into(),
             unit: None,
+            trash_batch: None,
         });
     }
 
@@ -206,6 +225,7 @@ impl UndoHistory {
             config,
             after_revision: after_revision.into(),
             unit: Some(Box::new(unit)),
+            trash_batch: None,
             tag: None,
         });
     }
@@ -224,7 +244,34 @@ impl UndoHistory {
 }
 
 impl CatalogStore {
-    pub fn undo<T>(&self, expected: Option<&str>, prepare: impl FnOnce(&str) -> Result<T>) -> Result<(String, Option<T>, bool)> {
+    pub(crate) fn discard_checkpoint(&self, dir: &File) -> Result<Option<DiscardCheckpoint>> {
+        self.history.as_ref().map(|history| {
+            Ok(DiscardCheckpoint {
+                config: history.text()?,
+                revision: self.bytes_at(dir)?.as_deref().map_or_else(|| "empty".into(), revision),
+            })
+        }).transpose()
+    }
+
+    pub(crate) fn record_discard(&self, checkpoint: Option<DiscardCheckpoint>, batch_id: String) {
+        if let (Some(history), Some(checkpoint)) = (&self.history, checkpoint) {
+            history.push(Step {
+                tag: None,
+                catalog: CatalogUndo::Unchanged,
+                after_config: checkpoint.config.clone(),
+                config: checkpoint.config,
+                after_revision: checkpoint.revision,
+                unit: None,
+                trash_batch: Some(batch_id),
+            });
+        }
+    }
+
+    pub fn reinstate_discard(&self, discard: DiscardUndo) {
+        self.record_discard(Some(discard.checkpoint), discard.batch_id);
+    }
+
+    pub fn undo<T>(&self, expected: Option<&str>, prepare: impl FnOnce(&str) -> Result<T>) -> Result<CatalogUndoResult<T>> {
         let history = self
             .history
             .as_ref()
@@ -281,13 +328,20 @@ impl CatalogStore {
             }
         };
         let moved_unit = step.unit.is_some();
+        let discard = step.trash_batch.as_ref().map(|batch_id| DiscardUndo {
+            batch_id: batch_id.clone(),
+            checkpoint: DiscardCheckpoint {
+                config: step.config.clone(),
+                revision: step.after_revision.clone(),
+            },
+        });
         if let Some(unit) = &step.unit {
             unit.undo(restore_catalog)?;
         } else {
             history.commit_pair(config, restore_catalog)?;
         }
         steps.pop_back();
-        Ok((restored, prepared, moved_unit))
+        Ok(CatalogUndoResult { revision: restored, prepared, moved_unit, discard })
     }
 }
 

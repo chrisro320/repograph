@@ -2,13 +2,15 @@ import type { CleanupCandidate, CleanupSkip, RestoreResult, TrashBatch, TrashIte
 import { RequestError } from '../client';
 import type { Client } from '../client';
 import { assetMeta } from '../../../mock/catalog';
+import { t } from '../../i18n';
 import { candidate, duplicateIndex } from './assetFacts';
 import { cleanupSample as sample } from '../../../mock/scenarios';
 import { entries } from './catalog';
-import { missing, nodes, originalNodes, setFileSource, sourceOf } from './files';
+import { assets, fileEdits, missing, nodes, originalNodes, setFileSource, sourceOf } from './files';
 import { requireWritable, scanAfterMove, waitForScan } from './jobs';
 import { comparePath } from './order';
 import { cleanupRace, scenario } from './scenario';
+import { registerUndoSource, runUndoable } from './undo';
 
 interface Batch {
   id: string;
@@ -50,17 +52,51 @@ if (scenario === 'cleanup') {
 }
 let externalEditPending = cleanupRace === 'changed';
 
+registerUndoSource({
+  capture: () => ({ files: new Map(fileEdits), batches: new Set(batches.keys()) }),
+  validate: (snapshot, operation) => {
+    if (operation !== 'discard') return;
+    const saved = snapshot as { files: Map<string, string | null>; batches: Set<string> };
+    const created = [...batches.values()].filter(batch => !saved.batches.has(batch.id));
+    if (created.length !== 1 || created[0].items.some(item => [item.path, ...item.sidecars].some(path => !created[0].files.has(path) || nodes.has(path)))) {
+      throw new RequestError(409, 'conflict', t.errors.expiredUndo);
+    }
+  },
+  restore: (snapshot, operation) => {
+    if (operation !== 'discard') return;
+    const saved = snapshot as { files: Map<string, string | null>; batches: Set<string> };
+    const batch = [...batches.values()].find(candidate => !saved.batches.has(candidate.id))!;
+    for (const path of batch.files.keys()) {
+      const source = saved.files.has(path) ? saved.files.get(path)! : path;
+      setFileSource(path, source);
+    }
+    batches.delete(batch.id);
+    scanAfterMove();
+  },
+});
+
 function recycle(accepted: CleanupCandidate[], skipped: CleanupSkip[], reason: string) {
-  scanAfterMove();
   if (!accepted.length) return { batch: null, skipped };
   const now = new Date().toISOString();
   const prefix = `tr-${now.slice(0, 10).replaceAll('-', '')}-${now.slice(11, 19).replaceAll(':', '')}-`;
   let id: string;
   do { id = prefix + crypto.getRandomValues(new Uint16Array(1))[0].toString(16).padStart(4, '0'); } while (batches.has(id));
-  return { batch: manifest(move(accepted, reason, now, id)), skipped };
+  const batch = manifest(move(accepted, reason, now, id));
+  scanAfterMove();
+  return { batch, skipped };
 }
 
-export const cleanupMethods: Pick<Client, 'cleanupPlan' | 'applyCleanup' | 'deduplicate' | 'trash' | 'restoreTrash' | 'purgeTrash'> = {
+export const cleanupMethods: Pick<Client, 'cleanupPlan' | 'applyCleanup' | 'discard' | 'deduplicate' | 'trash' | 'restoreTrash' | 'purgeTrash'> = {
+  discard: async ({ paths, reason }) => {
+    requireWritable();
+    const accepted: CleanupCandidate[] = [], skipped: CleanupSkip[] = [];
+    for (const path of new Set(paths)) {
+      if (nodes.get(path)?.type !== 'file' || !assets.has(path)) skipped.push({ path, reason: 'missing' });
+      else accepted.push(candidate(path, entries.get(path) ?? assetMeta()));
+    }
+    if (!accepted.length) return { batch: null, skipped };
+    return runUndoable(() => recycle(accepted, skipped, reason ?? ''), true, 'discard');
+  },
   deduplicate: async ({ hash, keep, paths }) => {
     requireWritable();
     const group = duplicateIndex().byPath.get(keep);
@@ -137,6 +173,7 @@ export const cleanupMethods: Pick<Client, 'cleanupPlan' | 'applyCleanup' | 'dedu
         result.restored.push(path);
       }
     }
+    if (batch.items.every(item => batch.restored.has(item.path))) batches.delete(batch.id);
     scanAfterMove();
     return result;
   },

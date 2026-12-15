@@ -25,7 +25,6 @@ import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { indexCategories } from '../../shared/taxonomy';
 import { useVisit } from '../../shared/recentVisits';
 import { SourceLink } from '../../shared/SourceLink';
-import { SelectionOutcome } from '../../shared/SelectionOutcome';
 import { ObjectActions } from '../../shared/ObjectActions';
 import { cancelSharedMediaFlight, launchSharedClose, launchSharedOpen, snapshotStageImage, takeSharedMediaOrigin } from '../../shared/sharedMediaTransition';
 import { ContextMenu } from '../../shared/ContextMenu';
@@ -352,7 +351,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     if (!dialog || (event.target === document.body ? Array.from(document.querySelectorAll('dialog[open]')).at(-1) : event.target.closest('dialog')) !== dialog) return;
     const key = event.key.toLowerCase();
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === 'z') {
-      event.preventDefault(); if (!locked && writable && !event.repeat && (notice?.undoable || !round && !notice?.basket)) beforeWrite(onUndo); return;
+      event.preventDefault(); if (!locked && writable && !event.repeat && (notice?.undoable || !round)) beforeWrite(onUndo); return;
     }
     if (zoomable && !event.altKey && !event.ctrlKey && !event.metaKey && ['+', '=', '-', '0'].includes(key)) {
       event.preventDefault();
@@ -492,6 +491,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
                   shortcuts={!showContact && !groupActions} onNotice={onManageAction} onBusy={setBusy}
                   onOpenSet={id => beforeWrite(() => { if (id === groupId) setScope({ id, group: true }); else onOpenSet(id); })}
                   beforeChange={async (kind, dissolves) => {
+                    if (kind === 'discard') return (await navigation.find(1).catch(() => null)) ?? (() => onClose());
                     if (kind === 'remove') return afterMemberRemoval(navigation, dissolves, onDetach, () => onClose());
                     if (kind === 'move' && inbox?.kind === 'suggestion') return inbox.afterDecision();
                   }}
@@ -514,7 +514,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
                     if (showContact) closeContact();
                     setScope({ id: groupId, group: false });
                   }
-                }} onBusy={setBusy} onClose={onDetach ?? (() => onClose())}
+                }} onBusy={setBusy} onClose={onDetach ?? (() => onClose())} onDiscard={() => onClose()}
                 moveShortcutBlocked={showContact} onManageAction={onManageAction} findNext={() => navigation.findNextSet(groupId)}
                 noNext={() => setEnd(groupId)} settle={inbox?.kind === 'set' && set ? write => inbox.settle({ id: set.id, kind: 'set', title: set.title }, write) : undefined} />}
             </div>}
@@ -533,7 +533,6 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
             <span role={error || notice?.tone === 'error' ? 'alert' : 'status'} title={receipt}>{receipt || (end === groupId ? t.review.lastSetReached : dirty ? t.review.reviewDetailsHaveUnsavedChanges : '')}</span>
             <Button className="quiet" disabled={locked || !writable || !notice?.undoable} title={t.review.undoShortcut(shortcutLabel('Z'))} onClick={() => beforeWrite(onUndo)}><Undo2 size={14} />{t.common.undo}</Button>
             {notice?.queueHref && <a className="bench-queue-link" href={notice.queueHref}>{notice.queueLabel ?? t.review.goToReview}<ArrowRight size={14} /></a>}
-            {notice?.basket && <SelectionOutcome outcome={notice.basket} />}
           </div>
           <p className="bench-hint">{inbox && !roundComplete && <span><kbd>↑</kbd> <kbd>↓</kbd> {t.review.switchTask}</span>}<span><kbd>Esc</kbd> {zoomed ? t.review.fitToWindow : round ? t.review.returnToInbox : quickLook ? t.review.returnToGallery : t.review.returnToFilePage}</span><span><kbd>?</kbd> {t.review.allShortcuts}</span></p>
         </footer>

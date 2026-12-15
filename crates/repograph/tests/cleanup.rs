@@ -64,6 +64,18 @@ fn cleanup_dry_run_requires_yes_then_trash_cli_restores_and_purges() {
     );
     assert_eq!(fs::read(root.join("lab/tile.png")).unwrap(), b"tile");
     assert!(
+        ok(root, &cat, &["trash", "list", "--json"])["batches"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let batch = ok(
+        root,
+        &cat,
+        &["cleanup", "apply", "--yes", "--reason", "cli", "--json"],
+    );
+    let id = batch["batch"]["id"].as_str().unwrap();
+    assert!(
         !run(root, &cat, &["trash", "purge", id, "--confirm", "wrong"])
             .status
             .success()
@@ -82,4 +94,5 @@ fn cleanup_dry_run_requires_yes_then_trash_cli_restores_and_purges() {
             .unwrap()
             .is_empty()
     );
+    assert!(!root.join("lab/tile.png").exists());
 }

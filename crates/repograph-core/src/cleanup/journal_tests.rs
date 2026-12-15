@@ -41,7 +41,7 @@ fn partial_apply_journals_only_stranded_files_and_restores_them_without_overwrit
             restored: vec![],
             bytes: 15,
         };
-        let err = store::write(root, &catalog, |trash, _, log| {
+        let err = store::write(root, &catalog, |trash, _, log, _| {
             journal::execute(trash, batch, log, |tx, files, batch| {
                 let disk: TrashBatch = serde_json::from_slice(&fs::read(
                     root.join(".repograph/trash")

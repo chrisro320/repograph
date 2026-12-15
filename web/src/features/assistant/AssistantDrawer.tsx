@@ -17,7 +17,7 @@ import { finishSharedMediaCovering, sharedMediaCovering } from '../../shared/sha
 import type { Message } from '../../shared/assistantStore';
 import { streamingMarkdown } from '../../shared/assistantMessages';
 import {
-  addImages, attachGallerySelection, choose, closeAssistant, configure, deleteTopic, detach, detachFocus, dismissNotice, newTopic, removeImage, renameTopic, selectTopic, send, stop, syncGallerySelection, useAssistant,
+  addImages, attachGallerySelection, choose, closeAssistant, configure, deleteTopic, detach, detachFocus, dismissDeletedTopic, dismissNotice, newTopic, removeImage, renameTopic, restoreDeletedTopic, selectTopic, send, stop, syncGallerySelection, useAssistant,
 } from '../../shared/assistantStore';
 import { assistantGallerySelection, subscribeAssistantGallerySelection } from '../../shared/assistantGalleryContext';
 import { cornerSpot, moveAssistant, placeAssistant } from './assistantPlacement';
@@ -139,7 +139,6 @@ function Topics({ busy, onPick }: { busy: boolean; onPick: () => void }) {
   const assistant = useAssistant();
   const [editing, setEditing] = useState<string | null>(null);
   const [title, setTitle] = useState('');
-  const [confirming, setConfirming] = useState<string | null>(null);
   const [refocus, setRefocus] = useState<string | null>(null);
   const [renameBusy, setRenameBusy] = useState(false);
   const [renameError, setRenameError] = useState('');
@@ -183,24 +182,24 @@ function Topics({ busy, onPick }: { busy: boolean; onPick: () => void }) {
       setRenameBusy(false);
     }
   }
-  async function remove(id: string) {
-    if (await deleteTopic(id)) setRefocus('');
-    setConfirming(null);
+  function remove(id: string) {
+    setEditing(null);
+    if (deleteTopic(id)) setRefocus('');
   }
   return <div id="assistant-topics" className="assistant-topics" ref={panel} tabIndex={-1} aria-label={t.assistant.topics}>
     {assistant.assistants.length > 1 && <select className="assistant-pick" aria-label={t.assistant.chooseAssistant} value={assistant.plugin} disabled={busy} onChange={event => choose(event.target.value)}>
       {assistant.assistants.map(item => <option key={item.plugin} value={item.plugin}>{item.label}</option>)}
     </select>}
     {own.length ? <ul>{own.map(topic => <li key={topic.id} data-topic={topic.id} data-current={topic.id === assistant.topic || undefined}>
-      <div className="assistant-topic-line" inert={editing === topic.id || confirming === topic.id}>
+      <div className="assistant-topic-line" inert={editing === topic.id}>
         <button type="button" className="assistant-topic-row" disabled={busy} aria-current={topic.id === assistant.topic || undefined}
           onClick={() => { onPick(); void selectTopic(topic.id); }}>
           <strong>{topicTitle(topic)}</strong><small>{fullDate.format(topic.updated * 1000)}</small>
         </button>
         <button type="button" className="icon-button" aria-label={t.assistant.renameTopic(topicTitle(topic))} title={t.common.rename}
-          onClick={() => { setConfirming(null); setTitle(topic.title); setRenameError(''); setRenameFailed(false); setEditing(topic.id); }}><Pencil size={16} /></button>
+          onClick={() => { setTitle(topic.title); setRenameError(''); setRenameFailed(false); setEditing(topic.id); }}><Pencil size={16} /></button>
         <button type="button" className="icon-button" aria-label={t.assistant.deleteTopic(topicTitle(topic))} title={t.common.delete} disabled={busy && topic.id === assistant.topic}
-          onClick={() => { setEditing(null); setConfirming(topic.id); }}><Trash2 size={16} /></button>
+          onClick={() => remove(topic.id)}><Trash2 size={16} /></button>
       </div>
       {editing === topic.id && <form className="assistant-topic-edit" onSubmit={event => void rename(event, topic)}>
         <div className="assistant-topic-field">
@@ -213,11 +212,6 @@ function Topics({ busy, onPick }: { busy: boolean; onPick: () => void }) {
         {(renameError || renameFailed) && <p id="assistant-topic-title-error" className="assistant-error" role="alert">{renameError || assistant.notice}</p>}
         <small>{fullDate.format(topic.updated * 1000)}</small>
       </form>}
-      {confirming === topic.id && <div className="assistant-topic-confirm" role="alertdialog" aria-label={t.assistant.deleteTopic(topicTitle(topic))}>
-        <span>{t.assistant.deleteConfirm(topicTitle(topic))}</span>
-        <Button className="primary" onClick={() => void remove(topic.id)}>{t.common.delete}</Button>
-        <Button onClick={() => { setConfirming(null); setRefocus(topic.id); }}>{t.common.cancel}</Button>
-      </div>}
     </li>)}</ul> : <p className="assistant-note">{t.assistant.noTopics}</p>}
   </div>;
 }
@@ -406,6 +400,11 @@ export function AssistantDrawer({ meta, spot }: { meta: Meta; spot: AssistantSpo
     event.preventDefault();
     submit();
   }
+  async function undoTopic() {
+    if (await restoreDeletedTopic() !== 'selected') return;
+    setTopicsOpen(false);
+    if (drawer.current?.hasAttribute('data-open')) input.current?.focus({ preventScroll: true });
+  }
   return <aside id="assistant-drawer" className="assistant-drawer" ref={drawer} data-open={shown || undefined} data-opening={assistant.open && !shown ? '' : undefined} data-overlay inert={!shown}
     role="dialog" aria-label={current.label} onKeyDown={keys} style={placement ? { left: placement.left, top: placement.top,
       '--assistant-origin-x': `${placement.originX}px`, '--assistant-origin-y': `${placement.originY}px` } as CSSProperties : undefined}>
@@ -435,6 +434,9 @@ export function AssistantDrawer({ meta, spot }: { meta: Meta; spot: AssistantSpo
     </div>}
     <form className="assistant-compose" data-dropping={dropping || undefined} onSubmit={event => { event.preventDefault(); submit(); }}
       onDragOver={dragOver} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }} onDrop={drop}>
+      {assistant.deletedNotice && <p className="assistant-undo" role="status"><span>{t.assistant.deletedTopic(topicTitle(assistant.deletedNotice))}</span>
+        <button type="button" className="assistant-undo-action" disabled={assistant.restoringTopic} onClick={() => void undoTopic()}>{t.common.undo}</button>
+        <button type="button" className="assistant-undo-dismiss" aria-label={t.assistant.closeNotice} disabled={assistant.restoringTopic} onClick={dismissDeletedTopic}><X size={14} /></button></p>}
       {assistant.notice && <p className="assistant-notice" role="alert"><span>{assistant.notice}</span>
         <button type="button" aria-label={t.assistant.closeNotice} onClick={dismissNotice}><X size={14} /></button></p>}
       {assistant.images.length > 0 && <ul className="assistant-shots" aria-label={t.assistant.pendingImages}>{assistant.images.map((image, n) => <li key={image.id}>

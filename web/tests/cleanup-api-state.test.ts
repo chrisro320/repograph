@@ -131,6 +131,43 @@ test('apply and restore replace the scan exactly once, without posting rescan; f
   assert.deepEqual(trash.getCurrentResult().data?.batches, []); assert.equal(posts, 0);
 });
 
+test('discard and file undo each refresh the scan, while catalog-only undo does not', async t => {
+  let present = true, version = 1, reads = 0, fileUndo = true;
+  const state = createApiState({ ...http,
+    meta: async () => { reads++; return meta('ready', 'ready', version); },
+    assets: async () => ({ total: Number(present), offset: 0, items: present ? [asset] : [] }),
+    trash: async () => ({ batches: present ? [] : [batch], bytes: present ? 0 : 1 }),
+    discard: async input => {
+      assert.deepEqual(input, { paths: [path], reason: 'test.png' });
+      present = false; version++;
+      return { batch, skipped: [] };
+    },
+    undo: async () => {
+      if (fileUndo) { present = true; version++; }
+      return { revision: 'empty', files: fileUndo };
+    },
+  });
+  t.after(state.scan.retain());
+  await settle();
+  const gallery = state.assetPage({ limit: 120 }), trash = state.read('trash', []);
+  for (const reader of [gallery, trash]) t.after(reader.subscribe(() => {}));
+  await settle();
+  const before = reads;
+  await state.api.discard({ paths: [path], reason: 'test.png' });
+  await settle();
+  assert.equal(reads, before + 1);
+  assert.deepEqual(gallery.getCurrentResult().data?.items, []);
+  assert.deepEqual(trash.getCurrentResult().data?.batches, [batch]);
+  assert.equal((await state.api.undo()).files, true);
+  await settle();
+  assert.equal(reads, before + 2);
+  assert.equal(gallery.getCurrentResult().data?.items[0].path, path);
+  assert.deepEqual(trash.getCurrentResult().data?.batches, []);
+  fileUndo = false;
+  assert.equal((await state.api.undo()).files, false);
+  assert.equal(reads, before + 2);
+});
+
 test('purge replaces only the trash listing; a failed move never triggers a scan or retries', async t => {
   const trashGets = deferredReads<TrashList>(); let plans = 0, moves = 0, metadata = 0;
   const state = createApiState({ ...http, cleanupPlan: async () => { plans++; return empty; }, trash: trashGets.get,

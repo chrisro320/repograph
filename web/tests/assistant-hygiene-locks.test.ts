@@ -76,6 +76,7 @@ before(async () => {
   after(() => { hooks.deregister(); return win.close(); });
   api = (await import('../src/api')).api;
   state = (await import('../src/api/runtime')).state;
+  await state.loadRead('planned', []);
   AssistantDrawer = (await import('../src/features/assistant/AssistantDrawer')).AssistantDrawer;
   StagedProposalCard = (await import('../src/shared/StagedProposalCard')).StagedProposalCard;
   DuplicateEvidence = (await import('../src/features/hygiene/DuplicateEvidence')).DuplicateEvidence;
@@ -112,27 +113,31 @@ async function click(element: { click(): void }) {
   await act(async () => element.click());
 }
 
-test('the duplicate basket leaves at least one copy, including when selection changes', async () => {
+test('selected duplicate files move together and can be undone', async () => {
+  const { RadarRepairs } = await import('../src/features/hygiene/RadarRepairs');
   const requests: string[][] = [];
-  api.patchAssets = async input => {
+  let undone = false;
+  api.discard = async input => {
     requests.push(input.paths);
-    return { revision: 'r2', item: { updated: input.paths, rejected: [] } };
+    return { batch: { id: 'batch', created_at: '', reason: '', bytes: 0, restored: [],
+      items: input.paths.map(path => ({ path, size: 0, sha256: '', sidecars: [], git: null, acknowledged_reasons: [] })) }, skipped: [] };
   };
-  await render(createElement(DuplicateEvidence, {
-    group, route: route.readRoute(new URLSearchParams('section=duplicates')), zones: new Map(),
-    access: { revision: 'r1', scanVersion: 0, writable: true, reviewFields: [] }, position: 0,
+  api.undo = async () => { undone = true; return { revision: 'r1', files: true }; };
+  const selected = route.readRoute(new URLSearchParams('section=duplicates'));
+  await render(createElement(RadarRepairs, {
+    meta: { ...meta, project_session: 'discard-copies' }, route: selected, ready: true, drift: null, retry() {},
+    children: createElement(DuplicateEvidence, { group, route: selected, zones: new Map(),
+      access: { revision: 'r1', scanVersion: 0, writable: true, reviewFields: [] }, position: 0 }),
   }));
   await settle(() => mount.querySelectorAll('input[type=checkbox]').length === 2);
-  assert.equal(button('加入清理籃').disabled, true);
+  assert.equal(button('移到回收區').disabled, true);
   const [first, last] = [...mount.querySelectorAll('input[type=checkbox]')];
   await click(first);
-  assert.equal(last.disabled, true);
-  await click(first);
-  assert.equal(last.disabled, false);
   await click(last);
-  assert.equal(first.disabled, true);
-  await click(button('加入清理籃'));
-  assert.deepEqual(requests, [['lab/b.ogg']]);
+  await click(button('移到回收區'));
+  assert.deepEqual(requests, [['lab/a.ogg', 'lab/b.ogg']]);
+  await click(mount.querySelector<HTMLElement>('[data-manage-undo]')!);
+  assert.equal(undone, true);
 });
 
 test('ambiguous duplicate repair requires a keeper and sends only the other path', async () => {
@@ -157,7 +162,7 @@ test('ambiguous duplicate repair requires a keeper and sends only the other path
   assert.equal(mount.querySelector('.radar-keeper code'), null);
   await click(mount.querySelector<HTMLButtonElement>('.radar-keep-copy')!);
   assert.equal(mount.querySelector('.radar-keeper code')?.textContent, group.paths[0]);
-  assert.equal(mount.querySelectorAll('input[type=checkbox]').length, 1);
+  assert.equal(mount.querySelectorAll('input[type=checkbox]').length, 2);
   assert.equal(recycle.disabled, false);
   await act(async () => root!.render(screen(false)));
   assert.equal(recycle.disabled, true);
@@ -211,19 +216,42 @@ test('bulk repairs send every eligible item once and causes name the commit that
   assert.deepEqual(single, [{ kind: 'unlink', path: 'README.md', line: 2, col: 2, raw: 'gone.md' }]);
 });
 
-test('a basket rejection appears on the affected duplicate row', async () => {
-  api.patchAssets = async input => ({ revision: 'r3', item: {
-    updated: [], rejected: input.paths.map(path => ({ path, reasons: ['used'] })),
-  } }) as never;
-  await render(createElement(DuplicateEvidence, {
-    group: protectedGroup, route: route.readRoute(new URLSearchParams('section=duplicates')), zones: new Map(),
-    access: { revision: 'r1', scanVersion: 0, writable: true, reviewFields: [] }, position: 0,
+test('protected duplicate copies can be selected and discarded', async () => {
+  const { RadarRepairs } = await import('../src/features/hygiene/RadarRepairs');
+  let paths: string[] = [];
+  api.discard = async input => {
+    paths = input.paths;
+    return { batch: { id: 'protected', created_at: '', reason: '', bytes: 0, restored: [],
+      items: input.paths.map(path => ({ path, size: 0, sha256: '', sidecars: [], git: null, acknowledged_reasons: ['used'] })) }, skipped: [] };
+  };
+  const selected = route.readRoute(new URLSearchParams('section=duplicates'));
+  await render(createElement(RadarRepairs, {
+    meta: { ...meta, project_session: 'protected-copies' }, route: selected, ready: true, drift: null, retry() {},
+    children: createElement(DuplicateEvidence, { group: protectedGroup, route: selected, zones: new Map(),
+      access: { revision: 'r1', scanVersion: 0, writable: true, reviewFields: [] }, position: 0 }),
   }));
-  await settle(() => !!mount.querySelector<HTMLInputElement>('input[type=checkbox]:not(:disabled)'));
-  await click(mount.querySelector<HTMLInputElement>('input[type=checkbox]')!);
-  await click(button('加入清理籃'));
-  const row = mount.querySelector<HTMLInputElement>('[aria-label="加入清理籃：lab/safe.ogg"]')!.closest('li')!;
-  assert.match(row.querySelector('[role=alert]')?.textContent ?? '', /正式內容直接引用/);
+  await settle(() => !!mount.querySelector<HTMLInputElement>('[data-file-path="lab/used.ogg"] input'));
+  await click(mount.querySelector<HTMLInputElement>('[data-file-path="lab/used.ogg"] input')!);
+  await click(button('移到回收區'));
+  assert.deepEqual(paths, ['lab/used.ogg']);
+});
+
+test('selected copies can be discarded while background evidence is unavailable', async () => {
+  const { RadarRepairs } = await import('../src/features/hygiene/RadarRepairs');
+  let paths: string[] = [];
+  api.discard = async input => { paths = input.paths; return { batch: null, skipped: [{ path: input.paths[0], reason: 'missing' }] }; };
+  const selected = route.readRoute(new URLSearchParams('section=duplicates'));
+  await render(createElement(RadarRepairs, {
+    meta: { ...meta, project_session: 'background-evidence', extracts: { ...meta.extracts, running: true } },
+    route: selected, ready: false, drift: null, retry() {},
+    children: createElement(DuplicateEvidence, { group: protectedGroup, route: selected, zones: new Map(),
+      access: { revision: null, scanVersion: 0, writable: true, reviewFields: [] }, position: 0 }),
+  }));
+  await settle(() => !!mount.querySelector<HTMLInputElement>('[data-file-path="lab/used.ogg"] input:not(:disabled)'));
+  await click(mount.querySelector<HTMLInputElement>('[data-file-path="lab/used.ogg"] input')!);
+  assert.equal(button('移到回收區').disabled, false);
+  await click(button('移到回收區'));
+  assert.deepEqual(paths, ['lab/used.ogg']);
 });
 
 test('read-only duplicate selection remains usable with an unlock reason next to the action', async () => {
@@ -237,7 +265,7 @@ test('read-only duplicate selection remains usable with an unlock reason next to
     await settle(() => mount.querySelectorAll('input[type=checkbox]:not(:disabled)').length === 2);
     await click(mount.querySelector<HTMLInputElement>('input[type=checkbox]')!);
     assert.match(mount.textContent!, /已選 1 份/);
-    assert.equal(button('加入清理籃').disabled, true);
+    assert.equal(button('移到回收區').disabled, true);
     assert.ok(button('解除唯讀').closest('.radar-duplicate-actions'));
   } finally {
     transportMeta = meta;
@@ -245,15 +273,15 @@ test('read-only duplicate selection remains usable with an unlock reason next to
   }
 });
 
-test('protected duplicate rows keep a lock and explain their reference', async () => {
+test('protected duplicate rows show references without blocking selection', async () => {
   await render(createElement(DuplicateEvidence, {
     group: protectedGroup, route: route.readRoute(new URLSearchParams('section=duplicates')), zones: new Map(),
     access: { revision: 'r1', scanVersion: 0, writable: true, reviewFields: [] }, position: 0,
   }));
-  await settle(() => !!mount.querySelector('[aria-label="不能加入清理籃"]'));
-  const row = mount.querySelector('[aria-label="不能加入清理籃"]')!.closest('li')!;
+  await settle(() => !!mount.querySelector('[data-file-path="lab/used.ogg"] input'));
+  const row = mount.querySelector('[data-file-path="lab/used.ogg"]')!;
   assert.match(row.textContent!, /正式內容直接引用這個檔案或附屬檔/);
-  assert.equal(row.querySelector('input'), null);
+  assert.ok(row.querySelector('input'));
 });
 
 test('read-only proposal can be discarded, reports failure, and cannot be applied', async () => {

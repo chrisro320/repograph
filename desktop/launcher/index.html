@@ -66,17 +66,21 @@
         </div>
 
         <form id="open-form" class="open-form">
-          <div class="field">
-            <label for="root-input" data-i18n="projectFolder">Project folder</label>
-            <div class="path-row">
-              <input id="root-input" name="root" type="text" placeholder="/path/to/your/project" autocomplete="off" spellcheck="false" required />
-              <button id="pick-root-btn" type="button" class="button" data-i18n="chooseFolder">Choose folder…</button>
-            </div>
+          <div class="actions">
+            <button id="pick-root-btn" type="button" class="button primary" data-i18n="chooseFolder">Choose folder…</button>
           </div>
 
           <details id="advanced-settings" class="advanced">
             <summary data-i18n="advanced">Open settings (external config, external catalog, read-only mode)</summary>
             <div class="advanced-body">
+              <div class="field">
+                <label for="root-input" data-i18n="projectFolder">Project folder</label>
+                <div class="path-row">
+                  <input id="root-input" name="root" type="text" placeholder="/path/to/your/project" autocomplete="off" spellcheck="false" required />
+                  <button id="submit-open-btn" type="submit" class="button" data-i18n="openProject">Open project</button>
+                </div>
+              </div>
+
               <div class="field">
                 <label for="config-input"><span data-i18n="externalConfig">External config file</span> <span class="opt" data-i18n="optionalConfig">Optional · repograph.toml</span></label>
                 <div class="path-row">
@@ -109,7 +113,6 @@
             <span id="status-text" class="status-text" aria-live="polite"></span>
             <div class="actions">
               <button id="cancel-relocate-btn" type="button" class="button ghost hidden" data-i18n="cancelRelocate">Cancel relocation</button>
-              <button id="submit-open-btn" type="submit" class="button primary" data-i18n="openProject">Open project</button>
             </div>
           </div>
         </form>

@@ -61,6 +61,7 @@ async function open(t: test.TestContext, { expanded = false, readOnly = false, s
   let configured = !missingConfig;
   let note = '';
   const events: string[] = [];
+  const saves: string[] = [];
   const asset: AssetDetail = { path, name: '審閱素材', ext: 'wav', kind: 'audio', zone: null, size: 8, mtime, width: null, height: null,
     status: 'in_review', content_changed: false, category: null, tags: [], cleanup: null, inbound: 0, dup_group: null, has_provenance: false,
     protect: [], category_unknown: false, category_source: null, fields: {}, suggestion: suggestion ?? null, unit: null, set: null,
@@ -72,15 +73,17 @@ async function open(t: test.TestContext, { expanded = false, readOnly = false, s
     const url = new URL(source, window.location.href);
     if (url.pathname === '/api/catalog/asset') {
       events.push('save');
-      if (defer) return pending.promise;
+      saves.push(JSON.parse(String(init?.body)).review_note);
+      if (defer) { defer = false; return pending.promise; }
       note = JSON.parse(String(init?.body)).review_note;
       revision += '-saved';
       return Response.json({ revision, item: { status: 'in_review', review_note: note } });
     }
-    if (url.pathname === '/api/catalog/assets') {
-      events.push('basket');
-      assert.equal(new Headers(init?.headers).get('If-Match'), revision);
-      return Response.json({ revision: `${revision}-basket`, item: { updated: [path], rejected: [] } });
+    if (url.pathname === '/api/cleanup/discard') {
+      events.push('discard');
+      assert.deepEqual(JSON.parse(String(init?.body)), { paths: [path], reason: asset.name });
+      return Response.json({ batch: { id: 'batch-1', created_at: mtime, reason: asset.name, bytes: 8,
+        items: [{ path, size: 8, sha256: '', sidecars: [], git: null, acknowledged_reasons: [] }], restored: [] }, skipped: [] });
     }
     if (url.pathname === '/api/project/config' && init?.method === 'POST') {
       events.push('config');
@@ -114,8 +117,8 @@ async function open(t: test.TestContext, { expanded = false, readOnly = false, s
   })));
   const panel = expanded ? document.querySelector('dialog')! : mount;
   const field = () => panel.querySelector('textarea[data-review="review_note"]')!;
-  await settle(() => !!field() && !!panel.querySelector('button[data-object-action="basket-add"]'));
-  return { path, panel, field, events, pending, deferSave: () => { defer = true; }, createInput: () => createInput };
+  await settle(() => !!field() && !!panel.querySelector('button[data-object-action="discard"]'));
+  return { path, panel, field, events, saves, pending, deferSave: () => { defer = true; }, createInput: () => createInput };
 }
 
 async function typeNote(field: HTMLTextAreaElement, value: string) {
@@ -138,24 +141,98 @@ test('next stays enabled and waits for the draft save before leaving', async t =
   assert.deepEqual(events, ['save', 'next']);
 });
 
-test('close and asset actions save drafts without a discard prompt', async t => {
+test('navigation drains edits made while an autosave is in flight', async t => {
+  const { panel, field, events, saves, pending, deferSave } = await open(t, { expanded: true });
+  deferSave();
+  await typeNote(field(), '第一稿');
+  await act(async () => field().dispatchEvent(new window.FocusEvent('focusout', { bubbles: true })));
+  assert.deepEqual(events, ['save']);
+  assert.equal(field().disabled, false);
+  await typeNote(field(), '後續修改');
+  const next = panel.querySelector('button[aria-label="下一張"]')!;
+  assert.equal(next.disabled, false);
+  await act(async () => next.click());
+  assert.deepEqual(events, ['save']);
+  await act(async () => pending.resolve(Response.json({ revision: 'review-first-saved', item: { status: 'in_review', review_note: '第一稿' } })));
+  await settle(() => events.includes('next'));
+  assert.deepEqual(events, ['save', 'save', 'next']);
+  assert.deepEqual(saves, ['第一稿', '後續修改']);
+});
+
+test('an idle autosave failure retains the draft and retries in place', async t => {
+  const { panel, field, events, pending, deferSave } = await open(t);
+  deferSave();
+  await typeNote(field(), '重試草稿');
+  await act(async () => field().dispatchEvent(new window.FocusEvent('focusout', { bubbles: true })));
+  await act(async () => pending.reject(new Error('連線失敗')));
+  await settle(() => !!panel.querySelector('[data-review="retry"]'));
+  assert.equal(field().value, '重試草稿');
+  assert.deepEqual(events, ['save']);
+  await act(async () => panel.querySelector<HTMLButtonElement>('[data-review="retry"]')!.click());
+  await settle(() => events.length === 2);
+  assert.deepEqual(events, ['save', 'save']);
+  assert.equal(field().value, '重試草稿');
+  assert.equal(panel.querySelector('[data-review="write-error"]'), null);
+});
+
+test('a read-only autosave failure offers an inline retry without a blocked navigation', async t => {
+  const { panel, field, events, pending, deferSave } = await open(t);
+  deferSave();
+  await typeNote(field(), '保留唯讀草稿');
+  await act(async () => field().dispatchEvent(new window.FocusEvent('focusout', { bubbles: true })));
+  await act(async () => pending.resolve(Response.json({ error: { code: 'read_only', message: '目前為唯讀' } }, { status: 403 })));
+  await settle(() => !!panel.querySelector('[data-review="retry"]'));
+  assert.equal(field().value, '保留唯讀草稿');
+  await act(async () => panel.querySelector<HTMLButtonElement>('[data-review="retry"]')!.click());
+  await settle(() => events.length === 2);
+  assert.deepEqual(events, ['save', 'save']);
+  assert.equal(field().value, '保留唯讀草稿');
+});
+
+for (const routeChanges of [false, true]) test(`resolved conflict ${routeChanges ? 'does not resume a stale' : 'resumes the requested'} close`, async t => {
+  const { panel, field, events, pending, deferSave } = await open(t, { expanded: true });
+  const timeouts = new Map<number, () => void>();
+  const setTimeout = window.setTimeout.bind(window), clearTimeout = window.clearTimeout.bind(window);
+  let id = 0;
+  t.mock.method(window, 'setTimeout', (callback: () => void, delay?: number) => {
+    if (delay !== 700) return setTimeout(callback, delay);
+    timeouts.set(--id, callback);
+    return id;
+  });
+  t.mock.method(window, 'clearTimeout', (timer?: number) => {
+    if (timer !== undefined && timer < 0) timeouts.delete(timer); else clearTimeout(timer);
+  });
+  deferSave();
+  await typeNote(field(), '衝突中的草稿');
+  await act(async () => panel.querySelector<HTMLButtonElement>('button[aria-label="關閉"]')!.click());
+  await act(async () => pending.resolve(Response.json({ error: { code: 'conflict', message: '目錄已更新' } }, { status: 409 })));
+  await settle(() => !!panel.querySelector('[data-review="conflict-refresh"]'));
+  await act(async () => panel.querySelector<HTMLButtonElement>('[data-review="conflict-refresh"]')!.click());
+  await settle(() => !!panel.querySelector('[data-review="conflict-confirm"]'));
+  await act(async () => panel.querySelector<HTMLButtonElement>('[data-review="conflict-confirm"]')!.click());
+  if (routeChanges) await act(async () => { window.location.hash = '#/assets?path=another'; });
+  assert.equal(timeouts.size, 1);
+  await act(async () => { const callbacks = [...timeouts.values()]; timeouts.clear(); callbacks.forEach(callback => callback()); });
+  await settle(() => events.length >= 2);
+  assert.deepEqual(events, routeChanges ? ['save', 'save'] : ['save', 'save', 'close']);
+  assert.equal(panel.querySelector('[data-review="save"]'), null);
+});
+
+test('discard saves drafts before moving the asset and opening the next one', async t => {
   const { panel, field, events } = await open(t);
-  await typeNote(field(), '先儲存再加入');
-  await act(async () => panel.querySelector('button[data-object-action="basket-add"]')!.click());
-  await settle(() => events.includes('basket'));
-  await typeNote(field(), '離開前儲存');
-  await act(async () => panel.querySelector('button[aria-label="關閉面板"]')!.click());
-  await settle(() => events.includes('close'));
-  assert.deepEqual(events, ['save', 'basket', 'save', 'close']);
+  await typeNote(field(), '先儲存');
+  await act(async () => panel.querySelector('button[data-object-action="discard"]')!.click());
+  await settle(() => events.includes('next'));
+  assert.deepEqual(events, ['save', 'discard', 'next']);
   assert.equal(document.querySelector('dialog'), null);
 });
 
 test('a failed autosave aborts a shared asset action until it is selected again', async t => {
   const { panel, field, events, pending, deferSave } = await open(t);
-  const basket = () => panel.querySelector('button[data-object-action="basket-add"]')!;
+  const action = () => panel.querySelector('button[data-object-action="discard"]')!;
   await typeNote(field(), '先保留草稿');
   deferSave();
-  await act(async () => basket().click());
+  await act(async () => action().click());
   await act(async () => pending.reject(new Error('網路連線中斷')));
   const discard = () => Array.from(panel.querySelectorAll('button')).find(button => button.textContent === '放棄修改');
   await settle(() => !!discard());
@@ -164,9 +241,9 @@ test('a failed autosave aborts a shared asset action until it is selected again'
   await act(async () => discard()!.click());
   assert.deepEqual(events, ['save']);
   assert.equal(field().value, '');
-  await act(async () => basket().click());
-  await settle(() => events.includes('basket'));
-  assert.deepEqual(events, ['save', 'basket']);
+  await act(async () => action().click());
+  await settle(() => events.includes('discard'));
+  assert.deepEqual(events, ['save', 'discard', 'next']);
 });
 
 for (const failure of [

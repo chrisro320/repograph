@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
-import { ArrowUp, CircleAlert, ExternalLink, Folder, FolderPlus, LoaderCircle, Lock, LockOpen, X } from 'lucide-react';
+import type { SubmitEvent } from 'react';
+import { ArrowUp, ChevronRight, CircleAlert, ExternalLink, Folder, FolderPlus, LoaderCircle, Lock, LockOpen, X } from 'lucide-react';
 import type { FolderListing, Meta, ProjectEntry, ProjectList } from '@contract';
 import { mockControls } from '../api';
 import { errorMessage } from '../api/hooks';
@@ -175,38 +175,49 @@ function AddProject({ host, onClose }: { host: ProjectHost; onClose: () => void 
     browse(null);
     return () => browsing.current?.abort();
   }, [browse]);
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const root = path.trim();
+  async function openFolder(root: string) {
     if (!root || opening || !host.openFolder) return;
+    browsing.current?.abort();
     const controller = new AbortController();
+    setPath(root);
     setOpening(controller);
     setError(null);
     try {
       await host.openFolder(root, controller.signal);
-      onClose();
+      if (!controller.signal.aborted) onClose();
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason);
     } finally {
       setOpening(current => current === controller ? null : current);
     }
   }
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void openFolder(path === listing?.path ? path : path.trim());
+  }
   function close() {
     opening?.abort();
     onClose();
   }
   return <Dialog title={t.app.switcher.addTitle} open onClose={close}>
-    <form className="add-project" onSubmit={event => void submit(event)} noValidate>
-      <label className="add-project-path">{t.app.switcher.folderPath}
-        <span><input value={path} onChange={event => setPath(event.target.value)} placeholder={t.app.switcher.pathPlaceholder}
+    <form className="add-project" onSubmit={submit} noValidate>
+      <div className="add-project-path">
+        <label htmlFor="project-folder-path">{t.app.switcher.folderPath}</label>
+        <span><input id="project-folder-path" value={path} onChange={event => setPath(event.target.value)} placeholder={t.app.switcher.pathPlaceholder}
           spellCheck={false} autoComplete="off" disabled={!!opening} />
-          <button type="button" className="button" onClick={() => browse(path.trim() || null)} disabled={!!opening}>{t.app.switcher.go}</button></span>
-      </label>
+          <button type="submit" className="button" disabled={!path.trim() || !!opening}>
+            {opening ? <><LoaderCircle size={16} className="spinning" aria-hidden="true" />{t.app.switcher.opening}</> : t.app.switcher.openFolder}</button></span>
+      </div>
       <div className="folder-browser" role="group" aria-label={t.app.switcher.chooseFolder}>
         <button type="button" className="folder-row" disabled={!listing?.parent || !!opening} onClick={() => browse(listing?.parent ?? null)}>
           <ArrowUp size={16} aria-hidden="true" />{t.app.switcher.parent}</button>
-        {listing?.dirs.map(dir => <button type="button" key={dir.path} className="folder-row" disabled={!!opening} onClick={() => browse(dir.path)}>
-          <Folder size={16} aria-hidden="true" />{dir.name}</button>)}
+        {listing?.dirs.map(dir => <div key={dir.path} className="folder-entry">
+          <button type="button" className="folder-row folder-open" disabled={!!opening} onClick={() => void openFolder(dir.path)}>
+            <Folder size={16} aria-hidden="true" /><span>{dir.name}</span></button>
+          <button type="button" className="folder-browse" disabled={!!opening} onClick={() => browse(dir.path)}
+            aria-label={t.app.switcher.browseNamed(dir.name)} title={t.app.switcher.browseNamed(dir.name)}>
+            <ChevronRight size={16} aria-hidden="true" /></button>
+        </div>)}
         {listing && !listing.dirs.length && <p className="project-note">{t.app.switcher.noFolders}</p>}
         {listing?.truncated && <p className="project-note">{t.app.switcher.truncated}</p>}
         {browseError != null && <p className="project-note" role="alert">{errorMessage(browseError)}</p>}
@@ -214,8 +225,6 @@ function AddProject({ host, onClose }: { host: ProjectHost; onClose: () => void 
       {error != null && <Failed error={error} />}
       <div className="add-project-actions">
         <button type="button" className="button" onClick={close}>{opening ? t.app.switcher.stopOpening : t.common.cancel}</button>
-        <button type="submit" className="button primary" disabled={!path.trim() || !!opening}>
-          {opening ? <><LoaderCircle size={16} className="spinning" aria-hidden="true" />{t.app.switcher.opening}</> : t.app.switcher.openFolder}</button>
       </div>
     </form>
   </Dialog>;

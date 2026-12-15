@@ -19,7 +19,7 @@ export const assistant = {
   topicName: '主題名稱',
   saveName: '儲存名稱',
   cancelRename: '取消重新命名',
-  deleteConfirm: (name: string) => `刪除「${name}」？這個主題的對話紀錄和附上的圖片會一起刪除。`,
+  deletedTopic: (name: string) => `已刪除「${name}」`,
   noTopics: '尚無對話主題。',
   resize: '調整助理視窗寬度',
   switchTopic: '切換主題',

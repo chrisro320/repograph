@@ -1,6 +1,11 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, BTreeSet}, time::SystemTime};
+#[derive(Serialize)]
+pub struct UndoResult {
+    pub revision: String,
+    pub files: bool,
+}
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Provenance {
     pub tool: String,

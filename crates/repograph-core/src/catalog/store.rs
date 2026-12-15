@@ -4,7 +4,7 @@ use super::Edit;
 use crate::{access::checked, api::CatalogFile, config::ScanRules, error::DomainError};
 use anyhow::{Context, Result, ensure};
 pub use clock::CatalogClock;
-pub use history::UndoHistory;
+pub use history::{CatalogUndoResult, DiscardUndo, UndoHistory};
 use crate::platform_fs::{AtFlags, Errno, Mode, OFlags, catalog_lock, mkdirat, open_dir, openat, renameat, sync_dir, unlinkat};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;

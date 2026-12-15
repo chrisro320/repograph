@@ -155,8 +155,8 @@ test('two-stage cleanup in the field atlas', async t => {
     assert.equal((await api.trash()).batches[0].bytes, row(dist).size);
     assert.deepEqual((await api.restoreTrash({ batch_id: batch.id, paths: [map] })).skipped, [{ path: map, reason: 'occupied' }]);
     assert.deepEqual(await api.restoreTrash({ batch_id: batch.id }), { restored: [dist], skipped: [] });
-    assert.deepEqual(await api.restoreTrash({ batch_id: batch.id }), { restored: [], skipped: [] });
-    assert.deepEqual((await api.trash()).batches[0].restored, [map, dist]);
+    await assert.rejects(api.restoreTrash({ batch_id: batch.id }), notFound);
+    assert.deepEqual(await api.trash(), trash);
     t.mock.timers.tick(2000);
     assert.deepEqual(await api.tree(mapDir, true), baseTree);
     assert.deepEqual(await api.asset(map), data);

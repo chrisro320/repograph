@@ -22,7 +22,7 @@ Projects that have grown past what a file tree can explain: a game with thousand
 - **Structure** — the real folder tree with each zone's purpose, and a module map that shows dependency layers. Declared boundaries can be checked in CI.
 - **Health Radar** — review broken links, duplicates and outdated documents first. Fix every wrong file extension, point moved links to their new paths, or remove links to deleted files in one step, then undo the whole step if needed. When no direct reference is found, inspect scan coverage, folder references and working-file mentions. Drill into disk usage one folder at a time.
 - **Inbox** — suggestions waiting for a decision, one at a time; one decision finishes an item.
-- **Cleanup** — collect candidates in a basket, see what still references each file, and move them to Repograph's trash. Referenced and protected files are held back unless you explicitly allow them; trash can be restored.
+- **Trash** — move files or entire groups to Repograph's trash in one step, undo the move, or restore them from the trash.
 - **Git Changes** — browse branches and merges, search commits and compare text or images side by side. Hover for a local summary without calling an AI model.
 - **Project units** — work units defined by rule packs (for example task folders), each with its documents, assets and status.
 - **Assistant** — ask questions about the project. Answers cite the files and lines they rely on. Proposed edits arrive as diffs you review; the assistant cannot write on its own.

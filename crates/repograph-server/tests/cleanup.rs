@@ -153,21 +153,19 @@ async fn protected_flow(root: &Path) {
         .0,
         400
     );
-    let (s, res) = json_req(
-        addr,
-        "POST",
-        "/api/trash/purge",
-        json!({"batch_id":id,"confirm":id}),
-    )
-    .await;
-    assert_eq!(s, 200);
-    assert_eq!(res["purged"], *id);
+    assert!(send(addr, "GET", "/api/trash", "", "").await.json()["batches"].as_array().unwrap().is_empty());
+    assert_eq!(
+        json_req(addr, "POST", "/api/trash/purge", json!({"batch_id":id,"confirm":id}))
+            .await
+            .0,
+        404
+    );
     assert!(
         fs::read_to_string(root.join(".repograph/cleanup-log.jsonl"))
             .unwrap()
             .lines()
             .count()
-            == 3
+            == 2
     );
     server.abort();
 }
@@ -181,12 +179,187 @@ fn read_only_blocks_all_cleanup_writes_but_plan_and_trash_are_readable() {
         .unwrap()
         .block_on(readonly_flow(d.path()));
 }
+#[tokio::test]
+async fn discard_moves_unmarked_and_protected_assets_then_undo_restores_one_batch() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    fixture(root);
+    let config = fs::read_to_string(root.join("repograph.toml")).unwrap();
+    fs::write(root.join("repograph.toml"), format!("{config}\n[cleanup]\nsidecars=['{{path}}.import']\n")).unwrap();
+    fs::write(root.join("lab/safe.png.import"), "sidecar").unwrap();
+    let (addr, server) = app(root, false).await;
+    assert_eq!(
+        json_req(addr, "PATCH", "/api/catalog/asset?path=lab/approved.png", json!({"status":"approved"})).await.0,
+        200
+    );
+    let paths = ["lab/safe.png", "lab/used.png", "lab/approved.png", "official/tile.png"];
+    let before = send(addr, "GET", "/api/assets?limit=100", "", "").await.json();
+    for path in paths {
+        assert!(before["items"].as_array().unwrap().iter().any(|item| item["path"] == path));
+    }
+    let (status, discarded) = json_req(
+        addr,
+        "POST",
+        "/api/cleanup/discard",
+        json!({
+            "paths":["lab/safe.png", "./lab/safe.png", "lab/used.png", "lab/approved.png", "official/tile.png", "missing.png", "README.md"],
+            "reason":"  Selected assets  "
+        }),
+    ).await;
+    assert_eq!(status, 200, "{discarded}");
+    let batch = &discarded["batch"];
+    assert_eq!(batch["reason"], "Selected assets");
+    assert_eq!(batch["items"].as_array().unwrap().len(), 4);
+    assert_eq!(discarded["skipped"], json!([
+        {"path":"missing.png","reason":"missing"},
+        {"path":"README.md","reason":"missing"}
+    ]));
+    for (path, reasons) in [
+        ("lab/safe.png", json!([])),
+        ("lab/used.png", json!(["used"])),
+        ("lab/approved.png", json!(["approved"])),
+        ("official/tile.png", json!(["protected_zone"])),
+    ] {
+        let item = batch["items"].as_array().unwrap().iter().find(|item| item["path"] == path).unwrap();
+        assert_eq!(item["acknowledged_reasons"], reasons, "{path}");
+        assert!(!root.join(path).exists(), "{path}");
+    }
+    assert_eq!(batch["items"][0]["sidecars"], json!(["lab/safe.png.import"]));
+    assert!(!root.join("lab/safe.png.import").exists());
+    let after = send(addr, "GET", "/api/assets?limit=100", "", "").await.json();
+    for path in paths {
+        assert!(!after["items"].as_array().unwrap().iter().any(|item| item["path"] == path));
+    }
+    let trash = send(addr, "GET", "/api/trash", "", "").await.json();
+    assert_eq!(trash["batches"][0]["id"], batch["id"]);
+    let (status, undo) = json_req(addr, "POST", "/api/undo", json!({})).await;
+    assert_eq!(status, 200, "{undo}");
+    assert_eq!(undo["files"], true);
+    assert!(undo["revision"].is_string());
+    for path in paths {
+        assert_eq!(fs::read_to_string(root.join(path)).unwrap(), path);
+    }
+    assert_eq!(fs::read_to_string(root.join("lab/safe.png.import")).unwrap(), "sidecar");
+    let restored = send(addr, "GET", "/api/assets?limit=100", "", "").await.json();
+    for path in paths {
+        assert!(restored["items"].as_array().unwrap().iter().any(|item| item["path"] == path));
+    }
+    let (status, undo) = json_req(addr, "POST", "/api/undo", json!({})).await;
+    assert_eq!(status, 200, "{undo}");
+    assert_eq!(undo["files"], false);
+    server.abort();
+}
+
+#[tokio::test]
+async fn discard_undo_rejects_external_catalog_and_config_changes() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    fixture(root);
+    let (addr, server) = app(root, false).await;
+    let (status, discarded) = json_req(addr, "POST", "/api/cleanup/discard", json!({"paths":["lab/safe.png"]})).await;
+    assert_eq!(status, 200, "{discarded}");
+    assert_eq!(discarded["batch"]["reason"], "");
+    let settings = repograph_core::config::Settings::load(root, None).unwrap();
+    let store = repograph_core::catalog::CatalogStore::new(root, &settings.config.scan, None).unwrap();
+    store.update(None, |catalog| {
+        catalog.assets.entry("lab/used.png".into()).or_default().review_note = "external".into();
+        Ok(())
+    }).unwrap();
+    let (status, undo) = json_req(addr, "POST", "/api/undo", json!({})).await;
+    assert_eq!(status, 409, "{undo}");
+    assert!(!root.join("lab/safe.png").exists());
+    assert!(root.join(".repograph/trash").join(discarded["batch"]["id"].as_str().unwrap()).exists());
+    server.abort();
+
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    fixture(root);
+    let (addr, server) = app(root, false).await;
+    assert_eq!(json_req(addr, "POST", "/api/cleanup/discard", json!({"paths":["lab/safe.png"]})).await.0, 200);
+    let path = root.join("repograph.toml");
+    let config = fs::read_to_string(&path).unwrap();
+    fs::write(path, format!("{config}\n[project]\nname='changed'\n")).unwrap();
+    let (status, undo) = json_req(addr, "POST", "/api/undo", json!({})).await;
+    assert_eq!(status, 409, "{undo}");
+    assert!(!root.join("lab/safe.png").exists());
+    server.abort();
+}
+
+#[tokio::test]
+async fn discard_undo_conflicts_without_partial_restore_and_can_be_retried() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    fixture(root);
+    let (addr, server) = app(root, false).await;
+    let (status, discarded) = json_req(
+        addr, "POST", "/api/cleanup/discard", json!({"paths":["lab/safe.png","lab/used.png"]}),
+    ).await;
+    assert_eq!(status, 200, "{discarded}");
+    fs::write(root.join("lab/used.png"), "replacement").unwrap();
+    let (status, undo) = json_req(addr, "POST", "/api/undo", json!({})).await;
+    assert_eq!(status, 409, "{undo}");
+    assert!(!root.join("lab/safe.png").exists());
+    assert_eq!(fs::read_to_string(root.join("lab/used.png")).unwrap(), "replacement");
+    fs::remove_file(root.join("lab/used.png")).unwrap();
+    let (status, undo) = json_req(addr, "POST", "/api/undo", json!({})).await;
+    assert_eq!(status, 200, "{undo}");
+    assert_eq!(undo["files"], true);
+    assert_eq!(fs::read_to_string(root.join("lab/safe.png")).unwrap(), "lab/safe.png");
+    assert_eq!(fs::read_to_string(root.join("lab/used.png")).unwrap(), "lab/used.png");
+    server.abort();
+}
+
+#[tokio::test]
+async fn discard_undo_checks_already_restored_files_and_keeps_remaining_batch_on_conflict() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    fixture(root);
+    let (addr, server) = app(root, false).await;
+    let (status, discarded) = json_req(
+        addr, "POST", "/api/cleanup/discard", json!({"paths":["lab/safe.png","lab/used.png"]}),
+    ).await;
+    assert_eq!(status, 200, "{discarded}");
+    let batch_id = &discarded["batch"]["id"];
+    let (status, restored) = json_req(
+        addr, "POST", "/api/trash/restore", json!({"batch_id":batch_id,"paths":["lab/safe.png"]}),
+    ).await;
+    assert_eq!(status, 200, "{restored}");
+    fs::write(root.join("lab/safe.png"), "modified after restore").unwrap();
+    let (status, undo) = json_req(addr, "POST", "/api/undo", json!({})).await;
+    assert_eq!(status, 409, "{undo}");
+    assert_eq!(fs::read_to_string(root.join("lab/safe.png")).unwrap(), "modified after restore");
+    assert!(!root.join("lab/used.png").exists());
+    fs::write(root.join("lab/safe.png"), "lab/safe.png").unwrap();
+    let (status, undo) = json_req(addr, "POST", "/api/undo", json!({})).await;
+    assert_eq!(status, 200, "{undo}");
+    assert_eq!(undo["files"], true);
+    assert_eq!(fs::read_to_string(root.join("lab/used.png")).unwrap(), "lab/used.png");
+    server.abort();
+}
+
+#[tokio::test]
+async fn empty_discard_does_not_add_an_undo_step() {
+    let d = tempfile::tempdir().unwrap();
+    fixture(d.path());
+    let (addr, server) = app(d.path(), false).await;
+    let (status, discarded) = json_req(
+        addr, "POST", "/api/cleanup/discard", json!({"paths":["missing.png", "README.md"]}),
+    ).await;
+    assert_eq!(status, 200, "{discarded}");
+    assert!(discarded["batch"].is_null());
+    assert_eq!(discarded["skipped"].as_array().unwrap().len(), 2);
+    assert_eq!(json_req(addr, "POST", "/api/undo", json!({})).await.0, 409);
+    server.abort();
+}
+
 async fn readonly_flow(root: &Path) {
     let (addr, server) = app(root, true).await;
     for (m, url) in [
         ("PATCH", "/api/catalog/asset?path=lab/safe.png"),
         ("PATCH", "/api/catalog/assets"),
         ("POST", "/api/cleanup/apply"),
+        ("POST", "/api/cleanup/discard"),
+        ("POST", "/api/undo"),
         ("POST", "/api/trash/restore"),
         ("POST", "/api/trash/purge"),
     ] {

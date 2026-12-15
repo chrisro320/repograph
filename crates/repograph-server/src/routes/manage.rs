@@ -5,7 +5,7 @@ use super::{
     run,
 };
 use crate::{
-    error::{Fault, json_response, ok},
+    error::{Fault, classify, json_response, ok},
     state::{App, Generation},
 };
 use anyhow::Result;
@@ -13,10 +13,11 @@ use axum::{
     body::Bytes,
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use repograph_core::{
-    api::{Scope, WriteResult},
+    api::{RestoreInput, Scope, UndoResult, WriteResult},
+    cleanup,
     manage::{self, MoveInput, Operation},
 };
 use serde_json::json;
@@ -149,12 +150,29 @@ pub(crate) async fn scan_include(State(app): State<App>, h: HeaderMap, b: Bytes)
 }
 pub(crate) async fn undo(State(app): State<App>, h: HeaderMap) -> Response {
     with_unit_refresh(app, move |app, i| {
-        let (revision, snapshot, moved_unit) = app.catalog(i)?.undo(expected(&h)?, |text| i.edited_config(text))?;
-        let rescan = moved_unit || matches!(snapshot, Some(None));
-        if let Some(Some(index)) = snapshot {
+        let store = app.catalog(i)?;
+        let undone = store.undo(expected(&h)?, |text| i.edited_config(text))?;
+        let mut files = undone.moved_unit;
+        if let Some(discard) = undone.discard {
+            let restored = app.cleanup_settings().and_then(|(settings, _)| {
+                cleanup::restore_undo(
+                    &i.repo.root,
+                    &settings,
+                    &store,
+                    RestoreInput { batch_id: discard.batch_id.clone(), paths: None },
+                )
+            });
+            if let Err(error) = restored {
+                store.reinstate_discard(discard);
+                return Ok((classify(error).into_response(), true));
+            }
+            files = true;
+        }
+        let rescan = files || matches!(undone.prepared, Some(None));
+        if let Some(Some(index)) = undone.prepared {
             app.publish_config(index);
         }
-        Ok((ok(&json!({"revision": revision})), rescan))
+        Ok((ok(&UndoResult { revision: undone.revision, files }), rescan))
     })
     .await
 }

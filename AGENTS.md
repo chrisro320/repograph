@@ -20,6 +20,7 @@
 ## Conventions
 - Require self-explanatory UI in every UI-agent brief; never add explanatory copy, defensive disclaimers, or tutorial filler unless the user asks.
 - Prefer single-step actions and undo to edit modes or multi-confirm dialogs.
+- Discard files in one step straight to the restorable trash with undo; never reintroduce staging baskets, per-item ticking, protection gates, or confirmations before discarding.
 - Never expose cost, spending, or budget-cap UI; keep judgment a one-click action.
 - Keep the warm-paper/deep-stone field-guide aesthetic; use restrained flat fallback artwork, not cartoons, dimensional illustrations, neon glow, or admin tables.
 - Avoid duplicate navigation entries.

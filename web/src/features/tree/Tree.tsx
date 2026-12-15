@@ -24,8 +24,7 @@ import { PagedPreview, previewApplies, usePluginPreview } from '../../shared/Plu
 import { ChangeDialog } from '../../shared/ChangeDialog';
 import type { ChangeTarget } from '../../shared/ChangeDialog';
 import { UndoBar } from '../../shared/UndoBar';
-import { BasketAction, undoBasketChange } from '../../shared/BasketAction';
-import type { BasketChange } from '../../shared/BasketAction';
+import { DiscardAction, undoDiscard } from '../../shared/DiscardAction';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { copyText } from '../../shared/contextMenuSupport';
 import { PendingStatus, useDelayedPending } from '../../shared/PendingStatus';
@@ -52,7 +51,7 @@ const fileTabs = ['summary', 'preview', 'inbound', 'outbound', 'impact'] as cons
 type FileTab = (typeof fileTabs)[number];
 const hasStructure = (node?: TreeNode) => node?.type === 'file' && /^(?:toml|json|ya?ml)$/.test(extension(node.path));
 const folderDepth = (path: string) => path ? path.split('/').length : 0;
-type ChangeNotice = ManageNotice & { batch?: string; label?: string; basketChange?: BasketChange };
+type ChangeNotice = ManageNotice & { batch?: string; label?: string; discard?: boolean };
 
 function treeHref(path: string, heading: string) {
   return href('tree', { path, heading });
@@ -348,10 +347,10 @@ function ProjectTree({ params, meta, root, overview }: {
       setUndoing(false);
     }
   }
-  async function undoBasket(change: BasketChange) {
+  async function undoFileDiscard() {
     setUndoing(true);
     try {
-      setNotice(await undoBasketChange(change));
+      setNotice(await undoDiscard());
     } catch (failure) {
       setNotice({ message: errorMessage(failure), undoable: false, tone: 'error' });
     } finally {
@@ -431,13 +430,13 @@ function ProjectTree({ params, meta, root, overview }: {
         includeNoise={includeNoise}
         chooseTab={tab => setFileView({ navigation, tab })} resource={resource} retry={retry} onClose={() => { window.location.hash = link(parentPath(selected)); }}
         onAction={action => setChange({ kind: 'action', action, paths: [selected] })} undoing={undoing} onUndoChange={batch => void undoChange(batch.id, batch.label)}
-        onBasketNotice={(next, basketChange) => setNotice({ ...next, basketChange })} />
+        onDiscardNotice={next => setNotice({ ...next, discard: next.undoable })} />
         : <EmptyFilePanel />}
     </div></Panel>
     {change && <ChangeDialog target={change} readOnly={meta.read_only} onClose={() => setChange(null)}
       onApplied={applied => setNotice({ message: t.tree.applied(applied.label, applied.files), undoable: true, batch: applied.batch_id, label: applied.label })} />}
-    <UndoBar notice={notice} canJudge={false} canUndo={!!notice?.batch || !!notice?.basketChange} undoing={undoing} onDismiss={() => setNotice(null)}
-      onUndo={() => { if (undoing) return; if (notice?.batch) void undoChange(notice.batch, notice.label ?? ''); else if (notice?.basketChange) void undoBasket(notice.basketChange); }} />
+    <UndoBar notice={notice} canJudge={false} canUndo={!!notice?.batch || !!notice?.discard} undoing={undoing} onDismiss={() => setNotice(null)}
+      onUndo={() => { if (undoing) return; if (notice?.batch) void undoChange(notice.batch, notice.label ?? ''); else if (notice?.discard) void undoFileDiscard(); }} />
   </div>;
 }
 
@@ -585,12 +584,12 @@ function TreeItem({ path, name, level, folder, expandable, kind, noise, zone, an
   </li>;
 }
 
-function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, heading: requestedHeading, node: requestedNode, tab: requestedTab, labels, chooseTab, declarationHref, resource: tree, retry, onClose, onAction, undoing, onUndoChange, onBasketNotice, includeNoise }: {
+function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, heading: requestedHeading, node: requestedNode, tab: requestedTab, labels, chooseTab, declarationHref, resource: tree, retry, onClose, onAction, undoing, onUndoChange, onDiscardNotice, includeNoise }: {
   path: string; labels: ReadonlyMap<string, string>; line: number | null; excerpt: string | null; heading: string | null; node: TreeNode | undefined;
   tab: FileTab; chooseTab: (tab: FileTab) => void; resource: Resource<TreeResponse>; retry: () => void; onClose: () => void;
   includeNoise: boolean;
   onAction: (action: FileActionPlugin) => void; undoing: boolean; onUndoChange: (batch: ChangeBatch) => void;
-  onBasketNotice: (notice: ManageNotice, change?: BasketChange) => void;
+  onDiscardNotice: (notice: ManageNotice) => void;
   declarationHref: (path: string, line: number) => string;
 }) {
   const refs = useRead('refs', [requestedPath]);
@@ -672,7 +671,7 @@ function TreeSelection({ path: requestedPath, line: requestedLine, excerpt, head
       {node.type === 'file' && <div className="tree-file-actions">
         {markdown && <a className="button primary" href={href('docs', { path, heading })}><FileText size={16} aria-hidden="true" />{t.tree.readDocument}<ArrowUpRight size={14} aria-hidden="true" /></a>}
         {media && !node.noise && <a className="button primary" href={href('assets', { path })}><FileImage size={16} aria-hidden="true" />{t.tree.viewGallery}<ArrowUpRight size={14} aria-hidden="true" /></a>}
-        {media && <BasketAction path={node.path} onNotice={onBasketNotice} />}
+        {media && <DiscardAction path={node.path} onNotice={onDiscardNotice} />}
         <a href={fileUrl(node.path)} download={node.name} className="button quiet"><ArrowDownToLine size={16} aria-hidden="true" />{t.tree.downloadOriginal}</a>
         {actions.map(action => <Button key={`${action.plugin}:${action.id}`} className="quiet" onClick={() => onAction(action)}><Wand2 size={16} aria-hidden="true" />{action.label}</Button>)}
       </div>}

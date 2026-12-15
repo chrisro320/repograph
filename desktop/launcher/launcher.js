@@ -99,13 +99,18 @@ function enterRelocateMode(profile) {
   els.configInput.value = profile.config || '';
   els.catalogInput.value = profile.catalog || '';
   els.readonlyInput.checked = Boolean(profile.read_only);
-  if (profile.config || profile.catalog || profile.read_only) {
-    els.advancedSettings.open = true;
-  }
-  els.rootInput.focus();
+  els.advancedSettings.open = Boolean(profile.config || profile.catalog || profile.read_only);
+  els.pickRootBtn.focus();
 }
 
 function exitRelocateMode() {
+  if (relocatingProfileId !== null) {
+    els.rootInput.value = '';
+    els.configInput.value = '';
+    els.catalogInput.value = '';
+    els.readonlyInput.checked = false;
+    els.advancedSettings.open = false;
+  }
   relocatingProfileId = null;
   els.openHeading.textContent = t('chooseFolderHeading');
   els.relocateBadge.classList.add('hidden');
@@ -260,10 +265,8 @@ async function openRecentProfile(id) {
   }
 }
 
-els.openForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
+async function openProject(root) {
   if (busy) return;
-  const root = els.rootInput.value.trim();
   if (!root) {
     showError(t('chooseProjectFolder'));
     return;
@@ -280,14 +283,28 @@ els.openForm.addEventListener('submit', async (event) => {
     showError(String(err));
     setBusy(false, '');
   }
+}
+
+els.openForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  void openProject(els.rootInput.value.trim());
 });
 
 els.pickRootBtn.addEventListener('click', async () => {
-  const picked = await desktop.pickPath('root', els.rootInput.value.trim());
-  if (picked) {
-    els.rootInput.value = picked;
-    showError('');
+  if (busy) return;
+  const status = els.statusText.textContent;
+  setBusy(true, status);
+  let picked;
+  try {
+    picked = await desktop.pickPath('root', els.rootInput.value.trim());
+  } catch (err) {
+    showError(String(err));
+  } finally {
+    setBusy(false, status);
   }
+  if (!picked) return;
+  els.rootInput.value = picked;
+  await openProject(picked);
 });
 
 els.pickConfigBtn.addEventListener('click', async () => {
@@ -324,7 +341,7 @@ els.openOtherBtn.addEventListener('click', async () => {
   exitRelocateMode();
   els.offlinePanel.classList.add('hidden');
   await desktop.clearOffline();
-  els.rootInput.focus();
+  els.pickRootBtn.focus();
 });
 
 els.cancelRelocateBtn.addEventListener('click', () => {

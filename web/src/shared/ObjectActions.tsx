@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Download, Expand, FolderInput, FolderOpen, FolderPlus, Image, Layers3, ListMinus, MoreHorizontal, Pencil, ShoppingBasket, Ungroup } from 'lucide-react';
+import { Check, Download, Expand, FolderInput, FolderOpen, FolderPlus, Image, Layers3, MoreHorizontal, Pencil, Trash2, Ungroup } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { AssetItem, SetDetail, SetRef } from '@contract';
 import { api, fileUrl, UserFacingError } from '../api';
@@ -12,9 +12,7 @@ import { downloadFile } from './contextMenuSupport';
 import { copyCommands, isFileCopyShortcut } from './fileClipboard';
 import { categoryCreatedNotice } from './manageNotice';
 import type { ManageNotice } from './manageNotice';
-import { basketChoices, basketNotice, changeBasket } from './objectBasket';
-import type { BasketItem } from './objectBasket';
-import { protectionGuidance, protectionText } from './protection';
+import { discardObjects } from './objectDiscard';
 import { shortcutLabel, usesFieldKey } from './shortcuts';
 import { sectionLevel, useCommandSection } from './commandRegistry';
 import { categoryPath, indexCategories } from './taxonomy';
@@ -26,8 +24,8 @@ import { CreateSet } from './CreateSet';
 import './objectActions.css';
 
 export type ActionTarget = { kind: 'asset'; item: AssetItem } | { kind: 'set'; set: SetRef | SetDetail } |
-  { kind: 'selection'; items: readonly (BasketItem & Pick<AssetItem, 'category'> & Partial<Pick<AssetItem, 'set'>>)[]; parent?: SetDetail };
-export type ObjectChange = 'approve' | 'dissolve' | 'remove' | 'move' | 'edit';
+  { kind: 'selection'; items: readonly (Pick<AssetItem, 'path' | 'cleanup' | 'protect' | 'category'> & Partial<Pick<AssetItem, 'set'>>)[]; parent?: SetDetail };
+export type ObjectChange = 'approve' | 'dissolve' | 'remove' | 'move' | 'edit' | 'discard';
 export interface ActionLocation { x: number; y: number; trigger: HTMLElement; move?: boolean }
 type Action = { id: string; label: string; icon: LucideIcon; select: (anchor: HTMLElement) => void; reason?: string; key?: string; primary?: boolean };
 type Result = { revision: string; message: string; notice?: ManageNotice; open?: string };
@@ -45,7 +43,6 @@ interface Props {
 export function ObjectActions({ target, revision, writable, blocked, shortcuts = true, location, onNotice, onOpenSet, onReview,
   beforeWrite, beforeChange, detach, guardWrite, onChanged, onBusy, onMenuDone, initialCategory }: Props) {
   const { meta } = useMeta();
-  const fields = meta?.review_fields ?? [];
   const taxonomy = useRead('taxonomy', []).resource;
   const tree = taxonomy.state === 'ready' ? taxonomy.data : null;
   const asset = target.kind === 'asset' ? target.item : null;
@@ -79,10 +76,11 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     previous.current = token;
   }, [token]);
   const dismissPicker = useCallback(() => setPicker(null), []);
-  const readOnly = !writable ? accessIssue(meta) ?? t.shared.general.catalogNotWritable : blocked || (!token || working ? t.shared.objectActions.waitForOperation : undefined);
-  const needItems = readOnly || (!count ? group ? t.shared.objectActions.noFilesInSet : t.shared.general.selectAssetsFirst : undefined);
-  const { removeFirst, both } = basketChoices(items ?? []);
-  const protectedHint = asset && asset.cleanup !== 'to_clean' && asset.protect.length ? t.shared.general.protectionHint(protectionText(asset.protect, fields), protectionGuidance(asset.protect, fields)) : undefined;
+  const unavailable = !writable ? accessIssue(meta) ?? t.shared.general.catalogNotWritable : blocked || (working ? t.shared.objectActions.waitForOperation : undefined);
+  const readOnly = unavailable || (!token ? t.shared.objectActions.waitForOperation : undefined);
+  const noItems = !count ? group ? t.shared.objectActions.noFilesInSet : t.shared.general.selectAssetsFirst : undefined;
+  const needItems = readOnly || noItems;
+  const needDiscard = unavailable || (guardWrite && !token ? t.shared.objectActions.waitForOperation : undefined) || noItems;
   const hasParent = !!(asset?.set || target.kind === 'selection' && target.parent);
   const solePath = count === 1 ? items?.[0]?.path : undefined;
   const initialName = asset?.name ?? solePath?.slice(solePath.lastIndexOf('/') + 1) ?? '';
@@ -109,7 +107,7 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
   } : undefined;
 
   async function run(operation: Operation, kind: ObjectChange = 'edit', dissolves = false) {
-    if (readOnly || !token || busy.current) return;
+    if ((kind === 'discard' ? needDiscard : readOnly) || busy.current) return;
     const route = window.location.hash;
     busy.current = true; setWorking(true); setOperationError('');
     let reportedBusy = false;
@@ -128,13 +126,15 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
       }
       reportedBusy = true;
       onBusy?.(true);
-      const next = await beforeChange?.(kind, dissolves);
+      const navigation = kind === 'discard' && beforeChange ? beforeChange(kind, dissolves).catch(() => null) : null;
+      const next = navigation ? null : await beforeChange?.(kind, dissolves);
       if (route !== window.location.hash) return;
-      const result = guardWrite ? await guardWrite(token, operation) : await operation();
+      const result = guardWrite ? await guardWrite(token!, operation) : await operation();
       if (!result) return;
       onNotice(result.notice ?? { message: result.message, undoable: result.revision !== token });
       setForm(null); onChanged?.();
-      if (window.location.hash === route) { if (result.open && onOpenSet) onOpenSet(result.open); else next?.(); }
+      const destination = kind === 'discard' && !result.notice?.undoable ? null : navigation ? await navigation : next;
+      if (window.location.hash === route && (kind !== 'discard' || result.notice?.undoable)) { if (result.open && onOpenSet) onOpenSet(result.open); else destination?.(); }
     } catch (error) {
       if (form) setOperationError(errorMessage(error));
       else onNotice({ message: errorMessage(error), undoable: false, tone: 'error' });
@@ -155,16 +155,11 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     ...await api.confirmSet(membership.id, {}, token!), message: t.shared.objectActions.approvedTitle(title),
   }), 'approve'), readOnly, true, 'Enter');
   add('move', t.shared.objectActions.moveToCategory, FolderInput, setPicker, readOnly || (!group && !count ? t.shared.general.selectAssetsFirst : !tree ? t.shared.objectActions.noCategoriesYet : undefined), true, 'M');
-  function basket(remove: boolean, primary: boolean) {
-    add(remove ? 'basket-remove' : 'basket-add', t.shared.objectActions.basketAction(group, remove), remove ? ListMinus : ShoppingBasket, () => void run(async () => {
-      const result = await changeBasket(api, items!, remove, token!);
-      const notice = basketNotice(result.item, remove, result.revision !== token, fields,
-        paths => api.patchAssets({ paths, patch: { cleanup: 'to_clean', allow_protected: true } }, result.revision));
-      return { ...result, message: notice.message, notice };
-    }), needItems, primary);
-  }
-  basket(removeFirst, true);
-  if (both) basket(true, false);
+  add('discard', t.shared.objectDiscard.action(group), Trash2, () => void run(async () => {
+    const reason = group ? membership!.title : asset ? asset.name : target.kind === 'selection' ? target.parent?.title ?? '' : '';
+    const notice = await discardObjects(api, { paths: group ? set!.members : items!.map(item => item.path), reason });
+    return { revision: token ?? '', message: notice.message, notice };
+  }, 'discard', group || transferDissolves), needDiscard, true, 'Delete');
   if (hasParent) {
     add('remove', t.shared.objectActions.removeFromSet, Ungroup, () => void run(async () => {
       const result = await api.patchSet(set!.id, { remove: paths() }, token!);
@@ -230,7 +225,6 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
       {!!more.length && <button type="button" className="button quiet object-more" aria-haspopup="menu" aria-expanded={!!menu} onClick={event => {
         const trigger = event.currentTarget, rect = trigger.getBoundingClientRect(); setMenu({ trigger, x: rect.left, y: rect.bottom + 3 });
       }}><MoreHorizontal size={16} aria-hidden="true" />{t.common.moreActions}</button>}</div>}
-    {!location && protectedHint && <p className="object-protection">{protectedHint}</p>}
     {menu && createPortal(<ContextMenu label={label} x={menu.x} y={menu.y} testId={group ? 'set' : 'asset'} items={more.map(action => ({
       id: action.id, label: action.reason && !working ? `${action.label} · ${action.reason}` : action.label,
       icon: <action.icon size={15} aria-hidden="true" />, shortcut: action.key, disabled: !!action.reason, title: action.reason,
@@ -264,6 +258,6 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
       }, transferKind, transferDissolves)} />}
     {(form === 'group' || form === 'folder' && asset) && <CreateSet count={count} nodes={tree?.assets ?? []} maxLeaf={tree?.max_leaf ?? null}
       initialName={initialName} initialCategory={setCategory} blocked={readOnly} pending={working} operationError={operationError} onCreateCategory={createCategory}
-      folder={form === 'folder' ? { path: asset!.path, selectedPaths: paths() } : undefined} onClose={() => setForm(null)} onCreate={create} />}
+      folder={form === 'folder' ? { path: asset!.path } : undefined} onClose={() => setForm(null)} onCreate={create} />}
   </div>;
 }

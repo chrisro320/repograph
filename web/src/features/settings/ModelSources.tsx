@@ -1,7 +1,7 @@
 import { number, t } from '../../i18n';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Box, MoreHorizontal, Plus, RefreshCw, Search } from 'lucide-react';
-import type { JudgeModel, JudgeModelSource, JudgeSourceModels, JudgeSourcePreset, JudgeToolConfig, ToolAssistantSettings } from '@contract';
+import type { JudgeModel, JudgeModelSource, JudgeSourceModels, JudgeSourcePreset, JudgeSourceUpdate, JudgeToolConfig, ToolAssistantSettings } from '@contract';
 import { judgeTools } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { Button, Switch } from '../../design/ui';
@@ -11,23 +11,66 @@ import type { ModelOrder } from './useModelOrder';
 
 type Removed = { id: string; label: string };
 type Listings = Record<string, JudgeSourceModels>;
+type Field = 'base' | 'key';
+type FieldStatus = { kind: 'saving' | 'saved' | 'error'; message: string } | null;
 type SourceProps = {
   source: JudgeModelSource; preset?: JudgeSourcePreset; models: JudgeModel[]; order: ModelOrder | null;
   assistant: ToolAssistantSettings | null; readOnly: boolean; busy: boolean;
-  save: (base: string, key?: string) => Promise<boolean>; addModel: (model: string) => void;
+  save: (update: JudgeSourceUpdate) => Promise<{ base?: string; error?: string }>; addModel: (model: string) => void;
   setAssistant: (model: { source: string; id: string }) => void; remove: () => void;
 };
 
 function SourceDetail({ source, preset, models, order, assistant, readOnly, busy, save, addModel, setAssistant, remove }: SourceProps) {
   const [base, setBase] = useState(source.base), [term, setTerm] = useState('');
   const [menu, setMenu] = useState(false), [manual, setManual] = useState(false), [modelId, setModelId] = useState('');
-  const key = useRef<HTMLInputElement>(null);
+  const [statuses, setStatuses] = useState<Record<Field, FieldStatus>>({ base: null, key: null });
+  const key = useRef<HTMLInputElement>(null), draft = useRef(source.base), saved = useRef({ base: source.base, key: '' });
+  const pending = useRef<Partial<Record<Field, string>>>({}), queue = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => {
+    if (pending.current.base) return;
+    if (draft.current === saved.current.base) { draft.current = source.base; setBase(source.base); }
+    saved.current.base = source.base;
+  }, [source.base]);
   const invalidId = !!modelId.trim() && !/^[\w./:+-]+$/.test(modelId.trim());
   const matches = models.filter(model => `${model.label} ${model.id} ${model.is_free ? t.settings.freeModel() : t.settings.paidModel()}`.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()));
-  async function update(event: FormEvent) {
-    event.preventDefault();
-    const secret = key.current?.value.trim();
-    if (await save(base.trim(), secret || undefined)) { if (key.current) key.current.value = ''; }
+  function update(field: Field, raw: string) {
+    const value = raw.trim();
+    if (readOnly || field === 'key' && !value || pending.current[field] === value) return;
+    if (!pending.current[field] && saved.current[field] === value) {
+      if (field === 'key' && key.current) key.current.value = '';
+      return;
+    }
+    let valid = true;
+    if (field === 'base') {
+      try {
+        const url = new URL(value);
+        valid = value.length <= 512 && /^https?:\/\//i.test(value) && !/[\s\u0000-\u001f\u007f#\\]/u.test(value)
+          && ['http:', 'https:'].includes(url.protocol) && !!url.hostname && url.port !== '0' && !url.username && !url.password
+          && (!saved.current.key || !value.includes(saved.current.key));
+      } catch { valid = false; }
+    } else valid = new TextEncoder().encode(value).length <= 4096 && !/\p{Cc}/u.test(value) && !saved.current.base.includes(value);
+    if (!valid) {
+      setStatuses(current => ({ ...current, [field]: { kind: 'error', message: field === 'base' ? t.settings.invalidSourceUrl : t.settings.invalidSourceKey } }));
+      return;
+    }
+    pending.current[field] = value;
+    setStatuses(current => ({ ...current, [field]: { kind: 'saving', message: t.settings.sourceSaving } }));
+    queue.current = queue.current.then(async () => {
+      const result = await save(field === 'base' ? { base: value } : { key: value });
+      if (pending.current[field] === value) delete pending.current[field];
+      if (result.error) {
+        if (!pending.current[field]) setStatuses(current => ({ ...current, [field]: { kind: 'error', message: result.error! } }));
+        return;
+      }
+      saved.current[field] = field === 'base' ? result.base ?? value : value;
+      if (field === 'base' && draft.current.trim() === value) {
+        draft.current = saved.current.base; setBase(saved.current.base);
+      }
+      if (field === 'key' && key.current?.value.trim() === value) key.current.value = '';
+      if (!pending.current[field] && (field === 'base' ? draft.current === saved.current.base : !key.current?.value)) {
+        setStatuses(current => ({ ...current, [field]: { kind: 'saved', message: t.settings.sourceSaved } }));
+      }
+    });
   }
   function add(event: FormEvent) {
     event.preventDefault();
@@ -40,13 +83,18 @@ function SourceDetail({ source, preset, models, order, assistant, readOnly, busy
         {menu && <div className="settings-source-menu-items"><Button className="quiet" disabled={busy || !!order?.busy} onClick={() => { setMenu(false); remove(); }}>{t.settings.removeSource}</Button></div>}
       </div>}
     </div>
-    <form className="settings-source-fields" onSubmit={event => void update(event)}>
-      <label><span>{t.settings.baseUrl}</span><input type="url" required value={base} disabled={readOnly || busy} spellCheck={false} onChange={event => setBase(event.target.value)} /></label>
+    <div className="settings-source-fields">
+      <label><span>{t.settings.baseUrl}</span><input type="url" required value={base} disabled={readOnly} spellCheck={false}
+        aria-invalid={statuses.base?.kind === 'error' || undefined} onChange={event => { draft.current = event.target.value; setBase(event.target.value); setStatuses(current => ({ ...current, base: null })); }}
+        onBlur={event => update('base', event.currentTarget.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); update('base', event.currentTarget.value); } }} />
+        {statuses.base && <small role={statuses.base.kind === 'error' ? 'alert' : 'status'} className={statuses.base.kind === 'error' ? 'pending-ink' : undefined}>{statuses.base.message}</small>}</label>
       <label><span>{t.settings.type}</span><input value={preset?.label ?? source.kind} readOnly /></label>
-      {preset?.key !== 'none' && <label><span>{t.settings.apiKey}</span><input ref={key} type="password" autoComplete="new-password" disabled={readOnly || busy} spellCheck={false}
-        placeholder={source.key_status === 'configured' ? '••••••••' : t.settings.notConfigured} /></label>}
-      {!readOnly && <Button type="submit" disabled={busy || !!order?.busy || !base.trim()}>{t.settings.saveSource}</Button>}
-    </form>
+      {preset?.key !== 'none' && <label><span>{t.settings.apiKey}</span><input ref={key} type="password" autoComplete="new-password" disabled={readOnly} spellCheck={false}
+        aria-invalid={statuses.key?.kind === 'error' || undefined} placeholder={source.key_status === 'configured' ? '••••••••' : t.settings.notConfigured}
+        onChange={() => setStatuses(current => ({ ...current, key: null }))} onBlur={event => update('key', event.currentTarget.value)}
+        onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); update('key', event.currentTarget.value); } }} />
+        {statuses.key && <small role={statuses.key.kind === 'error' ? 'alert' : 'status'} className={statuses.key.kind === 'error' ? 'pending-ink' : undefined}>{statuses.key.message}</small>}</label>}
+    </div>
     <div className="settings-source-model-head"><h4>{t.settings.modelList} <small>{number.format(models.length)}</small></h4>
       {!readOnly && (order || assistant) && <Button disabled={busy || !!order?.busy} onClick={() => setManual(!manual)}><Plus size={16} aria-hidden="true" />{t.settings.addModel}</Button>}
     </div>
@@ -83,6 +131,7 @@ export function ModelSources({ tool, config, judgeModels, order, assistant, read
   const [busy, setBusy] = useState(false), [refreshing, setRefreshing] = useState(false), [error, setError] = useState('');
   const [notice, setNotice] = useState<ManageNotice | null>(null), [manuals, setManuals] = useState<JudgeModel[]>([]);
   const removed = useRef<Removed | null>(null), key = useRef<HTMLInputElement>(null), generation = useRef(0);
+  const writes = useRef<Promise<void>>(Promise.resolve()), writeCount = useRef(0);
   const sources = config.sources ?? [], presets = config.source_presets ?? [];
   const preset = presets.find(item => item.kind === chosen) ?? presets[0];
   const base = edited ?? preset?.base ?? '';
@@ -118,12 +167,22 @@ export function ModelSources({ tool, config, judgeModels, order, assistant, read
     return mapped;
   });
   const status = (item: JudgeModelSource) => item.key_status !== 'missing' && listings[item.id]?.status === 'complete' ? 'ready' : 'warning';
-  async function run(work: () => Promise<JudgeToolConfig>, done: ManageNotice | null) {
-    if (busy) return null;
-    setBusy(true); setError('');
-    try { const result = await work(); changed(result); setNotice(done); void loadModels(result.sources ?? []); return result; }
-    catch (failure) { setError(errorMessage(failure)); return null; }
-    finally { setBusy(false); }
+  async function run(work: () => Promise<JudgeToolConfig>, done: ManageNotice | null | undefined, onError?: (message: string) => void) {
+    writeCount.current++; setBusy(true);
+    const task = writes.current.then(async () => {
+      setError('');
+      try {
+        const result = await work(); changed(result); if (done !== undefined) setNotice(done);
+        void loadModels(result.sources ?? []); return result;
+      } catch (failure) {
+        const message = errorMessage(failure);
+        if (onError) onError(message); else setError(message);
+        return null;
+      }
+    });
+    writes.current = task.then(() => {});
+    try { return await task; }
+    finally { if (--writeCount.current === 0) setBusy(false); }
   }
   async function add(event: FormEvent) {
     event.preventDefault();
@@ -164,8 +223,12 @@ export function ModelSources({ tool, config, judgeModels, order, assistant, read
       <nav className="settings-source-list" aria-label={t.settings.modelSources}>{sources.map(item => <button type="button" key={item.id} className="settings-source-choice" aria-current={source?.id === item.id ? 'true' : undefined} onClick={() => { setSelected(item.id); setError(''); }}>
         <Box size={16} aria-hidden="true" /><span>{item.label}</span><span className={`settings-source-status is-${status(item)}`} role="img" aria-label={status(item) === 'ready' ? t.settings.modelListConnected : item.key_status === 'missing' ? t.settings.keyMissing : t.settings.modelListNotYetRetrieved} />
       </button>)}{!sources.length && <p className="settings-no-options">{t.settings.noSourcesAdded}</p>}</nav>
-      <div className="settings-source-main">{source ? <SourceDetail key={`${source.id}:${source.base}`} source={source} preset={presets.find(item => item.kind === source.kind)} models={allModels.filter(model => model.api === source.id)}
-        order={order} assistant={assistant} readOnly={readOnly} busy={busy} save={async (url, secret) => !!await run(() => judgeTools.updateSource(tool, source.id, { base: url, ...(secret ? { key: secret } : {}) }), { message: t.settings.sourceUpdated, undoable: false })}
+      <div className="settings-source-main">{source ? <SourceDetail key={`${tool}:${source.id}`} source={source} preset={presets.find(item => item.kind === source.kind)} models={allModels.filter(model => model.api === source.id)}
+        order={order} assistant={assistant} readOnly={readOnly} busy={busy} save={async update => {
+          let error = '';
+          const result = await run(() => judgeTools.updateSource(tool, source.id, update), undefined, message => { error = message; });
+          return result ? { base: result.sources?.find(item => item.id === source.id)?.base } : { error };
+        }}
         addModel={model => {
           const id = `${source.id}:${model}`;
           if (!allModels.some(item => item.id === id)) setManuals(current => [...current, { id, api: source.id, label: model, is_free: false, modalities: ['text'], note: null }]);

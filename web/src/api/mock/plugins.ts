@@ -8,7 +8,7 @@ import { judgeDemo, scenario } from './scenario';
 
 function fixture(id: string, name: string, description: string, point: PluginPoint): PluginDetail {
   return { id, name, description, source: 'package', author: '範例工作室', author_verified: false, source_url: null, version: '1.0',
-    extensions: [{ point, version: 1 }], permissions: [], enabled: false, recommended: false, revision: `${id}-1`, previous_version: null, last_result: null, programs: [] };
+    extensions: [{ point, version: 1 }], permissions: [], permissions_approved: false, enabled: false, recommended: false, revision: `${id}-1`, previous_version: null, last_result: null, programs: [] };
 }
 const judge = fixture('asset-judge', '素材判讀', '依模型順序看縮圖，提出適合的類別。', 'judge');
 judge.permissions = [
@@ -34,11 +34,18 @@ const installed = new Map<string, PluginDetail>();
 const previous = new Map<string, PluginDetail>();
 const controllers = new Map<string, AbortController>();
 const recommended = scenario === 'plugins' ? [judge.id, preview.id] : [];
-if (scenario === 'plugins' || scenario === 'models') installed.set(judge.id, { ...judge, enabled: true, recommended: recommended.includes(judge.id) });
-if (judgeDemo) installed.set(judge.id, { ...judge, name: '示範判讀', enabled: true,
+if (scenario === 'plugins' || scenario === 'models') installed.set(judge.id, { ...judge, enabled: true, permissions_approved: true, recommended: recommended.includes(judge.id) });
+if (judgeDemo) installed.set(judge.id, { ...judge, name: '示範判讀', enabled: true, permissions_approved: true,
   extensions: [{ point: 'judge', version: 1, commands: ['rehome', 'estimate', 'classify', 'draft_taxonomy'] }] });
 if (scenario === 'plugins') installed.set(panel.id, { ...panel });
 if (scenario === 'phase3-installed') installed.set(codeSymbols.id, { ...codeSymbols });
+const approvalKey = (p: PluginDetail) => JSON.stringify(p.permissions.map(({ kind, target, purpose }) => JSON.stringify([kind, target, purpose])).sort());
+const approvals = new Map<string, Set<string>>();
+function approve(p: PluginDetail) {
+  const keys = approvals.get(p.id) ?? new Set<string>();
+  keys.add(approvalKey(p)); approvals.set(p.id, keys); p.permissions_approved = true;
+}
+for (const p of installed.values()) if (p.enabled) approve(p);
 let codeReadyAt = 0;
 export function codeExtractState() {
   return !installed.get(codeSymbols.id)?.enabled ? 'off' : Date.now() < codeReadyAt ? 'running' : 'ready';
@@ -184,6 +191,8 @@ export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' 
     if (prior) previous.set(sample.id, prior);
     const next = { ...structuredClone(sample), recommended: recommended.includes(sample.id), enabled: prior?.enabled ?? false,
       revision: crypto.randomUUID(), previous_version: prior?.version ?? null };
+    next.permissions_approved = approvals.get(next.id)?.has(approvalKey(next)) ?? false;
+    if (!next.permissions_approved) next.enabled = false;
     installed.set(sample.id, next); cancel(sample.id);
     return structuredClone(next);
   },
@@ -191,13 +200,14 @@ export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' 
     requireWritable();
     const p = checked(id, revision);
     p.enabled = enabled;
+    if (enabled) approve(p);
     if (id === codeSymbols.id && enabled) codeReadyAt = Date.now() + 1400;
     if (!enabled) cancel(id);
     return structuredClone(p);
   },
   removePlugin: async id => {
     requireWritable(); installedPlugin(id);
-    installed.delete(id); previous.delete(id); cancel(id);
+    installed.delete(id); previous.delete(id); approvals.delete(id); cancel(id);
     return { id };
   },
   rollbackPlugin: async (id, { revision }) => {
@@ -206,6 +216,8 @@ export const pluginMethods: Pick<Client, 'plugins' | 'plugin' | 'installPlugin' 
     const prior = previous.get(id) ?? conflict('沒有可還原的上一版。');
     previous.set(id, current);
     const restored = { ...prior, enabled: current.enabled, previous_version: current.version, last_result: null };
+    restored.permissions_approved = approvals.get(restored.id)?.has(approvalKey(restored)) ?? false;
+    if (!restored.permissions_approved) restored.enabled = false;
     installed.set(id, restored); cancel(id);
     return structuredClone(restored);
   },

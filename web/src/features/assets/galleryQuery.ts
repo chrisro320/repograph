@@ -1,5 +1,5 @@
 import { t } from '../../i18n';
-import type { Cleanup, EffectiveStatus, MediaKind, PlannedItem, ZoneSummary } from '@contract';
+import type { EffectiveStatus, MediaKind, PlannedItem, ZoneSummary } from '@contract';
 import type { AssetQuery } from '../../api';
 import { assetPageSize } from '../../api/hooks';
 import { categoryMatches } from '../../shared/taxonomy';
@@ -10,9 +10,8 @@ export const statusOptions: Record<EffectiveStatus, string> = { planned: plannin
 export const galleryStatusOptions = (label: string | null): Record<string, string> => label === null ? fileStatuses : { planned: label, ...fileStatuses };
 export const kindOptions: Record<MediaKind, string> = { image: t.assets.gallery.images, model: t.assets.gallery.label3dModel, video: t.assets.gallery.video, audio: t.assets.gallery.audio };
 export const refOptions = { referenced: t.assets.gallery.used, orphan: t.assets.gallery.orphanedAssets, duplicate: t.assets.gallery.duplicateAssets } as const;
-export const cleanupOptions: Record<Cleanup | 'any', string> = { any: t.assets.gallery.anyCleanupTag2, to_clean: t.assets.gallery.toCleanUp, to_archive: t.assets.gallery.toArchive };
 export const sortOptions: Record<NonNullable<AssetQuery['sort']>, string> = { '-mtime': t.assets.gallery.recentlyModified, mtime: t.assets.gallery.oldestModified, path: t.assets.gallery.pathAZ, '-path': t.assets.gallery.pathZA, '-size': t.assets.gallery.largestFirst, size: t.assets.gallery.smallestFirst, '-inbound': t.assets.gallery.mostReferencedFirst, inbound: t.assets.gallery.leastReferencedFirst };
-export const filterKeys = ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'suggestion', 'ref', 'cleanup', 'sort', 'orphan'] as const;
+export const filterKeys = ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'suggestion', 'ref', 'sort', 'orphan'] as const;
 export const galleryQueryKeys = [...filterKeys, 'sets', 'archived', 'descendants'] as const;
 const visibleStatuses = (Object.keys(statusOptions) as EffectiveStatus[]).filter(status => status !== 'archived');
 const visibleFileStatuses = visibleStatuses.filter(status => status !== 'planned');
@@ -28,7 +27,7 @@ export function readQuery(params: URLSearchParams): AssetQuery {
     q,
     descendants: !q && params.get('category') && params.get('descendants') === '0' ? false : undefined,
     kind: validList(params.get('kind'), kindOptions), status: validList(params.get('status'), statusOptions),
-    ref: validList(params.get('ref'), refOptions), cleanup: validList(params.get('cleanup'), cleanupOptions),
+    ref: validList(params.get('ref'), refOptions),
     zone: (params.get('zone') ?? '').split(',').map(v => v.trim()).filter(Boolean), category: (params.get('category') ?? '').split(',').map(v => v.trim()).filter(Boolean),
     tag: [...new Set((params.get('tag') ?? '').split(',').map(value => value.trim()).filter(Boolean))],
     suggested: params.get('suggested') === '1' || undefined,
@@ -61,7 +60,7 @@ export function galleryPageQuery(query: AssetQuery, filters: URLSearchParams, pl
 }
 
 export function activeFilters(query: AssetQuery) {
-  const fields: (typeof filterKeys)[number][] = (['kind', 'zone', 'status', 'category', 'tag', 'ref', 'cleanup'] as const).filter(key => !!query[key]?.length);
+  const fields: (typeof filterKeys)[number][] = (['kind', 'zone', 'status', 'category', 'tag', 'ref'] as const).filter(key => !!query[key]?.length);
   if (query.suggested) fields.push('suggested');
   if (query.suggestion) fields.push('suggestion');
   return fields;
@@ -77,7 +76,7 @@ export function plannedKind(path: string): MediaKind | undefined {
 }
 
 export function filteredPlans(items: PlannedItem[], query: AssetQuery, zones: ZoneSummary[]) {
-  if (query.ref?.length || query.cleanup?.length || query.tag?.length || query.suggested || query.suggestion) return [];
+  if (query.ref?.length || query.tag?.length || query.suggested || query.suggestion) return [];
   const needle = query.q?.toLocaleLowerCase();
   const prefixes = query.zone?.length ? zones.flatMap(zone => zone.paths.map(path => ({ path, id: zone.id })))
     .sort((a, b) => b.path.length - a.path.length) : [];

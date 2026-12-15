@@ -94,7 +94,7 @@ test('orphan thumbnails and zoom stay tied to the selected path, with safe loadi
   assert.ok(rows[3].querySelector('.lucide-file-audio'));
   assert.ok(rows[0].textContent?.includes('one.jpg'));
   assert.ok(rows[0].textContent?.includes('art/'));
-  assert.deepEqual(calls, ['art/one.jpg']);
+  assert.deepEqual(calls, []);
   const preview = container.querySelector('[data-radar-preview="art/one.jpg"]')!;
   const image = preview.querySelector('img')!;
   assert.match(image.getAttribute('src')!, /\/api\/thumb\?.*w=640/);

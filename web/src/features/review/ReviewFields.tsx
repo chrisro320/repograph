@@ -10,17 +10,16 @@ interface Props {
   tagInput: string;
   reviewFields: ReviewField[];
   disabled: boolean;
-  dirty: boolean;
-  edit: (fields: Fields, tagInput: string) => void;
+  edit: (fields: Fields, tagInput: string, immediate?: boolean) => void;
   save: () => void;
 }
 
 const provenanceText = ['tool', 'model', 'prompt', 'seed', 'ref_ids', 'human_edit_note'] as const;
 
-function ProvenanceInputs({ value, change }: { value: Provenance | null; change: (next: Provenance | null) => void }) {
+function ProvenanceInputs({ value, change }: { value: Provenance | null; change: (next: Provenance | null, immediate?: boolean) => void }) {
   return <details className="review-provenance" data-review="provenance">
     <summary><strong>{t.review.aiProvenance}</strong><span>{value ? t.review.recorded : t.review.notRecorded} <ChevronDown size={14} aria-hidden="true" /></span></summary>
-    <label className="review-check"><input type="checkbox" checked={value !== null} onChange={e => change(e.target.checked ? { ...emptyProvenance } : null)} />{t.review.recordGenerationAndHumanEditing}</label>
+    <label className="review-check"><input type="checkbox" checked={value !== null} onChange={e => change(e.target.checked ? { ...emptyProvenance } : null, true)} />{t.review.recordGenerationAndHumanEditing}</label>
     {value && <div className="review-provenance-fields">
       {provenanceText.map(key => <label key={key} className="review-field">{provenanceLabels[key]}
         {key === 'prompt' || key === 'human_edit_note' ? <textarea data-review={key} rows={key === 'prompt' ? 4 : 2} value={value[key]}
@@ -31,14 +30,17 @@ function ProvenanceInputs({ value, change }: { value: Provenance | null; change:
   </details>;
 }
 
-export function ReviewFields({ fields, tagInput, reviewFields, disabled, dirty, edit, save }: Props) {
-  const addTags = () => edit(withPendingTags(fields, tagInput), '');
+export function ReviewFields({ fields, tagInput, reviewFields, disabled, edit, save }: Props) {
+  const addTags = () => edit(withPendingTags(fields, tagInput), '', true);
   const changeReviewField = (id: string, value: boolean | string) => {
     const next = { ...fields.fields };
     if (value === '') delete next[id]; else next[id] = value;
-    edit({ ...fields, fields: next }, tagInput);
+    edit({ ...fields, fields: next }, tagInput, typeof value === 'boolean');
   };
-  return <form className="review-form" onSubmit={event => { event.preventDefault(); if (dirty && !disabled) save(); }}>
+  return <form className="review-form" onSubmit={event => event.preventDefault()} onBlur={event => {
+    const target = event.target;
+    if (!disabled && target.matches('textarea, input[type="text"], input:not([type])')) save();
+  }}>
     <fieldset disabled={disabled}>
       <legend>{t.review.reviewDetails}</legend>
       <label className="review-field">{fieldLabels.review_note}
@@ -50,7 +52,7 @@ export function ReviewFields({ fields, tagInput, reviewFields, disabled, dirty, 
           onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); addTags(); } }} />
       </label>
       <div className="review-tags">{fields.tags.map((tag, i) => <button type="button" className="review-tag" key={`${i}:${tag}`} aria-label={t.review.removeTag(tag)}
-        onClick={() => edit({ ...fields, tags: fields.tags.filter((_, n) => n !== i) }, tagInput)}>{tag}<X size={14} aria-hidden="true" /></button>)}
+        onClick={() => edit({ ...fields, tags: fields.tags.filter((_, n) => n !== i) }, tagInput, true)}>{tag}<X size={14} aria-hidden="true" /></button>)}
         {tagInput.trim() && <Button className="review-add-tag" onClick={addTags}><Plus size={14} aria-hidden="true" />{t.review.addTags}</Button>}
       </div>
       {reviewFields.map(spec => spec.type === 'bool' ? <label className="review-check" key={spec.id}>
@@ -59,10 +61,7 @@ export function ReviewFields({ fields, tagInput, reviewFields, disabled, dirty, 
         : <label className="review-field" key={spec.id}>{spec.label}<input type="text" data-review={`field-${spec.id}`}
           value={typeof fields.fields[spec.id] === 'string' ? String(fields.fields[spec.id]) : ''}
           onChange={event => changeReviewField(spec.id, event.target.value)} /></label>)}
-      <ProvenanceInputs value={fields.provenance} change={provenance => edit({ ...fields, provenance }, tagInput)} />
-      <div className="review-save-row"><small>{dirty ? t.review.unsavedChanges : t.review.noUnsavedChanges}</small>
-        <Button type="submit" className="primary" data-review="save" disabled={!dirty || disabled}>{t.review.saveDetails}</Button>
-      </div>
+      <ProvenanceInputs value={fields.provenance} change={(provenance, immediate) => edit({ ...fields, provenance }, tagInput, immediate)} />
     </fieldset>
   </form>;
 }

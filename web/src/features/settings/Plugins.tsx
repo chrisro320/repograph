@@ -1,6 +1,6 @@
 import { number, t } from '../../i18n';
 import { useRef, useState } from 'react';
-import { Bot, Boxes, ChevronRight, Copy, Layers, Plus, Scale, ShieldCheck, SquareTerminal, Trash2, Upload } from 'lucide-react';
+import { Bot, Boxes, ChevronRight, Copy, Layers, Plus, Scale, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import type { PluginDetail as Detail, PackInstalled, PackState, PluginList, PluginProgram } from '@contract';
 import { api, RequestError, UserFacingError } from '../../api';
 import { errorMessage, useMeta } from '../../api/hooks';
@@ -36,7 +36,6 @@ export function Plugins({ view, list, readOnly, project, reload }: {
   const [controlError, setControlError] = useState<{ key: string; message: string } | null>(null);
   const [applying, setApplying] = useState<{ name: string; enabled: boolean; before?: PluginList } | null>(null);
   const pending = useRef(false), root = useRef<HTMLDivElement>(null), packFile = useRef<HTMLInputElement>(null);
-  const [replacing, setReplacing] = useState<{ content: string; message: string } | null>(null);
   const on = list.installed.filter(p => p.enabled), off = list.installed.filter(p => !p.enabled);
   const current = list.installed.find(p => p.id === selected) ?? (list.recommended_missing.includes(selected) ? undefined : on[0] ?? off[0]);
   const missing = current ? undefined : list.recommended_missing.includes(selected) ? selected : list.recommended_missing[0];
@@ -61,7 +60,7 @@ export function Plugins({ view, list, readOnly, project, reload }: {
       const result = await api.enablePlugin(p.id, { enabled, revision: p.revision });
       select(p.id); focus(p.id);
       setNotice({ message: t.settings.pluginStateNotice(p.name, enabled, restoring), undoable: !restoring, revert: restoring ? undefined : { kind: 'enabled', plugin: result, enabled: !enabled } });
-    }, !restoring && enabled, !restoring && !enabled ? `plugin:${p.id}` : undefined);
+    }, !restoring && enabled && dialog?.kind === 'enable', !restoring && dialog?.kind !== 'enable' ? `plugin:${p.id}` : undefined);
   }
   async function setProgram(p: Detail, program: PluginProgram, next: string | null, restoring = false) {
     await write(async () => {
@@ -69,7 +68,7 @@ export function Plugins({ view, list, readOnly, project, reload }: {
       const now = result.programs.find(item => item.name === program.name);
       setNotice({ message: t.settings.programChangeNotice(p.name, program.name, now?.path ?? next, next !== null, restoring), undoable: !restoring,
         revert: restoring ? undefined : { kind: 'program', plugin: result, name: program.name, path: program.custom ? program.path : null } });
-    }, !restoring && next !== null);
+    }, !restoring && next !== null && dialog?.kind === 'program');
   }
   async function changePacks(changes: PackChange[], target: PackState, restoring = false) {
     if (pending.current || readOnly) return;
@@ -128,22 +127,23 @@ export function Plugins({ view, list, readOnly, project, reload }: {
       void changePacks(chain.map(pack => ({ pack, choice: pack.project_default ? false : null })), p);
     } catch (failure) { setControlError({ key: `pack:${p.name}`, message: errorMessage(failure) }); }
   }
-  async function library(action: () => Promise<{ restore: Library; message: string }>, restoring = false, importing?: string) {
+  async function library(action: () => Promise<{ restore: Library; message: string }>, restoring = false) {
     if (pending.current || readOnly) return;
     pending.current = true; setBusy(true);
     try {
       const { restore, message } = await action();
-      setReplacing(null);
       setNotice({ message, undoable: !restoring, revert: restoring ? undefined : { kind: 'library', ...restore } });
     } catch (e) {
       const message = e instanceof RequestError ? e.message : errorMessage(e);
-      if (importing !== undefined && e instanceof RequestError && e.status === 409) setReplacing({ content: importing, message });
-      else { setReplacing(null); setNotice({ message, tone: 'error', undoable: false }); }
+      setNotice({ message, tone: 'error', undoable: false });
     } finally { pending.current = false; setBusy(false); }
   }
   const installed = (item: PackInstalled, verb: string) => ({ restore: { name: item.name, content: item.previous }, message: t.settings.installedPackNotice(verb, item.label, item.path) });
-  function importPack(content: string, replace = false) {
-    void library(async () => installed((await api.installPack({ content, replace })).item, replace ? t.settings.replacedYourRulePack : t.settings.addedToYourRulePacks), false, replace ? undefined : content);
+  function importPack(content: string) {
+    void library(async () => {
+      const { item } = await api.installPack({ content, replace: true });
+      return installed(item, item.previous === null ? t.settings.addedToYourRulePacks : t.settings.replacedYourRulePack);
+    });
   }
   function removePack(p: PackState) {
     void library(async () => ({ restore: { name: p.name, content: (await api.removePack(p.name)).item.content }, message: t.settings.packRemovedFromLibrary(p.label) }));
@@ -165,11 +165,19 @@ export function Plugins({ view, list, readOnly, project, reload }: {
     const program = change.plugin.programs.find(item => item.name === change.name);
     if (program) void setProgram(change.plugin, program, change.path, true);
   }
-  function requestToggle(p: Detail) { if (!locked) { select(p.id); if (p.enabled) void toggle(p, false); else open({ kind: 'enable', plugin: p }); } }
+  function requestToggle(p: Detail) { if (!locked) { select(p.id); if (p.enabled || p.permissions_approved) void toggle(p, !p.enabled); else open({ kind: 'enable', plugin: p }); } }
   const beginInstall = () => open({ kind: 'install' });
-  function chooseProgram(p: Detail, program: PluginProgram) { open({ kind: 'program', plugin: p, program }); setPath(program.custom && program.path ? program.path : ''); }
-  async function browse(kind: 'plugin' | 'program') {
-    try { const picked = await pathPicker?.(kind); if (picked) setPath(picked); }
+  function chooseProgram(p: Detail, program: PluginProgram) {
+    if (!pathPicker) { open({ kind: 'program', plugin: p, program }); setPath(program.custom && program.path ? program.path : ''); return; }
+    void (async () => {
+      try {
+        const picked = await pathPicker('program');
+        if (picked && (!program.custom || picked !== program.path)) await setProgram(p, program, picked);
+      } catch (e) { setNotice({ message: errorMessage(e), tone: 'error', undoable: false }); }
+    })();
+  }
+  async function browse() {
+    try { const picked = await pathPicker?.('plugin'); if (picked) setPath(picked); }
     catch (e) { setError(errorMessage(e)); }
   }
   function install(folder: string, controlKey?: string) { void write(async () => {
@@ -266,18 +274,22 @@ export function Plugins({ view, list, readOnly, project, reload }: {
         chooseProgram={program => current && chooseProgram(current, program)} clearProgram={program => { if (current) void setProgram(current, program, null); }} />
     </>}
     {dialog && <Dialog open title={dialog.kind === 'install' ? t.settings.installExtension2 : dialog.kind === 'enable' ? t.settings.enablePluginQuestion(dialog.plugin.name) : dialog.kind === 'program' ? t.settings.programLocationTitle(dialog.program.name) : t.settings.removePluginQuestion(dialog.plugin.name)} onClose={close}>
-      <form className="plugin-form" onSubmit={event => { event.preventDefault(); if (dialog.kind === 'install') { if (path.trim()) install(path.trim()); else setError(t.settings.selectAnExtensionFolder); } else if (dialog.kind === 'enable') void toggle(dialog.plugin, true); else if (dialog.kind === 'program') { if (path.trim()) void setProgram(dialog.plugin, dialog.program, path.trim()); else setError(t.settings.selectAProgramLocation); } else remove(dialog.plugin); }}>
+      <form className="plugin-form" onSubmit={event => { event.preventDefault(); if (dialog.kind === 'install') { if (path.trim()) install(path.trim()); else setError(t.settings.selectAnExtensionFolder); } else if (dialog.kind === 'enable') void toggle(dialog.plugin, true); else if (dialog.kind === 'remove') remove(dialog.plugin); }}>
         {dialog.kind === 'install' ? <>{list.bundled.length > 0 && <section aria-label={t.settings.bundledExtensions}><h3>{t.settings.bundledExtensions}</h3>{list.bundled.map(item => <BundledChoice key={item.id} item={item} locked={locked} install={install} />)}</section>}
-          <label>{t.settings.extensionFolder}{pathPicker ? <><Button onClick={() => void browse('plugin')} disabled={locked}>{t.settings.selectFolder}</Button><span className="plugin-path">{path || t.settings.noFolderSelected}</span></> : <input value={path} onChange={e => setPath(e.target.value)} placeholder={t.settings.enterTheFullFolderPath} autoComplete="off" spellCheck={false} />}</label></>
-          : dialog.kind === 'program' ? <><p><SquareTerminal size={20} />{t.settings.programLocationDescription(dialog.program.name)}</p><label>{t.settings.programLocation}{pathPicker ? <><Button onClick={() => void browse('program')} disabled={locked}>{t.settings.selectProgram}</Button><span className="plugin-path">{path || t.settings.noProgramSelected}</span></> : <input value={path} onChange={e => setPath(e.target.value)} placeholder={t.settings.exampleProgramPath(dialog.program.name)} autoComplete="off" spellCheck={false} />}</label></>
+          <label>{t.settings.extensionFolder}{pathPicker ? <><Button onClick={() => void browse()} disabled={locked}>{t.settings.selectFolder}</Button><span className="plugin-path">{path || t.settings.noFolderSelected}</span></> : <input value={path} onChange={e => setPath(e.target.value)} placeholder={t.settings.enterTheFullFolderPath} autoComplete="off" spellCheck={false} />}</label></>
+          : dialog.kind === 'program' ? <label>{t.settings.programLocation}<input value={path} onChange={e => setPath(e.target.value)} onBlur={e => {
+            if ((e.relatedTarget as HTMLElement | null)?.closest('[data-program-cancel], .dialog-title button')) return;
+            const next = e.currentTarget.value.trim();
+            if (next && (!dialog.program.custom || next !== dialog.program.path)) void setProgram(dialog.plugin, dialog.program, next);
+          }} onKeyDown={e => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            const next = e.currentTarget.value.trim();
+            if (next && (!dialog.program.custom || next !== dialog.program.path)) void setProgram(dialog.plugin, dialog.program, next);
+          }} placeholder={t.settings.exampleProgramPath(dialog.program.name)} autoComplete="off" spellCheck={false} autoFocus /></label>
           : dialog.kind === 'enable' ? <><p><ShieldCheck size={20} />{t.settings.onlyEnableForProject(project)}</p><div className="plugin-consent"><strong>{dialog.plugin.description}</strong><small>{t.settings.unverifiedAuthor(dialog.plugin.author ?? t.common.notProvided)}</small><Permissions plugin={dialog.plugin} /></div></> : <p><Boxes size={20} />{t.settings.noProjectsWillBeAbleTo}</p>}
-        {error && <p role="alert" className="plugin-warning">{error}</p>}<footer><Button onClick={close} disabled={busy}>{t.common.cancel}</Button><Button type="submit" className="primary" disabled={locked}>{busy ? t.settings.processing : dialog.kind === 'enable' ? t.settings.enableInThisProject : dialog.kind === 'install' ? t.settings.install : dialog.kind === 'program' ? t.settings.useThisProgram : t.settings.removeExtension}</Button></footer>
+        {error && <p role="alert" className="plugin-warning">{error}</p>}<footer><Button data-program-cancel={dialog.kind === 'program' || undefined} onClick={close} disabled={busy}>{t.common.cancel}</Button>{dialog.kind !== 'program' && <Button type="submit" className="primary" disabled={locked}>{busy ? t.settings.processing : dialog.kind === 'enable' ? t.settings.enableInThisProject : dialog.kind === 'install' ? t.settings.install : t.settings.removeExtension}</Button>}</footer>
       </form></Dialog>}
-    {replacing && <Dialog open title={t.settings.replaceYourRulePack} onClose={() => { if (!busy) setReplacing(null); }}>
-      <form className="plugin-form" onSubmit={event => { event.preventDefault(); importPack(replacing.content, true); }}>
-        <p><Layers size={20} />{replacing.message}{t.settings.projectsOnThisComputerThatUse}</p>
-        <footer><Button onClick={() => setReplacing(null)} disabled={busy}>{t.common.cancel}</Button><Button type="submit" className="primary" disabled={locked}>{busy ? t.settings.processing : t.settings.replace}</Button></footer>
-      </form></Dialog>}
-    <UndoBar notice={notice} canJudge={false} canUndo={!locked && !!notice?.revert && !dialog && !replacing} undoing={busy} onDismiss={() => setNotice(null)} onUndo={() => { if (notice?.revert) revert(notice.revert); }} />
+    <UndoBar notice={notice} canJudge={false} canUndo={!locked && !!notice?.revert && !dialog} undoing={busy} onDismiss={() => setNotice(null)} onUndo={() => { if (notice?.revert) revert(notice.revert); }} />
   </div>;
 }

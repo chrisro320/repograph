@@ -111,17 +111,12 @@ export function duplicateRepair(group: DuplicateGroup, copies: Evidence['copies'
   return { keepers, movable, keep, suggested: !!keep && !choice, paths, skipped, bytes: group.size * paths.length };
 }
 
-export function duplicateSelection(group: DuplicateGroup, copies: Evidence['copies'] | undefined, picked: ReadonlySet<string>, keep?: string) {
+export function duplicateSelection(group: DuplicateGroup, copies: Evidence['copies'] | undefined, picked: ReadonlySet<string>) {
   const eligible = new Set<string>();
-  let outsideBasket = 0;
   for (const path of group.paths) {
     const copy = copies?.get(path);
-    if (!copy || copy.path !== path || !knownCopy(group, copy) || copy.asset?.cleanup) continue;
-    outsideBasket++;
-    if (path !== keep && copy.asset && !copy.asset.protect.length) eligible.add(path);
+    if (copy?.path === path && copy.asset?.path === path) eligible.add(path);
   }
   const paths = [...picked].filter(path => eligible.has(path));
-  const limit = Math.max(0, outsideBasket - 1);
-  const valid = paths.length <= limit;
-  return { eligible, paths, limit, valid, bytes: valid ? group.size * paths.length : 0 };
+  return { eligible, paths, bytes: group.size * paths.length };
 }

@@ -10,7 +10,6 @@ import { SetThumb } from './SetThumb';
 
 type FolderSetSeed = {
   path: string;
-  selectedPaths: string[];
 };
 
 export function CreateSet({ count, folder, nodes, maxLeaf, initialName, initialCategory, blocked, pending, operationError, onClose, onCreate, onCreateCategory }: {
@@ -36,6 +35,7 @@ export function CreateSet({ count, folder, nodes, maxLeaf, initialName, initialC
   const titleEdited = useRef(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const initializedFor = useRef<string | null>(null);
+  const seenPaths = useRef<Set<string>>(new Set());
   const [category, chooseCategory] = useState(initialCategory);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
@@ -46,21 +46,18 @@ export function CreateSet({ count, folder, nodes, maxLeaf, initialName, initialC
     const valid = new Set(preview.items.map(item => item.path));
     if (initializedFor.current !== folder.path) {
       initializedFor.current = folder.path;
+      seenPaths.current = valid;
       if (!titleEdited.current && preview.suggested_title) {
         setTitle(preview.suggested_title);
       }
-      setPicked(initialFolderSetSelection(preview, folder.selectedPaths));
+      setPicked(initialFolderSetSelection(preview));
       return;
     }
-    setPicked(current => {
-      let changed = false;
-      const next = new Set<string>();
-      for (const path of current) {
-        if (valid.has(path)) next.add(path);
-        else changed = true;
-      }
-      return changed ? next : current;
-    });
+    const added = [...valid].filter(path => !seenPaths.current.has(path));
+    if (added.length) {
+      for (const path of added) seenPaths.current.add(path);
+      setPicked(current => new Set([...current, ...added]));
+    }
   }, [folder, preview]);
 
   const selectedPaths = folder

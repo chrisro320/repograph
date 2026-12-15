@@ -197,7 +197,7 @@ export const judgeMethods: Pick<Client, 'judgeBatch' | 'judgeDisputes' | 'planJu
   'resumeJudgeBatch' | 'resolveDisputes'> = {
   judgeBatch: async signal => { signal?.throwIfAborted(); requireJudge(); advanceJudge(); return batchView(); },
   judgeDisputes: async ({ kind, limit = 50, offset = 0 } = {}, signal) => {
-    signal?.throwIfAborted(); requireJudge(); advanceJudge();
+    signal?.throwIfAborted(); advanceJudge();
     const label = (scope: ClassifyScope, id: string | null) => treeFor(scope).find(node => node.id === id)?.label ?? null;
     const items: JudgeDispute[] = [];
     for (const scope of kind ? [kind] : kinds) for (const row of inventory(scope)) {

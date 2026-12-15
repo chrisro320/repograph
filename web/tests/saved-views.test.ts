@@ -20,6 +20,10 @@ test('normalization removes transients and defaults and canonically sorts filter
   assert.deepEqual(normalizeSavedParams('docs', { maturity: 'none', shelf: 'category%3Aguide/category%3Aguide%2Fsub', archived: '1' }),
     { maturity: 'none', shelf: 'category%3Aguide/category%3Aguide%2Fsub' });
   assert.equal(hasSavableFilters('assets', { sets: 'collapse', sort: '-mtime', set: 'abc' }), false);
+  assert.equal(hasSavableFilters('assets', { cleanup: 'to_clean' }), false);
+  assert.deepEqual(normalizeSavedParams('assets', { cleanup: 'to_clean', kind: 'image' }), { kind: 'image' });
+  assert.equal(assetQueryFromSavedParams({ cleanup: 'to_clean' }).cleanup, undefined);
+  assert.equal(savedViewHref(view({ cleanup: 'to_clean', kind: 'image' })), '#/assets?kind=image&view=initial');
   assert.equal(hasSavableFilters('assets', { sets: 'files' }), true);
   assert.equal(hasSavableFilters('assets', { sort: 'mtime' }), true);
   assert.equal(hasSavableFilters('assets', { archived: '1' }), true);
@@ -173,6 +177,13 @@ function localHost() {
     },
   };
 }
+
+test('old saved filters ignore the retired cleanup parameter without losing other views', () => {
+  const browser = localHost();
+  browser.localStorage.setItem('repograph.views.v1:/work/a', JSON.stringify([view({ cleanup: 'to_clean', kind: 'image' })]));
+  const store = createSavedViewsStore('/work/a', browser);
+  assert.deepEqual(store.snapshot()[0].params, { kind: 'image' });
+});
 
 test('local work lists save, rename, delete and restore original order with immediate shared updates', async () => {
   const browser = localHost();

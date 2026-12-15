@@ -25,7 +25,7 @@ The zh-TW word 文件 means *document*; in zh-CN 文件 means *file*. Translate 
 | 專案結構 | Structure | 项目结构 |
 | 待處理收件匣 | Inbox | 待处理收件箱 |
 | 專案單元 | Project units | 项目单元 |
-| 清理與回收 | Cleanup | 清理与回收 |
+| 回收區 | Trash | 回收站 |
 | 健檢雷達 | Health Radar | 体检雷达 |
 | Git 變更 | Git Changes | Git 变更 |
 | 設定 | Settings | 设置 |
@@ -113,15 +113,14 @@ The zh-TW word 文件 means *document*; in zh-CN 文件 means *file*. Translate 
 | 格式異常 | format issue | 格式异常 |
 | 健康與變更 | Health & changes | 健康与变更 |
 | 影響範圍 | impact | 影响范围 |
-| 清理籃 | cleanup basket | 清理篮 |
 | 回收區 | trash | 回收站 |
 | 移到回收區 | Move to trash | 移到回收站 |
 | 還原 | restore | 还原 |
 | 清空回收區 | Empty trash | 清空回收站 |
 | 受保護 | protected | 受保护 |
-| 安全（清理分級） | Safe | 安全 |
-| 需確認（清理分級） | Needs review | 需确认 |
 | 復原 | undo | 撤销 |
+
+Moving a file or whole group to trash is one step; the move can be undone and files can be restored from trash.
 
 ## Structure and Git
 

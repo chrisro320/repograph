@@ -7,10 +7,29 @@ import { graphDemo, mockAssistant } from './graphFixtures';
 import { delay } from './jobs';
 
 type Topic = { item: AssistantTopic; records: AssistantRecord[]; images: Map<string, string> };
+const retention = 24 * 60 * 60 * 1000;
 const topics = new Map<string, Topic>();
+const deletedTopics = new Map<string, { topic: Topic; deletedAt: number }>();
+const cancelledDeletions = new Map<string, number>();
 const sessions = new Map<string, { topic: Topic; active?: AbortController }>();
 const now = () => Math.floor(Date.now() / 1000);
 const knownTopic = (id: string) => topics.get(id) ?? missing(id);
+
+function operationLive(operation: string, at: number) {
+  if (!/^[0-9a-f]{12}7[0-9a-f]{19}$/.test(operation)) return false;
+  const age = at - Number.parseInt(operation.slice(0, 12), 16);
+  return age >= 0 && age < retention;
+}
+
+function expireDeleted(at: number) {
+  for (const [key, entry] of deletedTopics) {
+    const cancelled = cancelledDeletions.get(key);
+    if (at - entry.deletedAt >= retention && (cancelled === undefined || at - cancelled >= retention)) deletedTopics.delete(key);
+  }
+  for (const [key, cancelled] of cancelledDeletions) {
+    if (at - cancelled >= retention && !operationLive(key.slice(key.lastIndexOf(':') + 1), at)) cancelledDeletions.delete(key);
+  }
+}
 const demoAnswer = [
   '從畫面看，建議先分三步處理，避免一次改太多：',
   '1. **先確認失效連結的來源**：把清單依來源檔排序，數量最多的幾個檔案通常是同一個原因造成的，例如資料夾改名後沒有更新引用路徑。',
@@ -51,7 +70,7 @@ async function evidence(focus: ContextFocus): Promise<{ text: string; links: Ass
   }
 }
 
-export const graphAssistantMethods: Pick<Client, 'openAssistant' | 'assistantTurn' | 'cancelAssistant' | 'closeAssistant' | 'assistantTopics' | 'createAssistantTopic' | 'renameAssistantTopic' | 'deleteAssistantTopic' | 'assistantMessages' | 'uploadAssistantImage' | 'assistantImageUrl'> = {
+export const graphAssistantMethods: Pick<Client, 'openAssistant' | 'assistantTurn' | 'cancelAssistant' | 'closeAssistant' | 'assistantTopics' | 'createAssistantTopic' | 'renameAssistantTopic' | 'deleteAssistantTopic' | 'restoreAssistantTopic' | 'assistantMessages' | 'uploadAssistantImage' | 'assistantImageUrl'> = {
   openAssistant: async (plugin, { revision, topic }) => {
     if (!graphDemo || plugin !== mockAssistant.plugin || revision !== mockAssistant.revision) return missing(plugin);
     const id = crypto.randomUUID();
@@ -99,7 +118,11 @@ export const graphAssistantMethods: Pick<Client, 'openAssistant' | 'assistantTur
   },
   cancelAssistant: async id => { sessions.get(id)?.active?.abort(); return { session_id: id }; },
   closeAssistant: async id => { sessions.get(id)?.active?.abort(); return { session_id: id, closed: sessions.delete(id) }; },
-  assistantTopics: async signal => { signal?.throwIfAborted(); return [...topics.values()].map(topic => ({ ...topic.item })).sort((a, b) => b.updated - a.updated); },
+  assistantTopics: async signal => {
+    signal?.throwIfAborted();
+    expireDeleted(Date.now());
+    return [...topics.values()].map(topic => ({ ...topic.item })).sort((a, b) => b.updated - a.updated);
+  },
   createAssistantTopic: async ({ plugin }) => {
     if (!graphDemo || plugin !== mockAssistant.plugin) return missing(plugin);
     const id = crypto.randomUUID();
@@ -113,7 +136,33 @@ export const graphAssistantMethods: Pick<Client, 'openAssistant' | 'assistantTur
     item.updated = now();
     return { ...item };
   },
-  deleteAssistantTopic: async id => ({ id, deleted: topics.delete(id) }),
+  deleteAssistantTopic: async (id, operation) => {
+    const key = `${id}:${operation}`;
+    if (cancelledDeletions.has(key)) return { id, deleted: false };
+    if (!operationLive(operation, Date.now())) return missing(id);
+    const topic = knownTopic(id);
+    deletedTopics.set(key, { topic, deletedAt: Date.now() });
+    topics.delete(id);
+    for (const [sessionId, session] of sessions) {
+      if (session.topic !== topic) continue;
+      session.active?.abort();
+      sessions.delete(sessionId);
+    }
+    return { id, deleted: true };
+  },
+  restoreAssistantTopic: async (id, operation) => {
+    const key = `${id}:${operation}`;
+    const entry = deletedTopics.get(key);
+    if (!entry && !topics.has(id)) return missing(id);
+    if (entry && topics.has(id)) return missing(id);
+    const at = Date.now();
+    if (entry || (!cancelledDeletions.has(key) && operationLive(operation, at))) cancelledDeletions.set(key, at);
+    if (entry) {
+      topics.set(id, entry.topic);
+      deletedTopics.delete(key);
+    }
+    return { id, restored: true };
+  },
   assistantMessages: async (id, signal) => { signal?.throwIfAborted(); return structuredClone(knownTopic(id).records); },
   uploadAssistantImage: async (id, { data }) => {
     const name = crypto.randomUUID();

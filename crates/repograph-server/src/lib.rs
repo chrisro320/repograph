@@ -155,6 +155,7 @@ fn project_routes(app: App) -> Router {
         .route("/api/assistant-sessions/{id}/cancel", post(routes::assistant::cancel))
         .route("/api/assistant-topics", get(routes::assistant::topics).post(routes::assistant::create_topic))
         .route("/api/assistant-topics/{id}", patch(routes::assistant::rename_topic).delete(routes::assistant::delete_topic))
+        .route("/api/assistant-topics/{id}/restore", post(routes::assistant::restore_topic))
         .route("/api/assistant-topics/{id}/messages", get(routes::assistant::topic_messages))
         .route("/api/assistant-topics/{id}/images", post(routes::assistant::upload_image).layer(DefaultBodyLimit::max(16 << 20)))
         .route("/api/assistant-topics/{id}/images/{name}", get(routes::assistant::topic_image))
@@ -202,7 +203,9 @@ fn project_routes(app: App) -> Router {
             "/api/suggestions/dismiss",
             post(routes::classification::dismiss),
         )
+        .route("/api/suggestions/batch", post(routes::classification::suggestion_batch))
         .route("/api/cleanup/plan", get(routes::cleanup::plan))
+        .route("/api/cleanup/discard", post(routes::cleanup::discard))
         .route("/api/cleanup/apply", post(routes::cleanup::apply))
         .route("/api/trash", get(routes::trash::list))
         .route("/api/trash/restore", post(routes::trash::restore))

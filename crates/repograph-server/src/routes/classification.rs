@@ -79,6 +79,17 @@ async fn review(app: App, h: HeaderMap, b: Bytes, decision: Decision) -> Respons
     })
     .await
 }
+pub(crate) async fn suggestion_batch(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
+    run(app, move |app, i| {
+        let input: suggestions::SuggestionBatchInput = body(&b)?;
+        let (revision, item) = app.catalog(i)?.patch(expected(&h)?, |c| {
+            suggestions::review_batch(&i.repo, c, &input)
+        })?;
+        Ok(ok(&WriteResult { revision, item }))
+    })
+    .await
+}
+
 pub(crate) async fn accept(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
     review(app, h, b, Decision::Accept).await
 }

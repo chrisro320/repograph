@@ -664,6 +664,7 @@ export interface MoveInput {
  * or when the catalog or config changed since by another writer (CLI, model run). In memory; restart clears it. */
 export interface UndoResult {
   revision: string;
+  files: boolean;
 }
 
 export interface RehomeInput {
@@ -808,6 +809,7 @@ export interface PluginDetail {
   source_url: string | null;
   extensions: PluginExtension[];
   permissions: PluginPermission[];
+  permissions_approved: boolean;
   enabled: boolean;
   recommended: boolean;
   revision: string;
@@ -1224,6 +1226,18 @@ export interface SuggestionAcceptResult {
 export interface SuggestionDismissResult {
   dismissed: string[];
   skipped: { path: string; reason: "no_suggestion" | "not_found" }[];
+}
+
+export interface SuggestionBatchInput {
+  action: "accept" | "dismiss";
+  sets: string[];
+  paths: string[];
+}
+
+export interface SuggestionBatchResult {
+  groups: number;
+  files: number;
+  skipped: SuggestionAcceptResult["skipped"];
 }
 
 export interface WriteResult<T> {
@@ -1924,6 +1938,11 @@ export interface CleanupPlan {
   items: CleanupCandidate[];
   bytes: number; // sum over non-protected items
   protected: number;
+}
+
+export interface DiscardInput {
+  paths: string[];
+  reason?: string;
 }
 
 /** POST /api/cleanup/apply — sha256 values come from the plan the user confirmed. */

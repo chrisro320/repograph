@@ -7,11 +7,11 @@ import type {
   PackChoiceInput, PackState, PluginDetail, PluginEnableInput, PluginInstallInput, PluginList, PluginProgramInput, PluginRevision,
   PackSuggestions, PackSuggestionInput, PackInstallInput, PackInstalled, PackRemoved, PackLibraryResult,
   ApiError, AssetDetail, AssetItem, AssetMeta, AssetMetaPatch, AssetPage, BulkAssetPatch, BulkAssetResult, Cleanup,
-  CleanupApplyInput, CleanupApplyResult, CleanupPlan, CommitDetail, CommitNote, CommitNoteInput, DocContent, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
+  CleanupApplyInput, CleanupApplyResult, CleanupPlan, DiscardInput, CommitDetail, CommitNote, CommitNoteInput, DocContent, DocDetail, DocList, DocMeta, DocMetaPatch, EffectiveStatus,
   DocPage, DocPageQuery, DocShelves, DocSuggestionPaths, Maturity,
   SearchQuery, SearchResults, SearchRerank, SearchRerankInput,
   FileDiff, FileExtracts, FolderSetPreview, GitLog, GitStatus, GitSummary, Hygiene, JudgeJob, MediaKind, Meta, MoveInput, Overview, PanelList, PanelMount, PlannedInput, PlannedItem, PluginChecks, PreviewPage,
-  PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult,
+  PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult, SuggestionBatchInput, SuggestionBatchResult,
   SetCandidateDismissalInput, SetCandidateReview,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetStackInput, SetStackResult, SetState,
   KeyDocsInput, ProjectConfigCreated, ProjectConfigInput, ScanIncludeInput,
@@ -134,6 +134,7 @@ export interface Client extends ReadTransport {
   moveUnit(input: UnitMoveInput, revision: string): Promise<WriteResult<{ id: string }>>;
   acceptSuggestions(paths: string[], revision?: string): Promise<WriteResult<SuggestionAcceptResult>>;
   dismissSuggestions(paths: string[], revision?: string): Promise<WriteResult<SuggestionDismissResult>>;
+  decideSuggestionBatch(input: SuggestionBatchInput, revision: string): Promise<WriteResult<SuggestionBatchResult>>;
   createAssetCategory(input: TaxCreateInput, revision?: string): Promise<WriteResult<TaxNodeRef>>;
   patchAssetCategory(id: string, patch: TaxPatchInput, revision?: string): Promise<WriteResult<TaxNodeRef>>;
   deleteAssetCategory(id: string, revision?: string): Promise<WriteResult<TaxNodeRef | null>>;
@@ -167,6 +168,7 @@ export interface Client extends ReadTransport {
   resumeJudgeBatch(id: string): Promise<JudgeBatch>;
   resolveDisputes(input: JudgeResolveInput, revision?: string): Promise<WriteResult<{ placed: number }>>;
   applyCleanup(input: CleanupApplyInput): Promise<CleanupApplyResult>;
+  discard(input: DiscardInput): Promise<CleanupApplyResult>;
   restoreTrash(input: RestoreInput): Promise<RestoreResult>;
   purgeTrash(input: PurgeInput): Promise<{ purged: string }>;
   planAction(input: FileActionInput): Promise<ChangePlan>;
@@ -182,7 +184,8 @@ export interface Client extends ReadTransport {
   assistantTopics(signal?: AbortSignal): Promise<AssistantTopic[]>;
   createAssistantTopic(input: AssistantTopicInput): Promise<AssistantTopic>;
   renameAssistantTopic(id: string, input: AssistantTopicRename): Promise<AssistantTopic>;
-  deleteAssistantTopic(id: string): Promise<{ id: string; deleted: boolean }>;
+  deleteAssistantTopic(id: string, operation: string): Promise<{ id: string; deleted: boolean }>;
+  restoreAssistantTopic(id: string, operation: string): Promise<{ id: string; restored: boolean }>;
   assistantMessages(id: string, signal?: AbortSignal): Promise<AssistantRecord[]>;
   uploadAssistantImage(id: string, input: AssistantImageInput): Promise<AssistantImageReceipt>;
   assistantImageUrl(id: string, name: string): string;

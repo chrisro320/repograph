@@ -6,7 +6,7 @@ import { createApiState } from '../src/api/cache';
 import { api as http } from '../src/api/fetch';
 import { galleryRequest } from '../src/features/assets/galleryQuery';
 import { emptyPathSelection, extendPathSelection, GallerySelection, togglePathSelection } from '../src/features/assets/gallerySelection';
-import { applySuggestionBatch, splitSuggestionBatch } from '../src/features/assets/suggestionBatch';
+import { applySuggestionBatch, includeSetSuggestions, splitSuggestionBatch } from '../src/features/assets/suggestionBatch';
 import { indexRoles, initialFolderSetSelection, memberCaptions, membersByRole } from '../src/shared/assetSets';
 
 const labels = indexRoles([{ id: 'concept', label: '概念圖' }, { id: 'render', label: '渲染' }, { id: 'model', label: '模型' }, { id: 'image', label: '圖片' }]);
@@ -189,6 +189,19 @@ test('the sets scenario returns matching representatives and dispatches batch wr
       assert.deepEqual((await mock.set(keyArt.id)).members, keyArt.members);
     }
   });
+  await t.test('moving members restores a dissolved source set and the destination in one undo', async () => {
+    const source = await mock.set(receiver.id);
+    const destination = await mock.set(beacon.id);
+    const paths = source.members.slice(0, -1);
+    const moved = await mock.patchSet(destination.id, { add: paths }, source.revision);
+    assert.ok(paths.every(path => moved.item?.members.includes(path)));
+    await assert.rejects(mock.set(source.id), { status: 404 });
+    assert.equal((await mock.asset(source.members.at(-1)!)).set, null);
+    assert.equal((await mock.undo()).revision, source.revision);
+    assert.deepEqual(await mock.set(source.id), source);
+    assert.deepEqual(await mock.set(destination.id), destination);
+    for (const path of source.members) assert.equal((await mock.asset(path)).set?.id, source.id);
+  });
   await t.test('manually created singleton sets can be renamed and undone', async () => {
     const baseline = (await mock.sets()).revision;
     const path = similarSetSamples[0].path;
@@ -226,13 +239,9 @@ test('the sets scenario returns matching representatives and dispatches batch wr
 
   const calls: unknown[][] = [];
   const state = createApiState({ ...mock,
-    confirmSet: async (id, input, revision) => {
-      calls.push(['confirm', id, revision]);
-      return mock.confirmSet(id, input, revision);
-    },
-    acceptSuggestions: async (paths, revision) => {
-      calls.push(['accept', paths, revision]);
-      return mock.acceptSuggestions(paths, revision);
+    decideSuggestionBatch: async (input, revision) => {
+      calls.push([input, revision]);
+      return mock.decideSuggestionBatch(input, revision);
     },
   });
   const signal = new AbortController().signal;
@@ -246,17 +255,41 @@ test('the sets scenario returns matching representatives and dispatches batch wr
   const individual = splitSuggestionBatch(expanded.items, false);
   assert.ok(receiver.members.slice(0, 2).every(path => individual.files.has(path)));
 
-  const accepted = await applySuggestionBatch(state.api, targets, 'accept', collapsed.revision);
-  assert.equal(accepted.error, undefined);
+  const filePath = [...targets.files.keys()][0];
+  const beforeFile = filePath ? await mock.asset(filePath) : null;
+  const details = await Promise.all(targets.proposals.map(set => mock.set(set.id)));
+  const filteredMembers = { ...targets, files: new Map() };
+  includeSetSuggestions(filteredMembers, details, 'reference');
+  const groupSuggestions = details.flatMap(set => set.items.filter(item => item.suggestion));
+  assert.deepEqual([...filteredMembers.files.keys()], groupSuggestions.filter(item => item.suggestion?.category === 'reference').map(item => item.path));
+  assert.ok(filteredMembers.files.has(receiver.members[1]));
+  const ignoredTargets = { ...targets, files: new Map(targets.files) };
+  includeSetSuggestions(ignoredTargets, details, '');
+  assert.ok(groupSuggestions.every(item => ignoredTargets.files.has(item.path)));
+  const ignored = await applySuggestionBatch(state.api, ignoredTargets, 'dismiss', collapsed.revision);
+  assert.equal(ignored.receipt.groups, 2);
+  await assert.rejects(mock.set(receiver.id), { status: 404 });
+  await assert.rejects(mock.set(beacon.id), { status: 404 });
+  for (const item of groupSuggestions) assert.equal((await mock.asset(item.path)).suggestion, null);
+  if (filePath) assert.equal((await mock.asset(filePath)).suggestion, null);
+  const restored = await state.api.undo(ignored.revision);
+  assert.equal((await mock.set(receiver.id)).state, 'proposed');
+  assert.equal((await mock.set(beacon.id)).state, 'proposed');
+  for (const item of groupSuggestions) assert.deepEqual((await mock.asset(item.path)).suggestion, item.suggestion);
+  if (filePath) assert.deepEqual((await mock.asset(filePath)).suggestion, beforeFile?.suggestion);
+  calls.length = 0;
+  const accepted = await applySuggestionBatch(state.api, targets, 'accept', restored.revision);
   assert.equal(accepted.receipt.groups, 2);
-  assert.equal(calls[0][2], collapsed.revision);
-  assert.notEqual(calls[1][2], calls[0][2]);
-  assert.notEqual(calls[2][2], calls[1][2]);
-  assert.deepEqual(calls.at(-1)?.slice(0, 2), ['accept', [...targets.files.keys()]]);
+  assert.deepEqual(calls, [[{ action: 'accept', sets: targets.proposals.map(set => set.id), paths: [...targets.files.keys()] }, collapsed.revision]]);
   const approved = await mock.set(receiver.id);
   assert.equal(approved.state, 'confirmed');
   assert.ok(approved.items.every(item => item.suggestion === null));
   assert.ok(!(await mock.assets({ sets: 'collapse', suggested: true, include_noise: false })).items.some(item => item.set?.state === 'confirmed'));
+  const undone = await state.api.undo(accepted.revision);
+  assert.equal((await mock.set(receiver.id)).state, 'proposed');
+  assert.equal((await mock.set(beacon.id)).state, 'proposed');
+  if (filePath) assert.deepEqual((await mock.asset(filePath)).suggestion, beforeFile?.suggestion);
+  await applySuggestionBatch(state.api, targets, 'accept', undone.revision);
 
   const selected = [receiver.members[0], beacon.members[0]];
   const selection = new GallerySelection(state.api, () => '#/assets');
@@ -279,6 +312,7 @@ test('the sets scenario returns matching representatives and dispatches batch wr
   assert.equal(noOp.revision, created.revision);
   mockControls.toggleReadOnly();
   await assert.rejects(mock.deleteSet(created.id, created.revision), { status: 403 });
+  await assert.rejects(mock.decideSuggestionBatch({ action: 'dismiss', sets: ['missing'], paths: [] }, created.revision), { status: 403 });
   mockControls.toggleReadOnly();
   const dissolved = await mock.patchSet(created.id, { remove: [selected[0]] }, created.revision);
   assert.equal(dissolved.item, null);
@@ -320,34 +354,28 @@ test('bulk ignore dissolves proposed groups and only dismisses matching file sug
   const writes: unknown[] = [];
   const files = new Map([['loose.png', { category: null, tags: [], needs_vision: false, maturity: null, reason: '', confidence: 0, by: 'test', at: '', sha256: null }]]);
   const result = await applySuggestionBatch({ ...http,
-    deleteSet: async (id, token) => { writes.push(['delete', id, token]); return { revision: 'r1' }; },
-    dismissSuggestions: async (paths, token) => { writes.push(['dismiss', paths, token]); return { item: { dismissed: paths, skipped: [] }, revision: 'r2' }; },
-    acceptSuggestions: async () => assert.fail('ignore must not accept files'),
-    confirmSet: async () => assert.fail('ignore must not confirm sets'),
+    decideSuggestionBatch: async (input, token) => { writes.push([input, token]); return { item: { groups: 1, files: 1, skipped: [] }, revision: 'r1' }; },
   }, {
-    proposals: [{ id: receiver.id, title: receiver.title, kinds: ['image'], previews: [], role: 'render', state: 'proposed', size: 3 }], files,
+    proposals: [{ id: receiver.id, title: receiver.title, kinds: ['image'], previews: [], role: 'render', state: 'proposed', size: 3 }], files, skipped: 0,
   }, 'dismiss', 'r0');
-  assert.deepEqual(writes, [['delete', receiver.id, 'r0'], ['dismiss', ['loose.png'], 'r1']]);
+  assert.deepEqual(writes, [[{ action: 'dismiss', sets: [receiver.id], paths: ['loose.png'] }, 'r0']]);
   assert.deepEqual(result.receipt, { groups: 1, files: 1, skipped: [] });
 });
 
-test('folder set dialog preselects all members for subject folders and keeps collection folders explicit', () => {
+test('folder set dialog preselects every eligible member for subject and collection folders', () => {
   const owlItems = [
     { path: 'UserSpace/pic/char/White_OWL/Layer 0.png' },
     { path: 'UserSpace/pic/char/White_OWL/Layer 0 2.png' },
     { path: 'UserSpace/pic/char/White_OWL/Pasted Image.png' },
   ];
-  assert.deepEqual(
-    [...initialFolderSetSelection({ subject_folder: true, items: owlItems }, [owlItems[2].path])],
-    owlItems.map(item => item.path),
-  );
+  const subject = { subject_folder: true, items: owlItems };
+  assert.deepEqual([...initialFolderSetSelection(subject)], owlItems.map(item => item.path));
   const portraitItems = [
     { path: 'design/portraits/portrait-hydrographer.png' },
     { path: 'design/portraits/portrait-technician.png' },
     { path: 'design/portraits/portrait-inspector.png' },
   ];
-  assert.deepEqual(
-    [...initialFolderSetSelection({ subject_folder: false, items: portraitItems }, [portraitItems[0].path])],
-    [portraitItems[0].path],
-  );
+  const collection = { subject_folder: false, items: portraitItems };
+  assert.deepEqual([...initialFolderSetSelection(collection)], portraitItems.map(item => item.path));
+  assert.deepEqual([...initialFolderSetSelection({ items: [] })], []);
 });

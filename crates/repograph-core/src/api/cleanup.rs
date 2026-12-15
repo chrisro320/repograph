@@ -54,6 +54,11 @@ pub struct CleanupApplyInput {
     pub items: Vec<ConfirmedItem>,
     pub reason: String,
 }
+#[derive(Deserialize)]
+pub struct DiscardInput {
+    pub paths: Vec<String>,
+    pub reason: Option<String>,
+}
 #[derive(Serialize, Deserialize)]
 pub struct TrashItem {
     pub path: String,

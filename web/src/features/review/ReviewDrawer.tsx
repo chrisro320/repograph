@@ -180,37 +180,57 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
       heading.current?.focus({ preventScroll: true });
     }
   }, [expanded, editor.pending, suggestion.writing, undoing]);
+  const blockedRoute = useRef<string | null>(null);
   function continueAction(proceed: () => void) {
     advancing.current = true;
     try { proceed(); } finally { advancing.current = false; }
   }
   async function beforeWrite(proceed?: () => void) {
     if (editor.pending || suggestion.writing || previewBusy.current || savingBefore.current || undoing) return false;
-    if (!editor.dirty) {
-      setBlockedAction(null);
+    const route = window.location.hash;
+    blockedRoute.current = null;
+    setBlockedAction(null);
+    if (!editor.copy) {
       if (proceed) continueAction(proceed);
       return true;
     }
     savingBefore.current = true;
-    setBlockedAction(null);
     try {
-      if (await editor.save('fields')) {
+      const saved = await editor.save('fields');
+      if (window.location.hash !== route) return false;
+      if (saved) {
         if (proceed) continueAction(proceed);
         return true;
       }
+      blockedRoute.current = route;
       setBlockedAction(() => proceed ?? true);
       setTab('review');
       return false;
     } finally { savingBefore.current = false; }
   }
+  useEffect(() => {
+    const clear = () => { blockedRoute.current = null; setBlockedAction(null); };
+    window.addEventListener('hashchange', clear);
+    return () => window.removeEventListener('hashchange', clear);
+  }, []);
+  useEffect(() => {
+    if (!blockedAction || editor.notice?.kind !== 'reviewed' || editor.dirty || editor.conflict) return;
+    const action = blockedAction;
+    const sameRoute = blockedRoute.current === window.location.hash;
+    blockedRoute.current = null;
+    setBlockedAction(null);
+    if (sameRoute && action !== true) continueAction(action);
+  }, [blockedAction, editor.notice?.kind, editor.dirty, editor.conflict]);
   function requestLeave(action = onClose) {
     if (!acting) void beforeWrite(action);
   }
   function discardAndContinue() {
     if (!blockedAction || editor.pending) return;
     editor.discard();
+    const sameRoute = blockedRoute.current === window.location.hash;
+    blockedRoute.current = null;
     setBlockedAction(null);
-    if (blockedAction !== true) continueAction(blockedAction);
+    if (sameRoute && blockedAction !== true) continueAction(blockedAction);
   }
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape' && !event.nativeEvent.isComposing && !(event.target as HTMLElement).closest('dialog')) {
@@ -420,9 +440,9 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
         </SlidingSelection>
       </section>
       {copy.base.cleanup !== 'to_clean' && <label className="review-check"><input type="checkbox" checked={copy.draft.cleanup === 'to_archive'} disabled={editor.locked || (inWorkbench ? locked : drawerLocked)}
-        onChange={event => editor.edit({ ...copy.draft, cleanup: event.target.checked ? 'to_archive' : null }, copy.tagInput)} />{t.review.markForArchiving}</label>}
+        onChange={event => editor.edit({ ...copy.draft, cleanup: event.target.checked ? 'to_archive' : null }, copy.tagInput, true)} />{t.review.markForArchiving}</label>}
       <ReviewFields fields={copy.draft} tagInput={copy.tagInput} reviewFields={reviewFields}
-        disabled={editor.locked || (inWorkbench ? locked : drawerLocked)} dirty={editor.dirty} edit={editor.edit} save={saveFields} />
+        disabled={editor.locked || (inWorkbench ? locked : drawerLocked)} edit={editor.edit} save={editor.flush} />
       {feedback}
     </div>
   </ReviewMore>;
@@ -456,7 +476,9 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
     {asset && <ObjectActions target={{ kind: 'asset', item: asset }} revision={copy?.revision ?? null} writable={writable}
       blocked={drawerLocked ? t.review.waitForTheCurrentOperationTo : undefined} shortcuts={!moveShortcutBlocked && !expanded} beforeWrite={beforeWrite}
       onNotice={onManageAction} onBusy={setActing} onOpenSet={id => requestLeave(() => onOpenSet(id))} onReview={() => onExpand(true)}
-      beforeChange={async (kind, dissolves) => kind === 'remove' ? afterMemberRemoval(navigation, dissolves, onDetach, onClose)
+      beforeChange={async (kind, dissolves) => kind === 'discard'
+        ? (await navigation.find(1).catch(() => null)) ?? onClose
+        : kind === 'remove' ? afterMemberRemoval(navigation, dissolves, onDetach, onClose)
         : kind === 'move' && inbox?.kind === 'suggestion' ? inbox.afterDecision() : null}
       detach={(kind, _dissolves, write) => {
         if (kind !== 'move' || inbox?.kind !== 'suggestion') return false;

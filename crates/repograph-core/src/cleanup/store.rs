@@ -213,7 +213,7 @@ impl Audit {
 pub(super) fn write<T>(
     root: &Path,
     store: &CatalogStore,
-    f: impl FnOnce(&Dir, &CatalogFile, &mut Audit) -> Result<T>,
+    f: impl FnOnce(&Dir, &CatalogFile, &mut Audit, &File) -> Result<T>,
 ) -> Result<T> {
     let log = store.path.with_file_name("cleanup-log.jsonl");
     ensure!(
@@ -232,7 +232,7 @@ pub(super) fn write<T>(
         let _trash_lock = catalog_lock(&trash.0)?;
         gitignore(&trash)?;
         let mut audit = Audit::new(parent)?;
-        f(&trash, c, &mut audit)
+        f(&trash, c, &mut audit, parent)
     })
 }
 pub(super) fn empty_tree(path: &Path) -> Result<bool> {

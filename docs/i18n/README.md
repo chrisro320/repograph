@@ -16,7 +16,8 @@ import { t } from '../../i18n';
 
 - Import only from the public `i18n` index. Catalog files may import helpers from `../../locale`.
 - The locale is fixed for the lifetime of the page. Choosing a language in Settings stores it and reloads, so module-level constants built from `t` are fine.
-- Keys are camelCase and grouped by component or screen: `t.assets.toolbar.display`, `t.cleanup.basket.empty`.
+- Keys are camelCase and grouped by component or screen: `t.assets.toolbar.display`, `t.cleanup.trashView.empty`.
+- Trash copy describes moving a file or whole group directly to trash in one step, with undo and restoration from trash.
 - Keep zh-TW text exactly as it was when moving a string into the catalog. Copy changes are separate work.
 - Messages with values are functions with named, typed parameters. Never build sentences from fragments.
 

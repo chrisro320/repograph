@@ -10,8 +10,7 @@ import { referenceGroup, referenceHref } from '../../shared/referenceGroups';
 import { Failure, RoleLabel } from '../../shared/ui';
 import { zoneName } from '../../shared/zones';
 import { SlidingSelection } from '../../shared/SlidingSelection';
-import { BasketAction, useBasketNotices } from '../../shared/BasketAction';
-import type { BasketChange } from '../../shared/BasketAction';
+import { DiscardAction, useDiscardNotices } from '../../shared/DiscardAction';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { DetailHeading, exactBytes, Facts, NoiseToggle, PathHeading, PathLabel, PathLinks } from './evidence';
 import { DETAIL_SIZE, paginate, partitionOrphans } from './model';
@@ -22,12 +21,12 @@ import type { SectionProps } from './RadarSection';
 import { radarHref } from './route';
 import type { RadarRoute } from './route';
 
-type Report = (notice: ManageNotice, change?: BasketChange) => void;
+type Report = (notice: ManageNotice) => void;
 
 export function Orphans(props: SectionProps) {
   const { report, route, zones } = props;
   const groups = useMemo(() => partitionOrphans(report.orphans, route.noise), [report.orphans, route.noise]);
-  const basket = useBasketNotices();
+  const discard = useDiscardNotices();
   return <><RadarSection {...props} scope={report.ref_scope} items={groups[route.orphan]} identify={item => item.path} title={t.hygiene.text.orphanAssets}
     measures={[{ kind: 'assets', value: groups.silent.length + groups.indirect.length, label: t.hygiene.dynamic.assets(groups.silent.length + groups.indirect.length) }]}
     columns={[t.hygiene.text.assetPath, route.orphan === 'silent' ? t.hygiene.text.zoneLabel : t.hygiene.text.referenceClues, t.hygiene.text.fileSize]} empty={t.hygiene.dynamic.noOrphansOfType(orphanLabels[route.orphan])}
@@ -41,11 +40,11 @@ export function Orphans(props: SectionProps) {
         : <span className="signal-clues"><Mark kind="indirect" value={item.via_dir} label={t.hygiene.dynamic.folderMentions(item.via_dir)} />
           <Mark kind="process" value={item.ephemeral_refs} label={t.hygiene.dynamic.workingMentions(item.ephemeral_refs)} /></span>}</span>
       <span className="radar-value"><strong>{bytes(item.size)}</strong><small>{kinds[item.kind]}</small></span></>}
-    detail={(item, current) => <OrphanFacts item={item} zones={zones} report={basket.report}>
+    detail={(item, current) => <OrphanFacts item={item} zones={zones} report={discard.report}>
       {current.orphan === 'indirect' && <><DetailHeading>{t.hygiene.text.traceableRefs}</DetailHeading>
         <OrphanReferences key={item.path} path={item.path} route={current} /></>}
     </OrphanFacts>} />
-    {basket.bar}</>;
+    {discard.bar}</>;
 }
 
 function OrphanFacts({ item, zones, report, children }: { item: Orphan; zones: ReadonlyMap<string, string>; report: Report; children?: ReactNode }) {
@@ -63,7 +62,7 @@ function OrphanFacts({ item, zones, report, children }: { item: Orphan; zones: R
       [t.hygiene.text.fileScope, item.noise ? t.hygiene.text.noiseScope : t.hygiene.text.normalAsset],
     ]} />
     <PathLinks path={item.path} noise={item.noise} asset />
-    <div className="radar-basket-action"><BasketAction path={item.path} onNotice={report} /></div>
+    <div className="radar-discard-action"><DiscardAction path={item.path} onNotice={report} /></div>
     {children}
   </>;
 }

@@ -168,6 +168,19 @@ function resolveSuggestions<R extends 'unknown_category'>(paths: string[],
   return { updated, skipped, revision: updated.length ? changed() : revision() };
 }
 
+export function reviewSuggestions(paths: string[], action: 'accept' | 'dismiss') {
+  return resolveSuggestions<'unknown_category'>(paths, (scope, next, suggestion) => {
+    if (action === 'dismiss') return;
+    if (suggestion.category !== null) {
+      if (!knownCategory(scope, suggestion.category)) return 'unknown_category';
+      next.category = suggestion.category;
+      next.category_source = 'agent';
+    }
+    if ('maturity' in next && suggestion.maturity !== null) { next.maturity = suggestion.maturity; next.maturity_source = 'agent'; }
+    if ('tags' in next && suggestion.tags.length) next.tags = suggestion.tags;
+  });
+}
+
 export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 'deletePlan' | 'patchAsset' | 'patchAssets' | 'patchDoc' | 'acceptSuggestions' | 'dismissSuggestions'> = {
   planned: async signal => { await waitForScan(signal); return { revision: revision(), items: plans.map(planItem) }; },
   addPlan: async (input, match) => {
@@ -210,7 +223,7 @@ export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 
     const failure = authorize(match, path);
     if (failure) return failure;
     const edit = assetEdit(path, patch);
-    if (edit.reasons.length) throw new RequestError(422, 'protected', `無法加入清理籃：${edit.reasons.join(', ')}`);
+    if (edit.reasons.length) throw new RequestError(422, 'protected', `受保護的檔案：${edit.reasons.join(', ')}`);
     if (!edit.changed) return { revision: revision(), item: visibleMeta(path, edit.item) };
     return runUndoable(() => {
       entries.set(path, edit.item);
@@ -270,15 +283,7 @@ export const catalogMethods: Pick<Client, 'planned' | 'addPlan' | 'patchPlan' | 
     const failure = authorize(match);
     if (failure) return failure;
     return runUndoable(() => {
-      const { revision: rev, updated: accepted, skipped } = resolveSuggestions<'unknown_category'>(paths, (scope, next, s) => {
-        if (s.category !== null) {
-          if (!knownCategory(scope, s.category)) return 'unknown_category';
-          next.category = s.category;
-          next.category_source = 'agent';
-        }
-        if ('maturity' in next && s.maturity !== null) { next.maturity = s.maturity; next.maturity_source = 'agent'; }
-        if ('tags' in next && s.tags.length) next.tags = s.tags;
-      });
+      const { revision: rev, updated: accepted, skipped } = reviewSuggestions(paths, 'accept');
       return { revision: rev, item: { accepted, skipped } };
     });
   },

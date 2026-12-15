@@ -13,9 +13,9 @@ function SelectedComparison({ paths }: { paths: ReadonlySet<string> }) {
   return <ComparisonTrigger key={`${left}\n${right}`} items={[assetComparisonImage(first.data), assetComparisonImage(second.data)]} />;
 }
 
-export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, actions, exit }: {
+export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, actions }: {
   state: SelectionState; readonlyReason: string | null; hasMedia: boolean;
-  collect: () => void; clear: () => void; actions: ReactNode; exit: ReactNode;
+  collect: () => void; clear: () => void; actions: ReactNode;
 }) {
   const { draft, working, notice } = state;
   return <>
@@ -32,7 +32,6 @@ export function SelectionBar({ state, readonlyReason, hasMedia, collect, clear, 
           {readonlyReason ? <><Lock size={14} aria-hidden="true" />{readonlyReason}</> : t.assets.selection.thereAreNoAssetsToSelect}
         </p>}
       </div>
-      {exit}
     </section>}
     {notice && <p className="selection-notice" role="alert" data-selection="notice">
       {notice.kind === 'error' && t.assets.selection.couldNotSelectAllThePreviousSelectionWasKept}{notice.text}

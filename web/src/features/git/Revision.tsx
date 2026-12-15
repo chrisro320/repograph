@@ -12,8 +12,7 @@ import { Button, Empty, PageHeading, Panel } from '../../design/ui';
 import { fullDate, number, t } from '../../i18n';
 import { imageState, prepareImage, watchImage } from '../../shared/imagePreparation';
 import { SlidingSelection } from '../../shared/SlidingSelection';
-import { basketable, BasketAction, useBasketNotices } from '../../shared/BasketAction';
-import type { BasketChange } from '../../shared/BasketAction';
+import { discardable, DiscardAction, useDiscardNotices } from '../../shared/DiscardAction';
 import type { ManageNotice } from '../../shared/manageNotice';
 import { Failure } from '../../shared/ui';
 import { BinaryDiff } from './BinaryDiff';
@@ -157,13 +156,13 @@ function CommitSummary({ commit, history, motionRef }: { commit: CommitDetail; h
   </aside>;
 }
 
-function Comparison({ route, path, file, resource, retry, onBasketNotice }: { route: GitLocation; path: string; file?: ChangedFile;
-  resource: Resource<FileDiff>; retry: () => void; onBasketNotice: (notice: ManageNotice, change?: BasketChange) => void }) {
+function Comparison({ route, path, file, resource, retry, onDiscardNotice }: { route: GitLocation; path: string; file?: ChangedFile;
+  resource: Resource<FileDiff>; retry: () => void; onDiscardNotice: (notice: ManageNotice) => void }) {
   const diff = resource.state === 'ready' ? resource.data : null;
   const current = route.rev === WORKTREE && file?.status !== 'deleted' && diff?.after?.rev === WORKTREE && diff.after.path === path;
   return <><PageHeading name={!diff ? t.git.fileCompare : diff.binary ? diff.kind === 'image' ? t.git.imageCompare : t.git.fileVersion : t.git.textDiff} title={filename(path)} />
     <div className="git-comparison-file"><code data-git="path" data-file-path={current ? path : undefined} data-copy-path={current ? undefined : path} tabIndex={0}>{path}</code>{file && <span className={`git-status status-${file.status}`}>{changeLabel[file.status]}</span>}
-      {route.rev === WORKTREE && file?.status === 'untracked' && basketable(file.kind) && <BasketAction path={path} onNotice={onBasketNotice} />}</div>
+      {route.rev === WORKTREE && file?.status === 'untracked' && discardable(file.kind) && <DiscardAction path={path} onNotice={onDiscardNotice} />}</div>
     {file?.old_path && <p className="git-old-path">{t.git.oldPath}{' '}<code data-copy-path={file.old_path} tabIndex={0}>{file.old_path}</code></p>}
     {!file && <p className="git-notes">{t.git.pathNotChanged}</p>}
     {resource.state === 'ready' ? resource.data.binary ? <BinaryDiff diff={resource.data} allowCurrent={file?.status !== 'deleted'} /> : <TextDiff diff={resource.data} route={route} />
@@ -212,7 +211,7 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
   useLayoutEffect(() => { page.current?.scrollIntoView({ block: 'start' }); }, [shownRevision]);
   useSwitchMotion(notes, shownRevision);
   useSwitchMotion(content, shownComparison);
-  const basket = useBasketNotices();
+  const discard = useDiscardNotices();
   const history = { skip: route.skip, scope: route.scope, q: route.q };
   return <><section ref={page} className="work-main git-view" id="git-start"><nav className="git-back" aria-label={t.git.versionNavigation}><a href={gitHref(history)}>
     <ArrowLeft size={16} aria-hidden="true" />{t.git.allVersions}</a><span>/</span><span>{working ? t.git.uncommitted : t.git.committedVersions}</span>
@@ -230,7 +229,7 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
     <div className="git-revision-comparison" ref={shownComparison ? content : undefined}>{resource.state !== 'ready' ? <><PageHeading name={t.git.versionComparison} title={working ? t.git.uncommittedChanges : t.git.committedVersions} />
       <Pending resource={resource} retry={retry} label={t.git.loadingFileChanges}
         missing={t.git.versionMissing} /></>
-      : selected ? <Comparison key={`${route.rev}:${selected}`} path={selected} route={route} file={file} resource={comparison} retry={retryDiff} onBasketNotice={basket.report} />
+      : selected ? <Comparison key={`${route.rev}:${selected}`} path={selected} route={route} file={file} resource={comparison} retry={retryDiff} onDiscardNotice={discard.report} />
       : <><PageHeading name={t.git.versionComparison} title={working ? t.git.uncommittedChanges : t.git.committedVersions} /><Empty title={route.imagesOnly ? t.git.noImageChanges : working ? t.git.noUncommittedChanges : t.git.noFilesToList}>
         {route.imagesOnly && <a className="arrow-link" href={gitHref({ ...route, imagesOnly: false })}>{t.git.viewAllFiles}</a>}</Empty></>}</div>
     </div>
@@ -247,5 +246,5 @@ export function Revision({ route: requestedRoute }: { route: GitLocation }) {
       </SlidingSelection>}
       {data ? <FileList groups={groups} route={route} selected={selected} currentPath={working && file?.status !== 'deleted' && diff?.after?.rev === WORKTREE ? diff.after.path : null} /> : <p className="git-list-note">{resource.state === 'loading' ? t.git.loadingFileList :
         t.git.fileListUnavailable}</p>}
-    </Panel>{basket.bar}</>;
+    </Panel>{discard.bar}</>;
 }

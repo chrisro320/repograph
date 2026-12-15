@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { MouseEvent, ReactNode, UIEventHandler } from 'react';
-import { Folder } from 'lucide-react';
+import { Check, Folder, Minus } from 'lucide-react';
 import type { AssetItem, CoverPreview } from '@contract';
 import { number, t } from '../../i18n';
 import { shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
@@ -19,9 +19,11 @@ export interface GroupActions {
 }
 
 export type GroupHover = ReturnType<typeof useHoverPreview<HTMLAnchorElement>>;
+export interface GroupSelection { picked: boolean | 'mixed'; disabled: boolean; toggle: () => void }
 
-export function ExpandedGroup({ hover, title, count, cover, folders = [], items, memberHref, rememberOrigin, paused, openMenu, onScroll, children, ready = true }: GroupActions & {
+export function ExpandedGroup({ hover, title, count, cover, folders = [], items, memberHref, rememberOrigin, paused, openMenu, onScroll, children, ready = true, selection }: GroupActions & {
   hover: GroupHover; title: string; count: number; cover?: AssetItem; folders?: FolderEntry[]; items: AssetItem[]; paused: boolean;
+  selection?: GroupSelection;
   openMenu: (item: AssetItem | null, location: ActionLocation, release?: () => void) => void;
   onScroll?: UIEventHandler<HTMLDivElement>; children?: ReactNode; ready?: boolean;
 }) {
@@ -62,6 +64,10 @@ export function ExpandedGroup({ hover, title, count, cover, folders = [], items,
       openMenu(resolved.kind === 'member' ? resolved.item : null, { x: event.clientX, y: event.clientY, trigger: origin }, hold());
     }}>
       <header>
+        {selection && <button type="button" className="group-select" role="checkbox" aria-checked={selection.picked}
+          aria-label={t.assets.sets.selectNamed(title)} disabled={selection.disabled} onClick={selection.toggle} data-group-select="">
+          {selection.picked === 'mixed' ? <Minus size={14} strokeWidth={2.5} aria-hidden="true" /> : <Check size={14} strokeWidth={2.5} aria-hidden="true" />}
+        </button>}
         <a href={origin.hash} tabIndex={-1} onClick={cover ? event => follow(event, cover.path, origin) : undefined}><strong>{title}</strong></a>
         <span>{t.assets.sets.count(count)}</span>
         {cover && <div className="set-hover-actions"><PlateCommands name={title} tabIndex={-1} menu={trigger => {

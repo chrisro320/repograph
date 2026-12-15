@@ -57,7 +57,7 @@ before(async () => {
     HTMLAnchorElement: win.HTMLAnchorElement, devicePixelRatio: 1,
     HTMLDialogElement: win.HTMLDialogElement, Element: win.Element, Node: win.Node, NodeFilter: win.NodeFilter,
     Event: win.Event, PointerEvent: win.PointerEvent, ResizeObserver: win.ResizeObserver,
-    MutationObserver: win.MutationObserver, AbortController: win.AbortController,
+    MutationObserver: win.MutationObserver, AbortController: win.AbortController, AbortSignal: win.AbortSignal,
     getComputedStyle: win.getComputedStyle.bind(win), CSS: win.CSS, IS_REACT_ACT_ENVIRONMENT: true,
     requestAnimationFrame: (callback: FrameRequestCallback) => { const id = ++nextFrame; frames.set(id, callback); return id; },
     cancelAnimationFrame: (id: number) => { frames.delete(id); },
@@ -216,6 +216,166 @@ const folderActions = {
   query: {}, hoverEnabled: true, memberHref: (path: string) => href('assets', { quick: path }),
   rememberOrigin: () => {}, openAsset: () => {},
 };
+
+test('gallery ticks select individual and grouped cards without changing views', async t => {
+  const { GalleryWall } = await import('../src/features/assets/GalleryWall');
+  const { api } = await import('../src/api');
+  const source = await mock.assets({ limit: 3 });
+  const revision = (await mock.planned()).revision;
+  const page = { ...source, total: source.items.length, offset: 0, revision, generation: 0 };
+  const collected: Array<{ category?: string[]; descendants?: boolean; sets?: string }> = [];
+  t.mock.method(api, 'collectAssetSelection', async query => {
+    collected.push(query);
+    return page.items.map(({ path, cleanup, protect, category }) => ({ path, cleanup, protect, category }));
+  });
+  t.mock.method(transport, 'asset', async path => mock.asset(path));
+  Object.defineProperties(win.HTMLElement.prototype, {
+    clientWidth: { configurable: true, get: () => 900 },
+    clientHeight: { configurable: true, get: () => 700 },
+  });
+  doc.documentElement.style.setProperty('--card-aspect', '1.65');
+  doc.documentElement.dataset.motion = 'off';
+  const globals = new Map(['DOMMatrixReadOnly', 'matchMedia', 'Image'].map(name => [name, Reflect.get(globalThis, name)]));
+  Object.assign(globalThis, {
+    DOMMatrixReadOnly: win.DOMMatrixReadOnly, matchMedia: win.matchMedia.bind(win), Image: win.Image,
+    getComputedStyle: (element: Element) => {
+      const style = win.getComputedStyle(element as unknown as typeof win.document.body);
+      if (!element.classList.contains('gallery-scroller')) return style;
+      return new Proxy(style, { get(target, key) {
+        if (key === 'getPropertyValue') return (name: string) => name === '--card-aspect' ? '1.65' : target.getPropertyValue(name);
+        const value = Reflect.get(target, key, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      } });
+    },
+  });
+  t.after(() => {
+    Reflect.deleteProperty(win.HTMLElement.prototype, 'clientWidth');
+    Reflect.deleteProperty(win.HTMLElement.prototype, 'clientHeight');
+    doc.documentElement.style.removeProperty('--card-aspect');
+    delete doc.documentElement.dataset.motion;
+    Object.assign(globalThis, { getComputedStyle: win.getComputedStyle.bind(win) });
+    for (const [name, value] of globals) {
+      if (value === undefined) Reflect.deleteProperty(globalThis, name);
+      else Reflect.set(globalThis, name, value);
+    }
+  });
+  const query = { limit: 120 };
+  const wallProps = {
+    filterKey: 'sets=files', folders: null, tools: null, popovers: null,
+    density: 'medium' as const, arrange: 'grid' as const, query, plans: [], planLabel: '需求', revision, readonlyReason: null,
+    stamp: null, selected: '', assetUrl: (path: string) => href('assets', { quick: path }), planUrl: (id: string) => href('assets', { plan: id }),
+    rememberOrigin: () => {}, categories, reviewFields: [], tagClearHref: null, medialess: null, page,
+    pages: { resource: { state: 'ready' as const, data: page }, retry() {}, error: null, cached: () => [page] },
+    onOpenSet: () => {}, drag: null, clearSelectionSignal: 0, startDrag: () => {}, onManageAction: () => {},
+  };
+  await render(createElement(GalleryWall, wallProps));
+  const ticks = () => [...mount.querySelectorAll<HTMLButtonElement>('.plate-cell > .plate-select')];
+  assert.equal(ticks().length, page.items.length);
+  assert.equal(mount.querySelector('[data-selection=\"enter\"]'), null);
+  assert.ok(mount.querySelector('.wall-caption [data-selection=\"all\"]'));
+  const link = mount.querySelector('.plate-cell .plate-link')!;
+  const address = link.getAttribute('href');
+  await act(async () => { ticks()[0].click(); });
+  assert.equal(ticks()[0].getAttribute('aria-checked'), 'true');
+  assert.equal(link.getAttribute('href'), address);
+  assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /1/);
+  await act(async () => { ticks()[1].click(); });
+  assert.equal(ticks()[1].getAttribute('aria-checked'), 'true');
+  assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /2/);
+  await act(async () => { mount.querySelector<HTMLButtonElement>('[data-selection=\"clear\"]')!.click(); });
+  assert.equal(mount.querySelector('.gallery-selection-bar'), null);
+  await act(async () => { mount.querySelector<HTMLButtonElement>('.wall-caption [data-selection=\"all\"]')!.click(); });
+  assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, new RegExp(String(page.items.length)));
+  await act(async () => { win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  assert.equal(mount.querySelector('.gallery-selection-bar'), null);
+  await act(async () => { link.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true })); });
+  assert.equal(ticks()[0].getAttribute('aria-checked'), 'true');
+  await act(async () => { mount.querySelector<HTMLButtonElement>('[data-selection=\"clear\"]')!.click(); });
+
+  const emptyPage = { ...page, items: [], total: 0 };
+  await act(async () => {
+    root!.render(createElement(GalleryWall, { ...wallProps, key: 'folders', filterKey: 'descendants=0',
+      folders: { nodes: [{ ...tree[0], count: 5 }], unsorted: 0, params: new URLSearchParams() }, query: { limit: 120, descendants: false },
+      page: emptyPage, pages: { resource: { state: 'ready', data: emptyPage }, retry() {}, error: null, cached: () => [emptyPage] } }));
+  });
+  const folder = mount.querySelector('.gallery-folder-card')!;
+  const folderLink = folder.querySelector('a')!;
+  const folderAddress = folderLink.getAttribute('href');
+  const folderMatches = folderLink.matches.bind(folderLink);
+  Object.defineProperty(folderLink, 'matches', { value: (selector: string) => selector === ':focus-visible' || folderMatches(selector) });
+  await act(async () => { folderLink.focus(); });
+  const folderPreviewTick = mount.querySelector<HTMLButtonElement>('.hover-preview [data-group-select]')!;
+  assert.ok(folderPreviewTick);
+  await act(async () => { folderPreviewTick.click(); });
+  assert.equal(folder.querySelector('button')?.getAttribute('aria-checked'), 'true');
+  assert.equal(folderPreviewTick.getAttribute('aria-checked'), 'true');
+  assert.equal(folderLink.getAttribute('href'), folderAddress);
+  assert.deepEqual(collected.at(-1)?.category, ['building']);
+  assert.equal(collected.at(-1)?.descendants, true);
+  assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /3/);
+  await act(async () => { mount.querySelector<HTMLButtonElement>('[data-selection=\"clear\"]')!.click(); });
+  await act(async () => { mount.querySelector<HTMLButtonElement>('.wall-caption [data-selection=\"all\"]')!.click(); });
+  assert.equal(collected.at(-1)?.descendants, true);
+  assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /3/);
+
+  const matched = page.items.slice(0, 2).map(item => item.path);
+  const set = { id: 'set-direct-selection', title: 'Group', size: page.items.length, state: 'confirmed' as const,
+    role: 'image', previews: [matched[1]], kinds: ['image' as const], matching_members: matched, matching_size: matched.length };
+  const detail = { id: set.id, title: set.title, state: set.state, category: null, members: page.items.map(item => item.path),
+    cover: matched[0], roles: {}, note: '', reason: '', confidence: null, by: '', created_at: '', updated_at: '', revision,
+    cover_path: matched[0], missing: [], items: page.items.map(item => ({ ...item, role: 'image' })) };
+  t.mock.method(transport, 'set', async () => detail);
+  const groupPage = { ...page, items: [{ ...page.items[0], set }], total: 1 };
+  await act(async () => {
+    root!.render(createElement(GalleryWall, { ...wallProps, key: 'grouped', filterKey: 'sets=collapse',
+      query: { sets: 'collapse', limit: 120 }, page: groupPage,
+      pages: { resource: { state: 'ready', data: groupPage }, retry() {}, error: null, cached: () => [groupPage] } }));
+  });
+  const groupLink = mount.querySelector('.set-plate .plate-link')!;
+  const groupAddress = groupLink.getAttribute('href');
+  const groupMatches = groupLink.matches.bind(groupLink);
+  Object.defineProperty(groupLink, 'matches', { value: (selector: string) => selector === ':focus-visible' || groupMatches(selector) });
+  await act(async () => { (groupLink as unknown as HTMLAnchorElement).focus(); });
+  const groupPreviewTick = mount.querySelector<HTMLButtonElement>('.hover-preview [data-group-select]')!;
+  assert.ok(groupPreviewTick);
+  await act(async () => { groupPreviewTick.click(); await delay(20); });
+  assert.equal(ticks()[0].getAttribute('aria-checked'), 'true');
+  assert.equal(groupPreviewTick.getAttribute('aria-checked'), 'true');
+  assert.equal(groupLink.getAttribute('href'), groupAddress);
+  assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /2/);
+  await act(async () => { win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  assert.equal(mount.querySelector('.gallery-selection-bar'), null);
+  await act(async () => { ticks()[0].click(); await delay(20); });
+  assert.equal(ticks()[0].getAttribute('aria-checked'), 'true');
+  await act(async () => { ticks()[0].click(); await delay(20); });
+  assert.equal(mount.querySelector('.gallery-selection-bar'), null);
+  await act(async () => { mount.querySelector<HTMLButtonElement>('.wall-caption [data-selection=\"all\"]')!.click(); await delay(20); });
+  assert.equal(ticks()[0].getAttribute('aria-checked'), 'true');
+  assert.match(mount.querySelector('.gallery-selection-bar [role=\"status\"]')!.textContent!, /2/);
+});
+
+test('folder ticks select separately from navigation and X toggles the focused group', async () => {
+  const { GalleryFolders } = await import('../src/features/assets/GalleryFolders');
+  const toggled: string[] = [];
+  const selection = { active: false, disabled: false, picked: () => false as boolean | 'mixed', toggle: (item: TaxNode) => { toggled.push(item.id); } };
+  await render(createElement(GalleryFolders, { ...folderActions, nodes: tree, unsorted: 0, params: new URLSearchParams(), drag: null, selection }));
+  const first = mount.querySelector('.gallery-folder-card')!;
+  const link = first.querySelector('a')!;
+  const tick = first.querySelector('button[role=\"checkbox\"]') as unknown as HTMLButtonElement;
+  assert.equal(link.getAttribute('href'), '#/assets?category=building&descendants=0');
+  assert.equal(tick.getAttribute('aria-checked'), 'false');
+  const before = win.location.hash;
+  await act(async () => { tick.click(); });
+  assert.deepEqual(toggled, ['building']);
+  assert.equal(win.location.hash, before);
+  await act(async () => { link.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true })); });
+  assert.deepEqual(toggled, ['building', 'building']);
+  await act(async () => { root!.render(createElement(GalleryFolders, { ...folderActions, nodes: tree, unsorted: 0,
+    params: new URLSearchParams(), drag: null, selection: { ...selection, active: true, picked: () => 'mixed' } })); });
+  assert.equal(first.querySelector('button')?.getAttribute('aria-checked'), 'mixed');
+  assert.equal(first.querySelector('button')?.getAttribute('data-active'), 'true');
+  assert.equal(first.querySelector('a')?.getAttribute('href'), '#/assets?category=building&descendants=0');
+});
 
 test('folder cards show up to three distinct covers, total count and a fallback without asset indices', async () => {
   const { GalleryFolders } = await import('../src/features/assets/GalleryFolders');
@@ -508,4 +668,155 @@ test('read-only inbox explains access while allowing a review round without writ
   for (let i = 0; i < 40 && !win.location.hash.includes('round='); i++) await act(async () => { await delay(10); });
   assert.match(win.location.hash, /round=suggestion/);
   assert.match(win.location.hash, /path=docs%2Fa\.md/);
+});
+
+test('inbox accepts all categories across asset pages, skips disagreements and sends one undoable batch', async t => {
+  const template = (await mock.assets({})).items[0];
+  const suggestion = { category: 'a', tags: [], maturity: null, needs_vision: false, reason: '', confidence: 1, by: 'model', at: '', sha256: null };
+  const items = Array.from({ length: 14 }, (_, index) => ({ ...template, path: `asset-${index}.png`, name: `asset-${index}.png`, set: null,
+    suggestion: { ...suggestion, category: index % 2 ? 'b' : 'a' }, disagreement: index === 4 }));
+  const assetTaxonomy = { ...taxonomy, assets: [node('a', 'A'), node('b', 'B')],
+    counts: { ...taxonomy.counts, assets: { ...count, suggested: 14, suggested_sets: 14 } } };
+  let revision = 'asset-r1';
+  const writes: unknown[] = [];
+  let undoCalls = 0;
+  t.mock.method(transport, 'taxonomy', async () => assetTaxonomy);
+  t.mock.method(transport, 'sets', async () => ({ revision, items: [] }));
+  t.mock.method(transport, 'planned', async () => ({ revision, items: [] }));
+  t.mock.method(transport, 'assets', async query => {
+    if (query?.status) return { items: [], total: 0, offset: 0 };
+    const offset = query?.offset ?? 0;
+    return { items: items.slice(offset, offset + (query?.limit ?? 100)), total: items.length, offset };
+  });
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (url === '/api/suggestions/batch') {
+      const input = JSON.parse(String(init?.body));
+      writes.push([input, new Headers(init?.headers).get('If-Match')]);
+      revision = 'asset-r2';
+      return Response.json({ revision, item: { groups: 0, files: input.paths.length, skipped: [] } });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  t.mock.method(transport, 'undo', async token => {
+    undoCalls++;
+    assert.equal(token, 'asset-r2');
+    revision = 'asset-r1';
+    return { revision, files: false };
+  });
+  const base = await mock.meta();
+  const meta = { ...base, read_only: false, catalog_writable: true, judging: { ...base.judging, classify: false } };
+  win.location.hash = '#/inbox?queue=assets';
+  await render(createElement(Inbox, { meta, params: new URLSearchParams('queue=assets'), review: () => null }));
+  const findButton = (text: string) => [...mount.querySelectorAll('button')].find(button => button.textContent?.trim() === text) as unknown as HTMLButtonElement;
+  for (let i = 0; i < 40 && (!findButton('整批接受') || findButton('整批接受').disabled); i++) await act(async () => { await delay(10); });
+  assert.ok(findButton('整批接受') && !findButton('整批接受').disabled, mount.innerHTML);
+  assert.equal((mount.querySelector('.inbox-scope select') as unknown as HTMLSelectElement).value, '');
+  assert.ok(findButton('整批忽略'));
+  await act(async () => { findButton('整批接受').click(); });
+  for (let i = 0; i < 40 && !writes.length; i++) await act(async () => { await delay(10); });
+  assert.equal(writes.length, 1, mount.textContent ?? '');
+  assert.deepEqual(writes, [[{ action: 'accept', sets: [], paths: items.filter(item => !item.disagreement).map(item => item.path) }, 'asset-r1']]);
+  for (let i = 0; i < 40 && !mount.textContent?.includes('已接受 13 筆建議'); i++) await act(async () => { await delay(10); });
+  assert.match(mount.textContent ?? '', /已接受 13 筆建議，跳過 1 筆。/);
+  const undo = [...mount.querySelectorAll('button')].find(button => button.textContent?.includes('復原')) as unknown as HTMLButtonElement;
+  assert.ok(undo);
+  await act(async () => { undo.click(); });
+  assert.equal(undoCalls, 1);
+});
+
+test('filtered inbox ignore dissolves groups and ignores only in-scope member suggestions in one write', async t => {
+  const template = (await mock.assets({})).items[0];
+  const suggestion = { category: 'a', tags: [], maturity: null, needs_vision: false, reason: '', confidence: 1, by: 'model', at: '', sha256: null };
+  const ref = { id: 'set-scope', title: 'Group', state: 'proposed' as const, role: 'image', size: 2, previews: [], kinds: ['image'] };
+  const members = [
+    { ...template, path: 'a.png', name: 'a.png', set: ref, suggestion, role: 'image' },
+    { ...template, path: 'b.png', name: 'b.png', set: ref, suggestion: { ...suggestion, category: 'b' }, role: 'image' },
+  ];
+  const group = { id: ref.id, title: ref.title, state: ref.state, category: 'a', size: 2, cover: 'a.png', kinds: ['image'],
+    reason: '', confidence: 1, note: '', by: 'model', created_at: '', updated_at: '' };
+  const assetTaxonomy = { ...taxonomy, assets: [node('a', 'A'), node('b', 'B')],
+    counts: { ...taxonomy.counts, assets: { ...count, suggested: 2, suggested_sets: 1 } } };
+  let revision = 'scope-r1';
+  const writes: unknown[] = [];
+  let undoCalls = 0;
+  t.mock.method(transport, 'taxonomy', async () => assetTaxonomy);
+  t.mock.method(transport, 'sets', async () => ({ revision, items: [group] }));
+  t.mock.method(transport, 'set', async () => ({ ...group, revision, cover_path: 'a.png', members: ['a.png', 'b.png'],
+    roles: {}, cover: null, missing: [], items: members }));
+  t.mock.method(transport, 'planned', async () => ({ revision, items: [] }));
+  t.mock.method(transport, 'assets', async query => query?.status ? { items: [], total: 0, offset: 0 } : { items: [members[0]], total: 1, offset: 0 });
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (url !== '/api/suggestions/batch') throw new Error(`Unexpected request: ${url}`);
+    const input = JSON.parse(String(init?.body));
+    writes.push([input, new Headers(init?.headers).get('If-Match')]);
+    revision = 'scope-r2';
+    return Response.json({ revision, item: { groups: 1, files: input.paths.length, skipped: [] } });
+  });
+  t.mock.method(transport, 'undo', async token => {
+    assert.equal(token, 'scope-r2');
+    undoCalls++;
+    revision = 'scope-r1';
+    return { revision, files: false };
+  });
+  const base = await mock.meta();
+  const meta = { ...base, read_only: false, catalog_writable: true };
+  win.location.hash = '#/inbox?queue=assets&category=a';
+  await render(createElement(Inbox, { meta, params: new URLSearchParams('queue=assets&category=a'), review: () => null }));
+  const findButton = () => [...mount.querySelectorAll('button')].find(button => button.textContent?.trim() === '整批忽略') as unknown as HTMLButtonElement;
+  for (let i = 0; i < 40 && (!findButton() || findButton().disabled); i++) await act(async () => { await delay(10); });
+  assert.ok(findButton() && !findButton().disabled, mount.innerHTML);
+  await act(async () => { findButton().click(); });
+  for (let i = 0; i < 40 && !writes.length; i++) await act(async () => { await delay(10); });
+  assert.deepEqual(writes, [[{ action: 'dismiss', sets: ['set-scope'], paths: ['a.png'] }, 'scope-r1']]);
+  for (let i = 0; i < 40 && !mount.textContent?.includes('已忽略 2 筆建議'); i++) await act(async () => { await delay(10); });
+  assert.match(mount.textContent ?? '', /已忽略 2 筆建議，跳過 0 筆。/);
+  const undo = [...mount.querySelectorAll('button')].find(button => button.textContent?.includes('復原')) as unknown as HTMLButtonElement;
+  assert.ok(undo);
+  await act(async () => { undo.click(); });
+  assert.equal(undoCalls, 1);
+});
+
+test('inbox handles every document in the default all-categories view and skips disputed accepts', async t => {
+  const suggestion = { category: 'a', tags: [], maturity: null, needs_vision: false, reason: '', confidence: 1, by: 'model', at: '', sha256: null };
+  const docs = Array.from({ length: 14 }, (_, index) => ({ path: `docs/${index}.md`, title: `Doc ${index}`, excerpt: '', category: null, unit: null,
+    suggestion: { ...suggestion, category: index % 2 ? 'b' : 'a' } }));
+  const docsTaxonomy = { ...taxonomy, docs: [node('a', 'A'), node('b', 'B')],
+    counts: { ...taxonomy.counts, docs: { ...count, suggested: docs.length } } };
+  let revision = 'docs-r1';
+  const writes: unknown[] = [];
+  t.mock.method(transport, 'taxonomy', async () => docsTaxonomy);
+  t.mock.method(transport, 'docs', async () => ({ docs }));
+  t.mock.method(transport, 'planned', async () => ({ revision, items: [] }));
+  t.mock.method(transport, 'assets', async () => ({ items: [], total: 0, offset: 0 }));
+  t.mock.method(transport, 'judgeDisputes', async () => ({ total: 1, items: [{ kind: 'docs', path: docs[5].path, title: docs[5].title,
+    sha256: 'sha', first: { category: 'b', label: 'B', confidence: 1, reason: '', model: 'model' }, second: null }] }));
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (url === '/api/suggestions/dismiss' || url === '/api/suggestions/accept') {
+      const { paths } = JSON.parse(String(init?.body));
+      writes.push([paths, new Headers(init?.headers).get('If-Match')]);
+      revision = url.endsWith('/dismiss') ? 'docs-r2' : 'docs-r3';
+      return Response.json({ revision, item: url.endsWith('/dismiss') ? { dismissed: paths, skipped: [] } : { accepted: paths, skipped: [] } });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  const base = await mock.meta();
+  const meta = { ...base, read_only: false, catalog_writable: true, judging: { ...base.judging, classify: false } };
+  win.location.hash = '#/inbox?queue=docs';
+  await render(createElement(Inbox, { meta, params: new URLSearchParams('queue=docs'), review: () => null }));
+  const findButton = (text: string) => [...mount.querySelectorAll('button')].find(button => button.textContent?.trim() === text) as unknown as HTMLButtonElement;
+  for (let i = 0; i < 40 && (!findButton('整批忽略') || findButton('整批忽略').disabled); i++) await act(async () => { await delay(10); });
+  assert.ok(findButton('整批忽略') && !findButton('整批忽略').disabled, mount.innerHTML);
+  assert.ok(findButton('整批接受'));
+  await act(async () => { findButton('整批忽略').click(); });
+  for (let i = 0; i < 40 && !writes.length; i++) await act(async () => { await delay(10); });
+  assert.equal(writes.length, 1, mount.textContent ?? '');
+  assert.deepEqual(writes, [[docs.map(doc => doc.path), 'docs-r1']]);
+  for (let i = 0; i < 40 && !mount.textContent?.includes('已忽略 14 份文件建議'); i++) await act(async () => { await delay(10); });
+  assert.match(mount.textContent ?? '', /已忽略 14 份文件建議，跳過 0 份。/);
+  for (let i = 0; i < 40 && findButton('整批接受').disabled; i++) await act(async () => { await delay(10); });
+  await act(async () => { findButton('整批接受').click(); });
+  for (let i = 0; i < 40 && writes.length < 2; i++) await act(async () => { await delay(10); });
+  assert.deepEqual(writes[1], [docs.filter((_, index) => index !== 5).map(doc => doc.path), 'docs-r2']);
+  for (let i = 0; i < 40 && !mount.textContent?.includes('已接受 13 份文件建議'); i++) await act(async () => { await delay(10); });
+  assert.match(mount.textContent ?? '', /已接受 13 份文件建議，跳過 1 份。/);
 });

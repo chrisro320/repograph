@@ -12,6 +12,18 @@ pub(crate) async fn plan(State(app): State<App>) -> Response {
     })
     .await
 }
+pub(crate) async fn discard(State(app): State<App>, b: Bytes) -> Response {
+    let response = run(app.clone(), move |app, i| {
+        let input = body(&b)?;
+        let (settings, store) = app.cleanup_settings()?;
+        Ok(ok(&cleanup::discard(&i.repo.root, settings, &store, input)?))
+    })
+    .await;
+    if response.status().is_success() || response.status() == StatusCode::INTERNAL_SERVER_ERROR {
+        app.refresh_after_move().await;
+    }
+    response
+}
 pub(crate) async fn apply(State(app): State<App>, b: Bytes) -> Response {
     let response = run(app.clone(), move |app, i| {
         let input = body(&b)?;

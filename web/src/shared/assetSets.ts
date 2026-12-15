@@ -1,4 +1,4 @@
-import type { AssetItem, FolderSetPreview, SetDetail, SetRole } from '@contract';
+import type { AssetItem, SetDetail, SetRole } from '@contract';
 import { kinds } from './format';
 import { distinctTails } from './nameTails';
 
@@ -23,15 +23,8 @@ export function membersByRole<T extends Pick<Member, 'role'>>(items: readonly T[
   return ordered;
 }
 
-export function initialFolderSetSelection(
-  preview: Pick<FolderSetPreview, 'subject_folder'> & { items: readonly Pick<AssetItem, 'path'>[] },
-  selectedPaths: readonly string[],
-): Set<string> {
-  if (preview.subject_folder) {
-    return new Set(preview.items.map(item => item.path));
-  }
-  const seeded = new Set(selectedPaths);
-  return new Set(preview.items.map(item => item.path).filter(path => seeded.has(path)));
+export function initialFolderSetSelection(preview: { items: readonly Pick<AssetItem, 'path'>[] }): Set<string> {
+  return new Set(preview.items.map(item => item.path));
 }
 type NamedMember = Pick<AssetItem, 'path' | 'name' | 'kind' | 'ext'> & { role?: SetRole; set?: Pick<NonNullable<AssetItem['set']>, 'role'> | null };
 

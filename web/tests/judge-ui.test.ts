@@ -705,7 +705,7 @@ test('DisputeReview omits redundant empty fields, switches unified batch button,
   assert.equal(mount.querySelector('.page-heading .page-collection')?.textContent, '2 筆待處理');
   assert.equal(mount.querySelector('.judge-dispute .primary'), null);
   const batchBtn = [...mount.querySelectorAll('.heading-tools button')].find(b => b.textContent?.includes('整批採用建議'));
-  assert.equal(batchBtn?.textContent, '整批採用建議（1）');
+  assert.equal(batchBtn?.textContent, '整批採用建議（2）');
 
   const firstCheckbox = cards[0].querySelector('input[type="checkbox"]') as unknown as HTMLInputElement;
   await act(async () => { firstCheckbox.click(); });
@@ -717,10 +717,10 @@ test('DisputeReview omits redundant empty fields, switches unified batch button,
 
   await act(async () => { firstCheckbox.click(); });
   await flush();
-  const batchAgain = [...mount.querySelectorAll('.heading-tools button')].find(b => b.textContent === '整批採用建議（1）') as unknown as HTMLButtonElement;
+  const batchAgain = [...mount.querySelectorAll('.heading-tools button')].find(b => b.textContent === '整批採用建議（2）') as unknown as HTMLButtonElement;
   await act(async () => { batchAgain.click(); });
   await flush();
-  assert.match(mount.textContent ?? '', /已分類 1 個檔案，略過 1 個無建議。/);
+  assert.match(mount.textContent ?? '', /已分類 1 個檔案，略過 1 個。/);
   assert.equal(resolvedCalls.length, 1);
 
   const newCatBtn = [...cards[0].querySelectorAll('button')].find(b => b.textContent === '新類別…') as unknown as HTMLButtonElement;
@@ -750,4 +750,52 @@ test('DisputeReview omits redundant empty fields, switches unified batch button,
 
   await render(createElement(DisputeReview, { meta: { ...baseMeta, read_only: true, catalog_writable: false }, taxonomy: baseTaxonomy, page: 0, title: '待處理收件匣' }));
   assert.match(mount.textContent ?? '', /唯讀模式/);
+});
+
+test('DisputeReview accepts every eligible dispute across server pages and undoes the batch once', async t => {
+  const rows: JudgeDisputes['items'] = Array.from({ length: 513 }, (_, index) => ({
+    kind: 'docs',
+    path: `docs/${String(index).padStart(4, '0')}.md`,
+    title: `File ${index}`,
+    sha256: `sha-${index}`,
+    first: { category: index < 12 ? null : 'spec', label: null, confidence: 0.8, reason: '', model: 'Flash' },
+    second: null,
+  }));
+  const requests: Array<{ limit: number; offset: number }> = [];
+  const writes: unknown[] = [];
+  let undoCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (raw: string, init?: RequestInit) => {
+    const url = new URL(raw, 'http://127.0.0.1');
+    if (url.pathname === '/api/catalog/planned') return Response.json({ revision: 'rev-all-1', items: [] });
+    if (url.pathname === '/api/judge/disputes/resolve') {
+      writes.push(JSON.parse(String(init?.body)));
+      return Response.json({ revision: 'rev-all-2', item: { placed: 501 } });
+    }
+    if (url.pathname === '/api/judge/disputes') {
+      const limit = Number(url.searchParams.get('limit') ?? 50);
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      requests.push({ limit, offset });
+      return Response.json({ total: rows.length, items: rows.slice(offset, offset + limit) });
+    }
+    if (url.pathname === '/api/undo') {
+      undoCalls++;
+      return Response.json({ revision: 'rev-all-1', files: false });
+    }
+    if (url.pathname === '/api/docs') return Response.json({ docs: [] });
+    return Response.json({});
+  });
+  await apiMod.api.planned();
+  await render(createElement(DisputeReview, { meta: baseMeta, taxonomy: baseTaxonomy, page: 0, title: '待處理收件匣' }));
+  const button = [...mount.querySelectorAll('.heading-tools button')].find(node => node.textContent === '整批採用建議（513）') as unknown as HTMLButtonElement;
+  assert.ok(button);
+  await act(async () => { button.click(); });
+  await flush();
+  assert.deepEqual(requests.filter(request => request.limit === 500), [{ limit: 500, offset: 0 }, { limit: 500, offset: 500 }]);
+  assert.deepEqual(writes, [{ items: rows.slice(12).map(({ kind, path, sha256 }) => ({ kind, path, sha256, category: 'spec' })) }]);
+  assert.match(mount.textContent ?? '', /已分類 501 個檔案，略過 12 個。/);
+  const undo = [...mount.querySelectorAll('button')].find(node => node.textContent?.includes('復原')) as unknown as HTMLButtonElement;
+  assert.ok(undo);
+  await act(async () => { undo.click(); });
+  await flush();
+  assert.equal(undoCalls, 1);
 });

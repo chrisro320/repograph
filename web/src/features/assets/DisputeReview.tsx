@@ -17,6 +17,7 @@ import type { CategoryIndex } from '../../shared/taxonomy';
 import { Failure } from '../../shared/ui';
 import { UndoBar } from '../../shared/UndoBar';
 import { inboxPageSize } from './inboxItems';
+import { collectDisputes } from './suggestionBatch';
 import '../../shared/judge.css';
 
 const noNodes: TaxNode[] = [];
@@ -157,21 +158,36 @@ export function DisputeReview({ meta, taxonomy, page, title, toolbar }: { meta: 
     const category = option(item.first, categories[item.kind]);
     return category ? [{ kind: item.kind, path: item.path, sha256: item.sha256, category }] : [];
   };
+  async function acceptAll() {
+    if (!revision || locked) return;
+    setWork('resolve'); setError('');
+    try {
+      const all = await collectDisputes(api);
+      const targets = all.items.flatMap(proposal);
+      const skipped = all.total - targets.length;
+      if (targets.length) await place(targets, revision, skipped);
+      else {
+        setNotice({ message: t.assets.dispute.classified(0, skipped), undoable: false });
+        setUndoRevision(null);
+      }
+    } catch (failure) { anchor.current = null; setError(errorMessage(failure)); }
+    finally { setWork(null); }
+  }
+
   const hasSelection = chosen.length > 0;
-  const batchSource = hasSelection ? chosen : items;
-  const batchTargets = batchSource.flatMap(proposal);
-  const batchSkipped = batchSource.length - batchTargets.length;
+  const batchTargets = chosen.flatMap(proposal);
+  const batchSkipped = chosen.length - batchTargets.length;
   const batchLabel = hasSelection
     ? t.assets.dispute.acceptSelected(batchTargets.length)
-    : t.assets.dispute.acceptAll(batchTargets.length);
-  const batchEmptyReason = hasSelection && !batchTargets.length ? t.assets.dispute.theSelectedItemsHaveNoModelSuggestions
-    : !hasSelection && items.length > 0 && !batchTargets.length ? t.assets.dispute.thereAreNoModelSuggestionsOnThisPage : '';
+    : t.assets.dispute.acceptAll(data?.total ?? 0);
+  const batchEmptyReason = hasSelection && !batchTargets.length ? t.assets.dispute.theSelectedItemsHaveNoModelSuggestions : '';
   const pageHref = (to: number) => href('inbox', { queue: 'disputes', page: to || null });
   return <>
-    <PageHeading title={title} name={data ? t.assets.inbox.pendingCount(data.total) : title} tools={items.length > 0 && <div className="judge-actions">
+    <PageHeading title={title} name={data ? t.assets.inbox.pendingCount(data.total) : title} tools={!!data?.total && <div className="judge-actions">
       {hasSelection && <span className="judge-inline-note">{t.assets.dispute.selectedCount(chosen.length)}</span>}
       {batchEmptyReason && <span className="judge-inline-note">{batchEmptyReason}</span>}
-      <Button className="quiet" disabled={locked || !batchTargets.length} onClick={() => void resolve(batchTargets, batchSkipped)}>{batchLabel}</Button>
+      <Button className="quiet" disabled={locked || (hasSelection && !batchTargets.length)}
+        onClick={() => void (hasSelection ? resolve(batchTargets, batchSkipped) : acceptAll())}>{batchLabel}</Button>
     </div>} />
     {toolbar}
     <div className="judge-review">

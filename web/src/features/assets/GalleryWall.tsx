@@ -2,9 +2,9 @@ import { t } from '../../i18n';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
 import { SlidingSelection } from '../../shared/SlidingSelection';
-import { Box, Check, Images, Layers3, ListChecks, SearchX } from 'lucide-react';
-import type { AssetItem, PlannedItem, ReviewField, SetRef } from '@contract';
-import { assetPageSize, useAssetWindow, useMeta } from '../../api/hooks';
+import { Box, Check, Images, Layers3, Minus, SearchX } from 'lucide-react';
+import type { AssetItem, PlannedItem, ReviewField, SetRef, TaxNode } from '@contract';
+import { assetPageSize, useAssetWindow, useMeta, useRead } from '../../api/hooks';
 import type { AssetPageRead, CatalogPage } from '../../api/hooks';
 import { api, loadAssetPage, loadRead, UserFacingError } from '../../api';
 import type { AssetQuery } from '../../api';
@@ -15,7 +15,7 @@ import { Failure } from '../../shared/ui';
 import { sectionLevel, useCommandSection } from '../../shared/commandRegistry';
 import { href, parseHash } from '../../routes';
 import type { CategoryIndex } from '../../shared/taxonomy';
-import { UNCATEGORIZED } from '../../shared/taxonomy';
+import { categoryMatches, UNCATEGORIZED } from '../../shared/taxonomy';
 import type { ManageNotice } from '../../shared/manageNotice';
 import type { StartPointerDrag } from '../../shared/pointerDrag';
 import { cardContext, resolveAssetContextTarget, shouldUseNativeContextMenu } from '../../shared/contextMenuSupport';
@@ -34,7 +34,7 @@ import { prepareFileDetail, prepareGalleryThumbnail } from './galleryPreparation
 import { AssetPlate, PlannedPlate } from './GalleryPlates';
 import type { CardStamp, PlateDrag } from './GalleryPlates';
 import { GalleryScroller } from './GalleryScrollbar';
-import { GallerySelection, onlyPlans } from './gallerySelection';
+import { GallerySelection, memberSelection, onlyPlans } from './gallerySelection';
 import type { PathSelection } from './gallerySelection';
 import { SelectionBar } from './SelectionBar';
 import { SetPlate } from './SetPlate';
@@ -55,9 +55,11 @@ type TileActions = {
   assetDrag: (asset: AssetItem) => AssetDragPayload;
   startDrag: StartPointerDrag<DragPayload>;
   toggleAsset: (path: string, index: number, chunk: readonly AssetItem[], range: boolean) => void;
+  toggleSet: (set: SetRef) => void;
 };
 
 const measured = { width: 0, height: 0, aspect: 1.65 };
+const noPaths: ReadonlySet<string> = new Set();
 
 class MarqueePreview {
   private area: MarqueeBounds | null = null;
@@ -167,14 +169,18 @@ function trackMarquee(event: PointerEvent, viewport: HTMLElement, wall: HTMLElem
 }
 
 const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields, current, writable, dragging, index,
-  chunk, picked, disabled, tabbable, hoverEnabled, actions, marquee, cell }: {
+  chunk, paths, revision, selecting, disabled, tabbable, hoverEnabled, actions, marquee, cell }: {
   asset: AssetItem; set: SetRef | null; stamp: CardStamp | null; reviewFields: ReviewField[];
   current: boolean; writable: boolean; dragging: boolean; index: number;
-  chunk?: readonly AssetItem[]; picked: boolean; disabled: boolean; tabbable: boolean; hoverEnabled: boolean; actions: TileActions;
+  chunk?: readonly AssetItem[]; paths: ReadonlySet<string>; revision: string | null; selecting: boolean;
+  disabled: boolean; tabbable: boolean; hoverEnabled: boolean; actions: TileActions;
   marquee: MarqueePreview; cell: WallCell;
 }) {
-  const { assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset } = actions;
-  const checked = useSyncExternalStore(marquee.subscribe, () => marquee.picked(cell, picked));
+  const { assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset, toggleSet } = actions;
+  const checked = useSyncExternalStore(marquee.subscribe, () => marquee.picked(cell, paths.has(asset.path)));
+  const detail = useRead('set', set && paths.size > 0 && !set.matching_members ? [set.id] : null).resource;
+  const members = set?.matching_members ?? (detail.state === 'ready' && detail.data.revision === revision ? detail.data.items.map(item => item.path) : null);
+  const picked = set ? members ? memberSelection(paths, members) : paths.has(asset.path) ? 'mixed' : false : checked;
   const payload = (): AssetDragPayload => set ? {
     kind: 'assets',
     ...buildMovePayload({ sets: [set.id], singleLabel: set.title, sourceOfSet: () => asset.category ?? UNCATEGORIZED }),
@@ -197,22 +203,33 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
   } } : undefined;
   const context = (x: number, y: number, trigger: HTMLElement, move = false) => open(asset, set, { x, y, trigger, move });
   const menu = (trigger: HTMLElement) => { const rect = trigger.getBoundingClientRect(); context(rect.left, rect.bottom, trigger); };
-  const move = writable && !chunk ? (el: HTMLElement) => context(0, 0, el, true) : undefined;
-  if (set) {
-    return <SetPlate set={set} cover={asset} href={assetUrl(asset.path, true, set.id)} memberHref={path => assetUrl(path, true, set.id)}
+  const move = writable ? (el: HTMLElement) => context(0, 0, el, true) : undefined;
+  return <>
+    {set ? <SetPlate set={set} cover={asset} href={assetUrl(asset.path, true, set.id)} memberHref={path => assetUrl(path, true, set.id)}
       openHover={(item, location, release) => open(item ?? asset, item ? null : set, location, release, item ? set.id : undefined)}
-      tabbable={tabbable} hoverEnabled={hoverEnabled} current={current} rememberOrigin={rememberOrigin} drag={drag} menu={menu} {...cardContext(context, move)} />;
-  }
-  return <><AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path, true), current, rememberOrigin }}
-    tabbable={tabbable} hoverEnabled={hoverEnabled} choice={chunk ? { picked: checked, disabled, toggle: range => toggleAsset(asset.path, index, chunk, range) } : null}
-    drag={drag} menu={menu} {...cardContext(context, move)} />
-    {!chunk && checked && <span className="marquee-pick" aria-hidden="true"><span className="plate-check"><Check size={14} strokeWidth={2.5} /></span></span>}</>;
+      selection={{ picked, disabled, toggle: () => toggleSet(set) }}
+      tabbable={tabbable} hoverEnabled={hoverEnabled} current={current} rememberOrigin={rememberOrigin} drag={drag} menu={menu} {...cardContext(context, move)} />
+      : <AssetPlate asset={asset} stamp={stamp} reviewFields={reviewFields} navigation={{ href: assetUrl(asset.path, true), current, rememberOrigin }}
+        tabbable={tabbable} hoverEnabled={hoverEnabled} drag={drag} menu={menu} {...cardContext(context, move)} />}
+    <button type="button" className="plate-select" role="checkbox" aria-checked={picked}
+      aria-label={t.assets.sets.selectNamed(set?.title ?? asset.name)} data-select-path={asset.path}
+      data-active={selecting || undefined} disabled={disabled || (!set && !chunk)} tabIndex={tabbable ? undefined : -1}
+      onClick={event => { if (set) toggleSet(set); else if (chunk) toggleAsset(asset.path, index, chunk, event.shiftKey); }}
+      onKeyDown={event => {
+        if (!set && chunk && event.shiftKey && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          if (!event.repeat) toggleAsset(asset.path, index, chunk, true);
+        }
+      }}>
+      <span className="plate-check" aria-hidden="true">{picked === 'mixed' ? <Minus size={14} strokeWidth={2.5} /> : <Check size={14} strokeWidth={2.5} />}</span>
+    </button>
+    {!set && checked && <span className="marquee-pick" aria-hidden="true" />}</>;
 });
 
 export function GalleryWall({ query, plans, planLabel, revision, readonlyReason, stamp, selected, assetUrl, planUrl, rememberOrigin,
   categories, reviewFields, folders, tools, popovers, density, arrange, tagClearHref, medialess, page: collapsedPage, pages, onOpenSet,
-  drag, clearSelectionSignal, startDrag, onManageAction, onSelectFiles, hash, filterKey }: {
-  hash: string; filterKey: string; onSelectFiles: () => string;
+  drag, clearSelectionSignal, startDrag, onManageAction, filterKey }: {
+  filterKey: string;
   folders: GalleryFolderList | null;
   tools: ReactNode; popovers: ReactNode; density: Density; arrange: Arrangement; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
   tagClearHref: string | null; medialess: { ignored: number } | null;
@@ -234,10 +251,6 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   const serial = useRef(0);
   const { meta } = useMeta();
   const selectionScope = useRef(filterKey);
-  const selectionEntry = useRef<HTMLButtonElement>(null);
-  const selectionExit = useRef<HTMLButtonElement>(null);
-  const selectionFocus = useRef<'entry' | 'exit' | null>(null);
-  const pendingSelection = useRef<{ hash: string; offset: number } | null>(null);
   const [selection] = useState(() => new GallerySelection(api, () => selectionScope.current));
   useEffect(() => registerAssistantGallerySelection(selection), [selection]);
   const state = useSyncExternalStore(selection.subscribe, selection.snapshot, selection.snapshot);
@@ -256,11 +269,47 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   useLayoutEffect(() => {
     if (clearSelectionSignal !== lastClearSignal.current) {
       lastClearSignal.current = clearSelectionSignal;
-      selection.clear();
+      selection.reset();
     }
   }, [clearSelectionSignal, selection]);
   const revalidating = state.draft !== null && state.draft.revision !== revision;
   const firstByPath = useMemo(() => new Map(page?.items.map(item => [item.path, item])), [page]);
+  const folderMembers = useRef(new Map<string, readonly string[]>());
+  useLayoutEffect(() => { folderMembers.current.clear(); }, [filterKey, revision]);
+  const setMembers = useCallback(async (set: SetRef, token: string, signal: AbortSignal) => {
+    const detail = await loadRead('set', [set.id]);
+    signal.throwIfAborted();
+    if (detail.revision !== token) throw new UserFacingError(t.assets.shared.theAssetListChangedSelectTheAreaAgain);
+    const matching = set.matching_members && new Set(set.matching_members);
+    return matching ? detail.items.filter(item => matching.has(item.path)) : detail.items;
+  }, []);
+  const resolveAll = useCallback(async (token: string, signal: AbortSignal) => {
+    const allQuery = folders && query.descendants === false ? { ...query, descendants: true } : query;
+    if (!allQuery.sets) return api.collectAssetSelection(allQuery, signal);
+    const firstPage = allQuery === query && page ? page : await loadAssetPage(allQuery, { offset: 0 });
+    signal.throwIfAborted();
+    if (firstPage.revision !== token) throw new UserFacingError(t.assets.shared.theAssetListChangedSelectTheAreaAgain);
+    const items = [...firstPage.items];
+    while (items.length < firstPage.total) {
+      const offset = items.length;
+      const next = await loadAssetPage(allQuery, { offset });
+      signal.throwIfAborted();
+      if (next.revision !== token || next.generation !== firstPage.generation || next.total !== firstPage.total ||
+        next.offset !== offset || !next.items.length) throw new UserFacingError(t.assets.shared.theAssetListChangedSelectTheAreaAgain);
+      items.push(...next.items);
+    }
+    const expanded: AssetItem[][] = new Array(items.length);
+    let cursor = 0;
+    await Promise.all(Array.from({ length: Math.min(items.length, 8) }, async () => {
+      while (cursor < items.length) {
+        const index = cursor++;
+        const item = items[index];
+        expanded[index] = item.set ? await setMembers(item.set, token, signal) : [item];
+      }
+    }));
+    signal.throwIfAborted();
+    return expanded.flat();
+  }, [folders, page, query, setMembers]);
   const lookup = (match: (item: AssetItem) => boolean) => {
     if (page?.generation === undefined) return undefined;
     for (const chunk of pages.cached(page.generation)) {
@@ -285,9 +334,10 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   useLayoutEffect(() => {
     if (!state.draft || state.working === 'submit' || !revision || state.draft.revision === revision || page?.revision !== revision) return;
     const controller = new AbortController();
-    void selection.reconcile(revision, firstByPath, page.total > page.items.length, query, controller.signal);
+    void selection.reconcile(revision, firstByPath, page.total > page.items.length || !!query.sets || !!folders, query, controller.signal,
+      query.sets || folders ? signal => resolveAll(revision, signal) : undefined);
     return () => controller.abort();
-  }, [selection, state.draft, state.working, revision, page, firstByPath, query]);
+  }, [selection, state.draft, state.working, revision, page, firstByPath, query, folders, resolveAll]);
   const open = useCallback((asset: AssetItem, set: SetRef | null, location: ActionLocation, release?: () => void, fromSet?: string) => {
     if (release || menuTrigger.current !== location.trigger) {
       menuRelease.current?.();
@@ -443,22 +493,10 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     setCursor(null);
     lastCursor.current = null;
     pendingFocus.current = null;
-    const offset = pendingSelection.current?.hash === hash ? pendingSelection.current.offset : 0;
-    if (scroller.current) scroller.current.scrollTop = offset;
-    showOffset(offset);
-  }, [filterKey, hash, showOffset]);
-  useLayoutEffect(() => {
-    if (pendingSelection.current?.hash !== hash || !revision || !page) return;
-    pendingSelection.current = null;
-    selection.enter(revision);
-  }, [hash, revision, page, selection]);
+    if (scroller.current) scroller.current.scrollTop = 0;
+    showOffset(0);
+  }, [filterKey, showOffset]);
   const selecting = state.draft !== null;
-  useLayoutEffect(() => {
-    const target = selecting ? 'exit' : 'entry';
-    if (selectionFocus.current !== target) return;
-    selectionFocus.current = null;
-    (selecting ? selectionExit : selectionEntry).current?.focus({ preventScroll: true });
-  }, [selecting]);
   const overscan = viewport / 2;
   const wallTop = scrolled.start - folderHeight;
   const windowTop = wallTop - overscan, windowBottom = wallTop + band + viewport + overscan;
@@ -519,6 +557,8 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
             chunk.revision !== shown.revision) throw new UserFacingError(t.assets.shared.theAssetListChangedSelectTheAreaAgain);
           return chunk.items;
         }, signal));
+      const result = selection.snapshot();
+      if (!result.draft?.paths.size && !result.working && !result.notice) selection.reset();
       if (cancelMarquee.current === cancel) { cancelMarquee.current = null; marquee.show(null); }
     });
     cancelMarquee.current = cancel;
@@ -533,13 +573,41 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   const reportedErrors = new Set<number>();
 
   const toggleAsset = useCallback((path: string, index: number, chunk: readonly AssetItem[], range: boolean) => {
+    if (!revision || page?.revision !== revision) return;
+    range = range && !query.sets;
+    selection.enter(revision);
     const anchor = selection.snapshot().draft?.anchor;
     if (range && anchor && !chunk.some(item => item.path === anchor)) {
       void selection.toggleRange(query, path);
     } else {
       selection.toggle(chunk, index % assetPageSize, range);
+      if (!selection.snapshot().draft?.paths.size && !selection.snapshot().working) selection.reset();
     }
-  }, [query, selection]);
+  }, [page?.revision, query, revision, selection]);
+  const toggleSet = useCallback((set: SetRef) => {
+    if (!revision || page?.revision !== revision) return;
+    void selection.selectMembers(revision, signal => setMembers(set, revision, signal), true);
+  }, [page?.revision, revision, selection, setMembers]);
+  const toggleFolder = (node: TaxNode) => {
+    if (!revision || page?.revision !== revision) return;
+    void selection.selectMembers(revision, async signal => {
+      const items = await api.collectAssetSelection({ ...query, category: [node.id], descendants: true, sets: undefined }, signal);
+      signal.throwIfAborted();
+      folderMembers.current.set(node.id, items.map(item => item.path));
+      return items;
+    }, true);
+  };
+  const folderPicked = (node: TaxNode): boolean | 'mixed' => {
+    const paths = state.draft?.paths ?? noPaths;
+    const known = folderMembers.current.get(node.id);
+    if (known) return memberSelection(paths, known);
+    const count = state.draft ? selection.selectedItems(state.draft).filter(item => categoryMatches(item.category, node.id)).length : 0;
+    return !count ? false : count === node.count ? true : 'mixed';
+  };
+  const collectAll = () => {
+    if (!revision || page?.revision !== revision) return;
+    void selection.selectMembers(revision, signal => resolveAll(revision, signal));
+  };
   const assetDrag = useCallback((asset: AssetItem): AssetDragPayload => {
     const { draft } = selection.snapshot();
     if (draft?.paths.has(asset.path)) return { kind: 'assets', fromSelection: true, ...buildMovePayload({
@@ -550,11 +618,11 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     }) };
   }, [selection]);
   const actions = useMemo<TileActions>(() => ({
-    assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset,
-  }), [assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset]);
+    assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset, toggleSet,
+  }), [assetUrl, rememberOrigin, open, assetDrag, startDrag, toggleAsset, toggleSet]);
   const writable = readonlyReason === null;
   const assetDragging = drag?.kind === 'assets' ? drag : null;
-  const usable = (index: number) => index < plates && (index < assetCount || !state.draft);
+  const usable = (index: number) => index < plates;
   function reveal(index: number) {
     const host = scroller.current, root = wall.current, cell = wallShape.cells[index];
     if (!host || !root || !cell) return;
@@ -642,7 +710,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       return;
     }
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
-    if (!cell || !target.closest('.plate-link, .plate-actions')) return;
+    if (!cell || !target.closest('.plate-link, .plate-actions, .plate-select')) return;
     const from = Number(cell.dataset.index);
     if (wallMoves[event.key]) {
       if (event.shiftKey) return;
@@ -652,52 +720,51 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       return;
     }
     if (!target.matches('.plate-link')) return;
-    if (event.key === ' ' && !event.shiftKey && !state.draft && target instanceof HTMLAnchorElement &&
+    if (event.key === ' ' && !event.shiftKey && target instanceof HTMLAnchorElement &&
       target.matches('[data-plate-path], [data-set-plate]')) {
       event.preventDefault();
       if (!event.repeat) target.click();
-    } else if (!event.repeat && event.key.toLowerCase() === 'x' && !query.sets && !planned && !state.working) {
+    } else if (!event.repeat && event.key.toLowerCase() === 'x' && !planned && !state.working && !revalidating) {
       const asset = from < assetCount ? assetWindow.get(from) : undefined;
       const chunk = assetWindow.items(from);
-      if (!asset || !chunk || (!state.draft && !revision)) return;
+      if (!asset || (!asset.set && !chunk) || !revision || page?.revision !== revision) return;
       event.preventDefault();
-      if (!state.draft) selection.enter(revision);
-      toggleAsset(asset.path, from, chunk, event.shiftKey);
-      pendingFocus.current = from;
+      if (query.sets && asset.set) toggleSet(asset.set);
+      else if (chunk) toggleAsset(asset.path, from, chunk, event.shiftKey);
     }
   }
-  function toggleSelection() {
-    if (state.draft) {
-      selectionFocus.current = 'entry';
+  const selectionLocked = !!state.working || revalidating || !revision || page?.revision !== revision;
+  const hasMedia = !!page?.total || !!folders && (folders.unsorted > 0 || folders.nodes.some(node => node.count > 0));
+  const escapeBlocked = useRef(false);
+  escapeBlocked.current = !!selected || !!contextMenu || !!backgroundMenu;
+  useLayoutEffect(() => {
+    const clear = (event: globalThis.KeyboardEvent) => {
+      const snapshot = selection.snapshot();
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !snapshot.draft || snapshot.working === 'submit' ||
+        escapeBlocked.current || cancelMarquee.current && consumed.current ||
+        document.querySelector('dialog[open], [popover]:popover-open:not(.hover-preview)')) return;
+      event.preventDefault();
       selection.reset();
-    } else {
-      selectionFocus.current = 'exit';
-      if (query.sets) {
-        const offset = scroller.current?.scrollTop ?? 0;
-        pendingSelection.current = { hash: onSelectFiles(), offset };
-      } else selection.enter(revision);
-    }
-  }
-  const selectionLocked = !!state.working || (!state.draft && (!revision || !page?.total));
+    };
+    window.addEventListener('keydown', clear, true);
+    return () => window.removeEventListener('keydown', clear, true);
+  }, [selection]);
   useCommandSection({
     title: t.assets.wall.gallery,
     shortcuts: plates ? [
       { keys: ['←', '↑', '→', '↓'], label: t.assets.wall.moveBetweenCards },
       { keys: ['Home', 'End'], label: t.assets.wall.jumpToTheFirstOrLastCard },
       { keys: ['Page Up', 'Page Down'], label: t.assets.wall.moveUpOrDownAboutOnePage },
-      ...state.draft ? [
-        { keys: ['Space', 'X'], label: t.assets.wall.selectOrDeselectThisAsset },
-        { keys: ['Shift+Space', 'Shift+X'], label: t.assets.wall.selectTheRangeUpToThisAsset },
-      ] : [
-        { keys: ['Enter'], label: planned ? t.assets.wall.openRequest : t.assets.wall.openReview },
-        ...planned ? [] : [{ keys: ['Space'], label: t.assets.wall.openReview }],
-        ...!query.sets && !planned && revision ? [{ keys: ['X'], label: t.assets.wall.selectThisAssetToStartSelecting }] : [],
-        ...writable ? [{ keys: ['M'], label: t.assets.wall.moveToCategory }] : [],
+      { keys: ['Enter'], label: planned ? t.assets.wall.openRequest : t.assets.wall.openReview },
+      ...planned ? [] : [
+        { keys: ['Space'], label: t.assets.wall.openReview },
+        { keys: ['X'], label: t.assets.wall.selectOrDeselectThisAsset },
+        ...!query.sets ? [{ keys: ['Shift+X'], label: t.assets.wall.selectTheRangeUpToThisAsset }] : [],
       ],
+      ...writable ? [{ keys: ['M'], label: t.assets.wall.moveToCategory }] : [],
       { keys: ['Shift+F10'], label: t.assets.wall.openActionsMenu },
     ] : [],
-    commands: planned || selectionLocked ? [] : [{ label: state.draft ? t.assets.wall.finishSelecting : query.sets ? t.assets.wall.selectIndividualFiles : t.assets.wall.selectAssets,
-      run: toggleSelection, frequent: true }],
+    commands: planned || selectionLocked || !hasMedia ? [] : [{ label: t.assets.selection.selectAllResults, run: collectAll, frequent: true }],
   }, sectionLevel.page);
 
   const batch = useMemo<ActionTarget | null>(() => {
@@ -736,30 +803,21 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
   }
 
   const backgroundActions = [
-    ...!planned && !selectionLocked ? [{
-      id: selecting ? 'finish-selecting' : 'select',
-      label: selecting ? t.assets.wall.finishSelecting : query.sets ? t.assets.wall.selectIndividualFiles : t.assets.wall.selectAssets,
-      onSelect: toggleSelection,
-    }] : [],
-    ...!planned && !query.sets && !!page?.total && !state.working && !revalidating && !!revision ? [{
-      id: 'select-all', label: t.assets.selection.selectAllResults, onSelect: () => {
-        if (!selection.snapshot().draft) { selectionFocus.current = 'exit'; selection.enter(revision); }
-        void selection.collect(query);
-      },
+    ...!planned && !selectionLocked && hasMedia ? [{
+      id: 'select-all', label: t.assets.selection.selectAllResults, onSelect: collectAll,
     }] : [],
     ...tagClearHref ? [{ id: 'clear-tag-filter', label: t.assets.wall.clearTagFilter, onSelect: () => { window.location.hash = tagClearHref; } }] : [],
   ];
   if (!backgroundActions.length) backgroundActions.push({ id: 'browse-project', label: t.assets.wall.browseProjectStructure,
     onSelect: () => { window.location.hash = href('tree'); } });
 
-  const hoverEnabled = !drag && !state.draft && !contextMenu && !backgroundMenu && !selected;
+  const hoverEnabled = !drag && !contextMenu && !backgroundMenu && !selected;
   return <div className="wall-host" onContextMenu={backgroundContext} onPointerDown={startMarquee} onClickCapture={event => {
     if (consumed.current && event.detail) { consumed.current = false; event.preventDefault(); event.stopPropagation(); }
   }}>
     <div className="wall-caption" role="group" aria-label={t.assets.wall.galleryToolbar}>{tools}
-      {!planned && !selecting && <button ref={selectionEntry} type="button" className="button quiet selection-toggle" data-selection="enter"
-        title={query.sets ? t.assets.wall.expandAssetSetsAndSelectIndividualFiles : undefined} disabled={selectionLocked} onClick={toggleSelection}>
-        <ListChecks size={16} aria-hidden="true" />{t.common.select}</button>}
+      {!planned && !selecting && <button type="button" className="button quiet" data-selection="all"
+        disabled={selectionLocked || !hasMedia} onClick={collectAll}>{t.assets.selection.selectAllResults}</button>}
     </div>
     {popovers}
     {contextMenu && (!contextMenu.draft || state.draft === contextMenu.draft) && renderActions(contextMenu.target, contextMenu)}
@@ -768,6 +826,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     <GalleryScroller scroller={scroller}>
       <div className="gallery-folder-region" ref={folderRegion}>
         {folders && <GalleryFolders key={filterKey} {...folders} drag={drag} query={query} hoverEnabled={hoverEnabled}
+          selection={{ active: selecting, disabled: selectionLocked, picked: folderPicked, toggle: toggleFolder }}
           memberHref={assetUrl} rememberOrigin={rememberOrigin} openAsset={(item, location, release) => open(item, null, location, release)} />}
       </div>
       {!page && (resource.state === 'error' ? <Failure error={resource.error} retry={retry} /> : <Skeleton variant="cards" count={8} label={t.assets.wall.loadingAssets} />)}
@@ -793,11 +852,11 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
             plate = <GalleryTile asset={asset} set={set} stamp={stamp?.path === asset.path ? stamp : null} reviewFields={reviewFields}
               current={current} writable={writable} marquee={marquee} cell={cell}
               dragging={!!(set ? assetDragging?.sets.includes(set.id) : assetDragging?.paths.includes(asset.path))}
-              index={i} chunk={state.draft ? assetWindow.items(i) : undefined} picked={!!state.draft?.paths.has(asset.path)}
-              disabled={!!state.working || revalidating} tabbable={shownCursor === i} hoverEnabled={hoverEnabled} actions={actions} />;
+              index={i} chunk={assetWindow.items(i)} paths={state.draft?.paths ?? noPaths} revision={revision} selecting={selecting}
+              disabled={selectionLocked} tabbable={shownCursor === i} hoverEnabled={hoverEnabled} actions={actions} />;
           } else if (plan) {
             current = selected === (plan.fulfilled ? plan.target_path : plan.id);
-            plate = <PlannedPlate key={plan.id} plan={plan} label={planLabel} selecting={!!state.draft} tabbable={shownCursor === i} navigation={{ rememberOrigin,
+            plate = <PlannedPlate key={plan.id} plan={plan} label={planLabel} tabbable={shownCursor === i} navigation={{ rememberOrigin,
               href: plan.fulfilled ? (plannedKind(plan.target_path) ? assetUrl(plan.target_path) : href('tree', { path: plan.target_path })) : planUrl(plan.id),
               current }} />;
           } else {
@@ -829,9 +888,7 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
       </SlidingSelection>
       <div className="wall-marquee" aria-hidden="true" ref={marqueeFrame} />
     </GalleryScroller>
-    {!planned && <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={!!page?.total} actions={batch && renderActions(batch)}
-      collect={() => void selection.collect(query)} clear={() => selection.clear()}
-      exit={<button ref={selectionExit} type="button" className="button quiet selection-toggle" data-selection="cancel"
-        disabled={selectionLocked} onClick={toggleSelection}>{t.assets.wall.finishSelecting}</button>} />}
+    {!planned && <SelectionBar state={state} readonlyReason={readonlyReason} hasMedia={hasMedia} actions={batch && renderActions(batch)}
+      collect={collectAll} clear={selection.reset} />}
   </div>;
 }

@@ -11,6 +11,7 @@ import type * as ApiModule from '../src/api';
 import type { Plugins as PluginsComponent } from '../src/features/settings/Plugins';
 import { settingsView } from '../src/features/settings/pluginPresentation';
 import type { ModelEditor as ModelEditorComponent } from '../src/features/settings/ModelEditor';
+import type { ModelSources as ModelSourcesComponent } from '../src/features/settings/ModelSources';
 import { Switch } from '../src/design/ui';
 import type { useModelOrder as useModelOrderHook } from '../src/features/settings/useModelOrder';
 import type { ProjectSwitcher as ProjectSwitcherComponent } from '../src/app/ProjectSwitcher';
@@ -42,6 +43,7 @@ const bridge = {
 let apiMod: typeof ApiModule;
 let Plugins: typeof PluginsComponent;
 let ModelEditor: typeof ModelEditorComponent;
+let ModelSources: typeof ModelSourcesComponent;
 let useModelOrder: typeof useModelOrderHook;
 let ProjectSwitcher: typeof ProjectSwitcherComponent;
 let createRoot: typeof CreateRoot;
@@ -76,6 +78,7 @@ before(async () => {
   apiMod = await import('../src/api');
   Plugins = (await import('../src/features/settings/Plugins')).Plugins;
   ModelEditor = (await import('../src/features/settings/ModelEditor')).ModelEditor;
+  ModelSources = (await import('../src/features/settings/ModelSources')).ModelSources;
   useModelOrder = (await import('../src/features/settings/useModelOrder')).useModelOrder;
   ProjectSwitcher = (await import('../src/app/ProjectSwitcher')).ProjectSwitcher;
 });
@@ -167,7 +170,7 @@ test('plugin cards show one detail below the inventory, skipping empty groups an
   const judge: PluginDetail = {
     id: 'reader', name: '閱讀器', description: '讀取文件', source: 'package', author: '測試', author_verified: false, source_url: null,
     version: '1', extensions: [{ point: 'judge', version: 1 }], permissions: [{ kind: 'read', target: '文件', purpose: '閱讀' }],
-    enabled: true, recommended: false, revision: '1', previous_version: null, last_result: null, programs: [],
+    permissions_approved: true, enabled: true, recommended: false, revision: '1', previous_version: null, last_result: null, programs: [],
   };
   const assistant: PluginDetail = { ...judge, id: 'assistant', name: '助理', extensions: [{ point: 'assistant', version: 1 }], permissions: [] };
   const list = { ...baseList, recommended_missing: [], installed: [judge, assistant], packs: packFixture().states() };
@@ -371,6 +374,181 @@ test('a pack that remains required after a concurrent change reports the problem
   await settle();
   assert.deepEqual(calls, [false, null]);
   assert.equal(toggle.closest('li')?.querySelector('[role="alert"]')?.textContent, '「基礎」仍由其他規則包使用。');
+});
+
+test('a manually typed program path applies on Enter and can be undone', async t => {
+  const program = { name: 'pandoc', purpose: '閱讀', path: null, custom: false, problem: '未找到' };
+  const plugin: PluginDetail = { id: 'reader', name: '閱讀器', description: '讀取', source: 'package', author: '作者',
+    author_verified: false, source_url: null, version: '1', extensions: [{ point: 'panel', version: 1 }],
+    permissions: [{ kind: 'exec', target: 'pandoc', purpose: '閱讀' }], permissions_approved: true, enabled: true,
+    recommended: false, revision: '1', previous_version: null, last_result: null, programs: [program] };
+  const paths: string[] = [], cleared: string[] = [];
+  t.mock.method(apiMod.api, 'setPluginProgram', async (_id, _name, input) => {
+    paths.push(input.path);
+    return { ...plugin, programs: [{ ...program, path: input.path, custom: true, problem: null }] };
+  });
+  t.mock.method(apiMod.api, 'clearPluginProgram', async (_id, name) => { cleared.push(name); return plugin; });
+  await render(createElement(Plugins, { view: 'plugins', list: { ...baseList, installed: [plugin], recommended_missing: [] }, readOnly: false, project: '專案', reload: () => {} }));
+  const choose = [...mount.querySelectorAll('button')].find(button => button.textContent?.includes('指定程式位置'))!;
+  await act(async () => { choose.click(); });
+  const input = mount.querySelector('dialog input') as unknown as HTMLInputElement;
+  assert.ok(input);
+  assert.equal(mount.querySelector('dialog button[type="submit"]'), null);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(input, '/usr/local/bin/pandoc');
+    input.dispatchEvent(new win.Event('input', { bubbles: true }));
+    input.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+  await settle();
+  assert.deepEqual(paths, ['/usr/local/bin/pandoc']);
+  assert.equal(mount.querySelector('dialog[open]'), null);
+  const undo = mount.querySelector('button[data-manage-undo]') as unknown as HTMLButtonElement;
+  assert.ok(undo);
+  await act(async () => { undo.click(); });
+  await settle();
+  assert.deepEqual(cleared, ['pandoc']);
+});
+
+test('a typed program path applies on blur without a submit button', async t => {
+  const program = { name: 'pandoc', purpose: '閱讀', path: null, custom: false, problem: '未找到' };
+  const plugin: PluginDetail = { id: 'reader', name: '閱讀器', description: '讀取', source: 'package', author: '作者',
+    author_verified: false, source_url: null, version: '1', extensions: [{ point: 'panel', version: 1 }],
+    permissions: [{ kind: 'exec', target: 'pandoc', purpose: '閱讀' }], permissions_approved: true, enabled: true,
+    recommended: false, revision: '1', previous_version: null, last_result: null, programs: [program] };
+  const paths: string[] = [];
+  t.mock.method(apiMod.api, 'setPluginProgram', async (_id, _name, input) => {
+    paths.push(input.path);
+    return { ...plugin, programs: [{ ...program, path: input.path, custom: true, problem: null }] };
+  });
+  await render(createElement(Plugins, { view: 'plugins', list: { ...baseList, installed: [plugin], recommended_missing: [] }, readOnly: false, project: '專案', reload: () => {} }));
+  await act(async () => { [...mount.querySelectorAll('button')].find(button => button.textContent?.includes('指定程式位置'))!.click(); });
+  const input = mount.querySelector('dialog input') as unknown as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(input, '/usr/local/bin/pandoc');
+    input.dispatchEvent(new win.Event('input', { bubbles: true }));
+    input.dispatchEvent(new win.FocusEvent('focusout', { bubbles: true }));
+  });
+  await settle();
+  assert.deepEqual(paths, ['/usr/local/bin/pandoc']);
+  assert.equal(mount.querySelector('dialog[open]'), null);
+  assert.ok(mount.querySelector('button[data-manage-undo]'));
+});
+
+const sourceConfig: JudgeToolConfig = {
+  model_order: [], key_status: 'configured',
+  sources: [{ id: 'openai', kind: 'openai', label: 'OpenAI', base: 'https://old.example/v1', key_status: 'configured', local: false }],
+  source_presets: [{ kind: 'openai', label: 'OpenAI', base: 'https://old.example/v1', key: 'required' }],
+};
+function SourceHarness() {
+  const [config, setConfig] = useState(sourceConfig);
+  return createElement(ModelSources, { tool: 'art', config, judgeModels: [], order: null, assistant: null, readOnly: false, changed: setConfig });
+}
+
+test('source fields save only validated changed values on blur and Enter without interrupting typing', async t => {
+  const updates: Array<{ base?: string; key?: string }> = [];
+  const gate = Promise.withResolvers<void>();
+  let current = structuredClone(sourceConfig);
+  t.mock.method(apiMod.judgeTools, 'sourceModels', async () => ({ status: 'complete', models: [] }));
+  t.mock.method(apiMod.judgeTools, 'updateSource', async (_tool, _source, update) => {
+    updates.push(update);
+    if (updates.length === 1) await gate.promise;
+    current = { ...current, sources: current.sources!.map(source => ({ ...source, ...(update.base ? { base: update.base } : {}) })) };
+    return current;
+  });
+  await render(createElement(SourceHarness));
+  const base = mount.querySelector('.settings-source-fields input[type="url"]') as unknown as HTMLInputElement;
+  const secret = mount.querySelector('.settings-source-fields input[type="password"]') as unknown as HTMLInputElement;
+  assert.equal(mount.querySelector('.settings-source-fields button'), null);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(base, 'not a url');
+    base.dispatchEvent(new win.Event('input', { bubbles: true }));
+    base.dispatchEvent(new win.FocusEvent('focusout', { bubbles: true }));
+  });
+  assert.deepEqual(updates, []);
+  assert.equal(base.getAttribute('aria-invalid'), 'true');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(base, 'https://new.example/v1');
+    base.dispatchEvent(new win.Event('input', { bubbles: true }));
+    base.dispatchEvent(new win.FocusEvent('focusout', { bubbles: true }));
+  });
+  await settle();
+  assert.deepEqual(updates, [{ base: 'https://new.example/v1' }]);
+  assert.match(base.parentElement!.textContent!, /儲存中/);
+  assert.equal(secret.disabled, false);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(secret, 'half');
+    secret.dispatchEvent(new win.Event('input', { bubbles: true }));
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(secret, 'complete-secret');
+    secret.dispatchEvent(new win.Event('input', { bubbles: true }));
+  });
+  assert.deepEqual(updates, [{ base: 'https://new.example/v1' }]);
+  await act(async () => {
+    secret.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    secret.dispatchEvent(new win.FocusEvent('focusout', { bubbles: true }));
+    gate.resolve();
+  });
+  await settle();
+  assert.deepEqual(updates, [{ base: 'https://new.example/v1' }, { key: 'complete-secret' }]);
+  assert.equal(secret.value, '');
+  assert.match(base.parentElement!.textContent!, /已儲存/);
+  assert.match(secret.parentElement!.textContent!, /已儲存/);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(secret, 'complete-secret');
+    secret.dispatchEvent(new win.Event('input', { bubbles: true }));
+    secret.dispatchEvent(new win.FocusEvent('focusout', { bubbles: true }));
+  });
+  await settle();
+  assert.equal(updates.length, 2);
+  assert.equal(secret.value, '');
+});
+
+test('the base URL also saves on Enter and the key also saves on blur', async t => {
+  const updates: Array<{ base?: string; key?: string }> = [];
+  let current = structuredClone(sourceConfig);
+  t.mock.method(apiMod.judgeTools, 'sourceModels', async () => ({ status: 'complete', models: [] }));
+  t.mock.method(apiMod.judgeTools, 'updateSource', async (_tool, _source, update) => {
+    updates.push(update);
+    current = { ...current, sources: current.sources!.map(source => ({ ...source, ...(update.base ? { base: update.base } : {}) })) };
+    return current;
+  });
+  await render(createElement(SourceHarness));
+  const base = mount.querySelector('.settings-source-fields input[type="url"]') as unknown as HTMLInputElement;
+  const secret = mount.querySelector('.settings-source-fields input[type="password"]') as unknown as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(base, 'https://new.example/v1');
+    base.dispatchEvent(new win.Event('input', { bubbles: true }));
+    base.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+  await settle();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(secret, 'new-secret');
+    secret.dispatchEvent(new win.Event('input', { bubbles: true }));
+    secret.dispatchEvent(new win.FocusEvent('focusout', { bubbles: true }));
+  });
+  await settle();
+  assert.deepEqual(updates, [{ base: 'https://new.example/v1' }, { key: 'new-secret' }]);
+});
+
+test('source save failures remain inline and retry on a later blur', async t => {
+  let attempts = 0;
+  t.mock.method(apiMod.judgeTools, 'sourceModels', async () => ({ status: 'complete', models: [] }));
+  t.mock.method(apiMod.judgeTools, 'updateSource', async (_tool, _source, update) => {
+    if (++attempts === 1) throw new Error('儲存失敗');
+    return { ...sourceConfig, sources: sourceConfig.sources!.map(source => ({ ...source, base: update.base! })) };
+  });
+  await render(createElement(SourceHarness));
+  const base = mount.querySelector('.settings-source-fields input[type="url"]') as unknown as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(base, 'https://new.example/v1');
+    base.dispatchEvent(new win.Event('input', { bubbles: true }));
+    base.dispatchEvent(new win.FocusEvent('focusout', { bubbles: true }));
+  });
+  await settle();
+  assert.match(base.parentElement!.textContent!, /儲存失敗/);
+  await act(async () => { base.dispatchEvent(new win.FocusEvent('focusout', { bubbles: true })); });
+  await settle();
+  assert.equal(attempts, 2);
+  assert.match(base.parentElement!.textContent!, /已儲存/);
 });
 
 const models: JudgeModel[] = [{ id: 'one', label: '第一模型', api: '本機', is_free: true, modalities: ['image'], note: null }];

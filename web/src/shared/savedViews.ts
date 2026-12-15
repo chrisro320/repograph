@@ -28,14 +28,13 @@ export interface SavedViewLabels {
 }
 
 const keys = {
-  assets: ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'suggestion', 'ref', 'cleanup', 'sort', 'orphan', 'sets', 'archived', 'descendants'],
+  assets: ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'suggestion', 'ref', 'sort', 'orphan', 'sets', 'archived', 'descendants'],
   docs: ['maturity', 'shelf'],
 } as const;
-const lists = { kind: true, zone: true, status: true, category: true, tag: true, ref: true, cleanup: true };
+const lists = { kind: true, zone: true, status: true, category: true, tag: true, ref: true };
 const statuses = { planned: planningLabel, unreviewed: t.shared.general.statuses.unreviewed, in_review: t.shared.general.statuses.in_review, draft: t.shared.general.statuses.draft, approved: t.shared.general.statuses.approved, rejected: t.shared.general.statuses.rejected, archived: t.shared.general.statuses.archived } as const;
 const kinds = { image: t.shared.general.image, model: t.shared.savedViews.threeDModel, video: t.shared.general.video, audio: t.shared.general.audio } as const;
 const refs = { referenced: t.shared.savedViews.used, orphan: t.shared.savedViews.orphanAsset, duplicate: t.shared.savedViews.duplicateAsset } as const;
-const cleanups = { any: t.shared.savedViews.anyCleanupMarker, to_clean: t.shared.savedViews.toClean, to_archive: t.shared.savedViews.toArchive } as const;
 const sorts = { '-mtime': t.shared.savedViews.recentlyModified, mtime: t.shared.savedViews.earliestModified, path: t.shared.savedViews.pathAscending, '-path': t.shared.savedViews.pathDescending, '-size': t.shared.savedViews.sizeDescending, size: t.shared.savedViews.sizeAscending, '-inbound': t.shared.savedViews.refsDescending, inbound: t.shared.savedViews.refsAscending } as const;
 const visibleStatuses = (Object.keys(statuses) as Array<keyof typeof statuses>).filter(status => status !== 'archived');
 const visibleFileStatuses = visibleStatuses.filter(status => status !== 'planned');
@@ -55,7 +54,6 @@ export function normalizeSavedParams(target: SavedViewTarget, params: Params): S
       if (key === 'kind') items = items.filter(part => known(part, kinds));
       if (key === 'status') items = items.filter(part => known(part, statuses));
       if (key === 'ref') items = items.filter(part => known(part, refs));
-      if (key === 'cleanup') items = items.filter(part => known(part, cleanups));
       value = [...new Set(items)].sort().join(',');
     }
     if (key === 'sort' && (value === '-mtime' || !known(value, sorts))) continue;
@@ -73,7 +71,7 @@ export function hasSavableFilters(target: SavedViewTarget, params: Params) {
   return Object.keys(normalizeSavedParams(target, params)).length > 0;
 }
 
-export const savedViewHref = (view: SavedView) => href(view.target, { ...view.params, view: view.id });
+export const savedViewHref = (view: SavedView) => href(view.target, { ...normalizeSavedParams(view.target, view.params), view: view.id });
 
 export function findMatchingSavedView(views: readonly SavedView[], target: SavedViewTarget, params: Params) {
   const key = JSON.stringify(normalizeSavedParams(target, params));
@@ -93,7 +91,7 @@ function conditions(target: SavedViewTarget, input: Params, labels: SavedViewLab
     p.suggestion ? t.shared.savedViews.suggestedCategory(category(p.suggestion)) : p.suggested && t.shared.savedViews.suggestionsToReview,
     from(p.kind, kinds), p.zone && named(p.zone, labels.zone ?? (id => id)),
     p.tag && named(p.tag, id => `#${labels.tag?.(id) ?? id}`), from(p.ref, refs),
-    p.orphan && from(p.orphan, orphanLabels), from(p.cleanup, cleanups), p.q && t.shared.savedViews.searchQuery(p.q),
+    p.orphan && from(p.orphan, orphanLabels), p.q && t.shared.savedViews.searchQuery(p.q),
     p.archived && t.shared.savedViews.includeArchived, p.sets && t.shared.savedViews.expandIndividualFiles, p.sort && from(p.sort, sorts)].filter(Boolean);
 }
 
@@ -118,7 +116,7 @@ export function assetQueryFromSavedParams(params: Params, planning = true): Asse
     status: status.length || p.archived ? status : planning ? visibleStatuses : visibleFileStatuses,
     category: split(p.category), descendants: p.descendants === '0' ? false : undefined,
     tag: split(p.tag), suggested: p.suggested ? true : undefined, suggestion: p.suggestion,
-    ref: split(p.ref).filter(value => known(value, refs)), cleanup: split(p.cleanup).filter(value => known(value, cleanups)),
+    ref: split(p.ref).filter(value => known(value, refs)),
     sort: p.sort && known(p.sort, sorts) ? p.sort : '-mtime', sets: p.sets === 'files' ? undefined : 'collapse', include_noise: false,
   };
 }
@@ -132,7 +130,7 @@ const extensions = {
 
 export function includesSavedPlans(query: AssetQuery) {
   return (!query.status?.length || query.status.some(status => status !== 'unreviewed')) &&
-    !query.ref?.length && !query.cleanup?.length && !query.tag?.length && !query.suggested && !query.suggestion;
+    !query.ref?.length && !query.tag?.length && !query.suggested && !query.suggestion;
 }
 
 export function countMatchingPlans(items: readonly PlannedItem[], query: AssetQuery, zones: readonly ZoneSummary[]) {
@@ -283,9 +281,9 @@ function validatedViews(raw: unknown): readonly SavedView[] {
         !bounded(created_at, 128) || (target !== 'assets' && target !== 'docs') || !plain(params)) return empty;
     const pairs = Object.entries(params);
     const allow: readonly string[] = keys[target];
-    if (pairs.some(([key, value]) => !allow.includes(key) || !bounded(value, 1024))) return empty;
+    if (pairs.some(([key, value]) => (!allow.includes(key) && !(target === 'assets' && key === 'cleanup')) || !bounded(value, 1024))) return empty;
     ids.add(id);
-    views.push({ id, name: name.trim(), target, params: Object.fromEntries(pairs) as SavedView['params'], created_at });
+    views.push({ id, name: name.trim(), target, params: Object.fromEntries(pairs.filter(([key]) => key !== 'cleanup')) as SavedView['params'], created_at });
   }
   return size(JSON.stringify(views)) <= maxSize ? views : empty;
 }

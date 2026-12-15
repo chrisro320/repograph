@@ -66,6 +66,12 @@ button.access-tag:not(:disabled):hover { color: var(--ink); background: color-mi
 .folder-row:hover:not(:disabled) { background: var(--wash); }
 .folder-row:disabled { color: var(--muted); cursor: default; }
 .folder-row > svg { flex: none; color: var(--subtle); }
+.folder-entry { display: flex; min-inline-size: 0; }
+.folder-open { flex: 1; }
+.folder-open > span { overflow: hidden; text-overflow: ellipsis; }
+.folder-browse { display: grid; place-items: center; flex: none; inline-size: 32px; padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--subtle); cursor: pointer; }
+.folder-browse:hover:not(:disabled) { background: var(--wash); color: var(--ink); }
+.folder-browse:disabled { opacity: .5; cursor: default; }
 .add-project-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) var(--drawer); align-items: start; min-inline-size: 0; min-block-size: calc(100dvh - var(--header-height)); }
 .screen-slot { display: contents; }

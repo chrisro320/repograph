@@ -30,6 +30,11 @@ export function extendPathSelection(selection: PathSelection, members: readonly 
   return { paths, anchor: null };
 }
 
+export function memberSelection(paths: ReadonlySet<string>, members: readonly string[]): boolean | 'mixed' {
+  const count = members.reduce((total, path) => total + Number(paths.has(path)), 0);
+  return count === 0 ? false : count === members.length ? true : 'mixed';
+}
+
 
 interface Draft extends PathSelection { route: string; revision: string }
 type Operation = 'collect' | 'submit';
@@ -83,7 +88,8 @@ export class GallerySelection {
     this.end(stale);
     return null;
   }
-  async reconcile(revision: string, visible: ReadonlyMap<string, SelectedItem>, partial: boolean, query: AssetQuery, signal: AbortSignal) {
+  async reconcile(revision: string, visible: ReadonlyMap<string, SelectedItem>, partial: boolean, query: AssetQuery, signal: AbortSignal,
+    resolve?: (signal: AbortSignal) => Promise<readonly SelectedItem[]>) {
     const draft = this.currentDraft();
     if (!draft || revision === draft.revision || this.state.working === 'submit') return;
     if (this.collection) {
@@ -94,7 +100,7 @@ export class GallerySelection {
     let matches = visible;
     if (partial && [...draft.paths].some(path => !visible.has(path))) {
       try {
-        matches = new Map((await this.client.collectAssetSelection(query, signal)).map(item => [item.path, item]));
+        matches = new Map((await (resolve ? resolve(signal) : this.client.collectAssetSelection(query, signal))).map(item => [item.path, item]));
       } catch (error) {
         if (!signal.aborted && this.currentDraft() === draft) this.failed(error, draft);
         return;
@@ -123,6 +129,34 @@ export class GallerySelection {
     else if (!range) this.facts.set(item.path, item);
     else for (const row of ordered) if (picked.paths.has(row.path)) this.facts.set(row.path, row);
     this.set({ ...idle, draft: { ...draft, ...picked } });
+  }
+  async selectMembers(revision: string, resolve: (signal: AbortSignal) => Promise<readonly SelectedItem[]>, toggle = false) {
+    this.enter(revision);
+    const draft = this.writeDraft(revision);
+    if (!draft) return;
+    const controller = this.collection = new AbortController();
+    const pending: SelectionState = { draft, working: 'collect', notice: null };
+    this.set(pending);
+    try {
+      const items = await resolve(controller.signal);
+      if (this.state !== pending || !this.currentDraft()) return;
+      const paths = toggle ? new Set(draft.paths) : new Set<string>();
+      if (!toggle) this.facts.clear();
+      const remove = toggle && items.length > 0 && items.every(item => paths.has(item.path));
+      for (const item of items) {
+        if (remove) { paths.delete(item.path); this.facts.delete(item.path); }
+        else { paths.add(item.path); this.facts.set(item.path, item); }
+      }
+      if (!paths.size) this.end();
+      else this.set({ ...idle, draft: { ...draft, paths, anchor: null } });
+    } catch (error) {
+      if (this.state === pending && this.currentDraft()) {
+        if (error instanceof RequestError && error.status === 409) this.end(stale);
+        else this.set({ draft: draft.paths.size ? draft : null, working: null, notice: { kind: 'marquee', text: errorMessage(error) } });
+      }
+    } finally {
+      if (this.collection === controller) this.collection = null;
+    }
   }
   async selectArea(revision: string, add: boolean, resolve: (signal: AbortSignal) => Promise<readonly SelectedItem[]>) {
     this.enter(revision);

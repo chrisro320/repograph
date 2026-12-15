@@ -65,7 +65,7 @@ export interface SetReviewPanelProps {
   id: string; writable: boolean; moveShortcutBlocked?: boolean; blockedReason?: string;
   categories: CategoryIndex; activePath?: string;
   openPreview: (path: string) => void;
-  memberUrl: (path: string) => string; onClose: () => void; findNext?: () => Promise<(() => void) | null>; noNext?: () => void;
+  memberUrl: (path: string) => string; onClose: () => void; onDiscard?: () => void; findNext?: () => Promise<(() => void) | null>; noNext?: () => void;
   onManageAction: (notice: ManageNotice) => void;
   settle?: (write: () => Promise<ManageNotice>) => void;
   embedded?: boolean; onBusy?: (busy: boolean) => void;

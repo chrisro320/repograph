@@ -36,7 +36,7 @@ export function ReviewFeedback({ editor, reviewFields, discard, continues, retry
   if (notice?.kind === 'saving') return <p className="review-feedback" role="status">{t.review.savingAction(actionName(notice.action))}</p>;
   if (notice?.kind === 'readonly') return <div className="review-feedback review-warning" role="alert" ref={box} tabIndex={-1}>
     <p>{notice.error} {t.review.draftRetained}</p>
-    {retry && <Button data-review="retry" onClick={retry}>{t.review.retrySavingDetails}</Button>}
+    <Button data-review="retry" onClick={retry ?? (() => void editor.save(notice.action))}>{t.review.retrySavingDetails}</Button>
     {discardAction}
   </div>;
   if (conflict && copy) {
@@ -73,8 +73,7 @@ export function ReviewFeedback({ editor, reviewFields, discard, continues, retry
     {discardAction}
   </div>;
   if (notice?.kind === 'reviewed') return <div className="review-feedback" role="status">
-    <p>{t.review.latestCatalogConfirmed}{notice.action && t.review.actionNotApplied(actionName(notice.action))}</p>
-    {retry && <Button onClick={retry}>{continues ? t.review.saveAndContinue : t.review.saveDetails}</Button>}
+    <p>{t.review.latestCatalogConfirmed}{notice.action && notice.action !== 'fields' && t.review.actionNotApplied(actionName(notice.action))}</p>
     {discardAction}
   </div>;
   if (notice?.kind === 'saved') return <p className="review-feedback review-success" role="status" data-review="saved">

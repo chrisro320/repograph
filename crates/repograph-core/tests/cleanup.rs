@@ -198,6 +198,48 @@ fn restored_set_member_keeps_its_cover_role_and_basket_despite_an_identical_copy
 }
 
 #[test]
+fn cleanup_discard_deduplicates_shared_and_explicitly_selected_sidecars() {
+    for include_sidecar in [false, true] {
+        for reverse in [false, true] {
+            let f = Fixture::new();
+            fs::write(f.root().join("repograph.toml"), "[cleanup]\nsidecars=['{stem}.jpg']\n").unwrap();
+            for path in ["lab/a.png", "lab/a.webp", "lab/a.jpg"] {
+                f.asset(path, path);
+            }
+            let mut paths = vec!["lab/a.png".to_owned(), "lab/a.webp".to_owned()];
+            if include_sidecar {
+                paths.push("lab/a.jpg".into());
+            }
+            if reverse {
+                paths.reverse();
+            }
+            let discarded = cleanup::discard(
+                f.root(),
+                f.cfg(),
+                &f.store(),
+                DiscardInput { paths: paths.clone(), reason: None },
+            ).unwrap();
+            assert!(discarded.skipped.is_empty());
+            let batch = discarded.batch.unwrap();
+            assert_eq!(batch.items.len(), paths.len());
+            assert_eq!(batch.bytes, ["lab/a.png", "lab/a.webp", "lab/a.jpg"].iter().map(|p| p.len() as u64).sum::<u64>());
+            assert_eq!(
+                batch.items.iter().flat_map(|item| item.sidecars.iter()).filter(|path| path.as_str() == "lab/a.jpg").count(),
+                usize::from(!include_sidecar),
+            );
+            for path in ["lab/a.png", "lab/a.webp", "lab/a.jpg"] {
+                assert!(!f.root().join(path).exists(), "{path}");
+            }
+            let restored = f.restore(&batch.id, None).unwrap();
+            assert!(restored.skipped.is_empty());
+            for path in ["lab/a.png", "lab/a.webp", "lab/a.jpg"] {
+                assert_eq!(fs::read_to_string(f.root().join(path)).unwrap(), path);
+            }
+        }
+    }
+}
+
+#[test]
 fn apply_rescans_and_skips_changed_protected_missing_and_not_in_basket() {
     let f = Fixture::new();
     let paths = ["lab/a.png", "lab/b.png", "lab/c.png", "lab/d.png"];
@@ -293,7 +335,8 @@ fn tracked_asset_sidecars_restore_and_purge_with_auditable_manifest() {
     assert_eq!(fs::read(f.store().path).unwrap(), catalog);
     let back = cleanup::list(f.root()).unwrap();
     assert_eq!(back.bytes, 0);
-    assert_eq!(back.batches[0].restored, ["lab/a.png"]);
+    assert!(back.batches.is_empty());
+    assert!(!f.root().join(".repograph/trash").join(&batch.id).exists());
     let batch = f.apply(confirm(f.plan())).unwrap().batch.unwrap();
     let trash = f.root().join(".repograph/trash").join(&batch.id);
     assert!(f.purge(&batch.id, "no").is_err() && trash.join("files/lab/a.png.uid").is_file());
@@ -450,7 +493,7 @@ fn multiple_hardlinked_basket_paths_survive_apply_and_restore() {
 }
 
 #[test]
-fn restores_and_purges_a_pre_transaction_engine_trash_manifest() {
+fn restores_a_pre_transaction_engine_trash_manifest_and_drops_the_emptied_batch() {
     use sha2::{Digest, Sha256};
     let f = Fixture::new();
     let id = "tr-20261201-184500-ab12";
@@ -468,7 +511,8 @@ fn restores_and_purges_a_pre_transaction_engine_trash_manifest() {
     assert_eq!(f.restore(id, Some(vec!["lab/a.png".into()])).unwrap().restored, ["lab/a.png"]);
     assert_eq!(fs::read(f.root().join("lab/a.png")).unwrap(), b"img");
     assert_eq!(fs::read(f.root().join("lab/a.png.uid")).unwrap(), b"uid");
-    assert_eq!(f.purge(id, id).unwrap(), id);
+    assert!(cleanup::list(f.root()).unwrap().batches.is_empty());
+    assert!(!f.root().join(&batch).exists());
 }
 
 #[test]

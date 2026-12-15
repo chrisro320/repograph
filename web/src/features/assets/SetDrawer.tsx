@@ -1,7 +1,7 @@
 import { t, number } from '../../i18n';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode, Ref } from 'react';
-import { Check, Expand, Layers3, ShoppingBasket } from 'lucide-react';
+import { Check, Expand, Layers3 } from 'lucide-react';
 import type { AssetItem, SetDetail, SetPatch, SetRole, SetSimilar } from '@contract';
 import { api } from '../../api';
 import { errorMessage, useMeta, useRead } from '../../api/hooks';
@@ -16,7 +16,6 @@ import { useReflow } from '../../shared/listMotion';
 import { SetIdentity } from '../../shared/SetIdentity';
 import { SetThumb } from '../../shared/SetThumb';
 import { markSharedMediaOrigin } from '../../shared/sharedMediaTransition';
-import { basketCount } from '../../shared/objectBasket';
 import type { ManageNotice } from '../../shared/manageNotice';
 import type { SetReviewPanelProps } from '../../shared/reviewNavigation';
 import { Failure } from '../../shared/ui';
@@ -43,7 +42,7 @@ export function SetDrawer(props: SetReviewPanelProps) {
     : <Panel label={t.assets.sets.assetSetReview} className="asset-review set-drawer">{content}</Panel>;
 }
 
-function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, categories, activePath, memberUrl, onClose, openPreview, findNext, noNext,
+function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, categories, activePath, memberUrl, onClose, onDiscard, openPreview, findNext, noNext,
   onManageAction, beforeWrite, settle, embedded, onBusy, set, layout, fallback }: SetReviewPanelProps & {
   set: SetDetail | null; layout: Ref<HTMLDivElement> | undefined; fallback: ReactNode;
 }) {
@@ -130,8 +129,9 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
     if (!document.querySelector('dialog[open]') && !focusInOverlay()) heading.current?.focus({ preventScroll: true });
     return () => { if (!focusInOverlay()) returnFocus(origin); };
   }, [embedded]);
-  const leavesQueue = (kind: ObjectChange, dissolves: boolean) => dissolves || (proposed && (kind === 'approve' || kind === 'move'));
+  const leavesQueue = (kind: ObjectChange, dissolves: boolean) => kind === 'discard' || dissolves || (proposed && (kind === 'approve' || kind === 'move'));
   async function afterChange(kind: ObjectChange, dissolves: boolean) {
+    if (kind === 'discard') return (await findNext?.().catch(() => null)) ?? onDiscard ?? onClose;
     if (leavesQueue(kind, dissolves)) return (await findNext?.()) ?? (dissolves ? onClose : noNext ?? onClose);
   }
   function detach(kind: ObjectChange, dissolves: boolean, write: () => Promise<ManageNotice>) {
@@ -140,6 +140,13 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
     return true;
   }
   async function afterMemberChange(kind: ObjectChange, dissolves: boolean, paths: ReadonlySet<string>) {
+    if (kind === 'discard' && set) {
+      if (set.items.every(item => paths.has(item.path))) return (await findNext?.().catch(() => null)) ?? onDiscard ?? onClose;
+      if (!activePath || !paths.has(activePath)) return;
+      const index = set.items.findIndex(item => item.path === activePath);
+      const next = [...set.items.slice(index + 1), ...set.items.slice(0, index)].find(item => !paths.has(item.path));
+      return next ? () => openPreview(next.path) : onDiscard ?? onClose;
+    }
     if (dissolves) return (await findNext?.()) ?? onClose;
     if (kind !== 'remove' || !set || !activePath || !paths.has(activePath)) return;
     const index = set.items.findIndex(item => item.path === activePath);
@@ -214,8 +221,7 @@ function SetDrawerContent({ writable, moveShortcutBlocked, blockedReason, catego
           <div>
             <p className="set-drawer-meta"><Layers3 size={16} aria-hidden="true" />{set.missing.length
               ? t.assets.sets.missingCounts(set.items.length, set.missing.length) : t.assets.sets.memberCount(set.members.length)}
-              <StatusDot label={proposed ? t.assets.sets.pendingApproval : t.assets.sets.approved} tone={proposed ? 'warm' : 'good'} />
-              {basketCount(set.items) > 0 && <span className="object-basket-count"><ShoppingBasket size={14} aria-hidden="true" />{t.assets.sets.basketCount(basketCount(set.items))}</span>}</p>
+              <StatusDot label={proposed ? t.assets.sets.pendingApproval : t.assets.sets.approved} tone={proposed ? 'warm' : 'good'} /></p>
             <SetIdentity set={set} categories={categories} />
           </div>
         </div>

@@ -101,7 +101,7 @@ test('v2 catalog workbench', async t => {
     const all = await client.collectAssetSuggestions({ suggestion: 'illustration', sets: 'collapse' }, new AbortController().signal);
     const targets = splitSuggestionBatch(all.items, true, 'illustration/key-art');
     const result = await applySuggestionBatch(client, targets, 'accept', all.revision);
-    assert.equal(result.error, undefined);
+    assert.equal(result.receipt.files, 1);
     assert.equal((await api.asset(crop)).suggestion, null);
     assert.equal((await api.asset(crop)).category, 'illustration/key-art');
     assert.equal((await api.asset(keyArt)).disagreement, true);

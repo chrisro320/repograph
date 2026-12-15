@@ -32,7 +32,7 @@ import { GalleryCategoryRail } from './GalleryTaxonomy';
 import { GalleryPath } from './GalleryFolders';
 import { densityLabels, useGalleryLayout } from './galleryLayout';
 import { galleryCardLinks, gallerySelectionClear, galleryUrl, navigateFilters, quickLookChanges, setChanges } from './galleryRoutes';
-import { activeFilters, cleanupOptions, filteredPlans, galleryFilterParams, galleryPageQuery, galleryStatusOptions, kindOptions, readQuery, refOptions, sortOptions } from './galleryQuery';
+import { activeFilters, filteredPlans, galleryFilterParams, galleryPageQuery, galleryStatusOptions, kindOptions, readQuery, refOptions, sortOptions } from './galleryQuery';
 import { onlyPlans } from './gallerySelection';
 import { SetCandidateReview } from './SetCandidateReview';
 import { SetDrawer } from './SetDrawer';
@@ -463,12 +463,12 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
     }
   }
   const zoneChoices = Object.fromEntries(zones.map(zone => [zone.id, zone.inferred ? `${zoneLabel(zone)}（${inferredZoneLabel}）` : zoneLabel(zone)]));
-  const filterLabels: Record<string, string> = { status: t.assets.gallery.review, kind: t.assets.gallery.type, zone: t.assets.gallery.zone, ref: t.assets.gallery.usage, cleanup: t.assets.gallery.organize, tag: t.assets.shared.tags, suggested: t.assets.shared.suggestionsToReview, suggestion: t.assets.shared.suggestedCategory, archived: t.assets.gallery.includesArchived };
+  const filterLabels: Record<string, string> = { status: t.assets.gallery.review, kind: t.assets.gallery.type, zone: t.assets.gallery.zone, ref: t.assets.gallery.usage, tag: t.assets.shared.tags, suggested: t.assets.shared.suggestionsToReview, suggestion: t.assets.shared.suggestedCategory, archived: t.assets.gallery.includesArchived };
   const statusOptions = useMemo(() => galleryStatusOptions(planning ? planLabel : null), [planning, planLabel]);
-  const filterChoices: Record<string, Record<string, string>> = { status: statusOptions, kind: kindOptions, zone: zoneChoices, ref: refOptions, cleanup: cleanupOptions,
+  const filterChoices: Record<string, Record<string, string>> = { status: statusOptions, kind: kindOptions, zone: zoneChoices, ref: refOptions,
     tag: Object.fromEntries(taxonomy?.tags.map(tag => [tag.id, tag.label]) ?? []) };
   const filterFields = filters.filter(key => key !== 'category' && (!plannedOnly || key !== 'status'));
-  const resetSearch = { q: null, kind: null, zone: null, status: plannedOnly ? 'planned' : null, tag: null, ref: null, cleanup: null, orphan: null, archived: null, suggested: null, suggestion: null, view: null };
+  const resetSearch = { q: null, kind: null, zone: null, status: plannedOnly ? 'planned' : null, tag: null, ref: null, orphan: null, archived: null, suggested: null, suggestion: null, view: null };
   const filterCount = filterFields.length + Number(showArchived);
   const unsorted = category ? 0 : taxonomy?.counts.assets.none ?? 0;
   const folders = !plannedOnly && !query.q && !filterCount && (branch.length || unsorted)
@@ -522,7 +522,6 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       <FilterSelect name="kind" label={t.assets.gallery.fileType} all={t.assets.gallery.anyFileType} value={query.kind?.join(',') ?? ''} choices={kindOptions} />
       <FilterSelect name="zone" label={t.assets.gallery.projectZone} all={t.assets.gallery.anyProjectZone} value={query.zone?.join(',') ?? ''} choices={zoneChoices} />
       <FilterSelect name="ref" label={t.assets.gallery.usage} all={t.assets.gallery.anyUsage} value={query.ref?.join(',') ?? ''} choices={refOptions} />
-      <FilterSelect name="cleanup" label={t.assets.gallery.cleanupTag} all={t.assets.gallery.anyCleanupTag} value={query.cleanup?.join(',') ?? ''} choices={cleanupOptions} />
       <label className="gallery-show-archived"><input type="checkbox" checked={showArchived} onChange={event => navigateFilters({ archived: event.target.checked ? '1' : null })} />{t.assets.gallery.includeArchived}</label>
       {taxonomy && <GalleryTags tags={taxonomy.tags} selected={query.tag} params={params} />}
       {filterCount > 0 && <div className="gallery-active-filters" aria-label={t.assets.gallery.currentFilters}>{[...filterFields, ...(showArchived ? ['archived'] : [])].map(key => {
@@ -592,18 +591,13 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       {taxonomyResult.resource.state === 'error' && <Failure error={taxonomyResult.resource.error} retry={taxonomyResult.retry} />}
       {showOrphans && report && report.state !== 'ready' && <HygieneJob progress={report.progress} />}
         <StackGallery session={writable ? stackDrag : undefined} notice={showNotice}>
-            <GalleryWall hash={hash} filterKey={filterKey} folders={folders} tools={tools} popovers={popovers} density={density} arrange={arrange} query={assetQuery} plans={plans} planLabel={planLabel}
+            <GalleryWall filterKey={filterKey} folders={folders} tools={tools} popovers={popovers} density={density} arrange={arrange} query={assetQuery} plans={plans} planLabel={planLabel}
               stamp={stamp} page={page} pages={pages}
               categories={categories} reviewFields={meta.review_fields}
               tagClearHref={query.tag?.length ? galleryUrl(params, { tag: null }) : null} medialess={medialess}
               revision={catalog?.revision ?? null} readonlyReason={access ? t.assets.gallery.catalogReadonly(access) : null}
               selected={setId || reviewPath || planId} assetUrl={assetUrl} planUrl={planUrl} rememberOrigin={rememberOrigin}
               onOpenSet={(id, snapshot) => navigateFilters(setChanges(id), false, snapshot)}
-              onSelectFiles={() => {
-                const changes = { ...gallerySelectionClear, sets: 'files' };
-                navigateFilters(changes, true);
-                return galleryUrl(params, changes);
-              }}
               drag={drag} clearSelectionSignal={clearSelectionSignal}
               startDrag={startDrag}
               onManageAction={showNotice} />

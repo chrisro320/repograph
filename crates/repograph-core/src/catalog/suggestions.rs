@@ -246,11 +246,48 @@ pub enum Reviewed {
         skipped: Vec<Skipped>,
     },
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum Decision {
     Accept,
     Dismiss,
 }
+#[derive(Deserialize)]
+pub struct SuggestionBatchInput {
+    pub action: Decision,
+    pub sets: Vec<String>,
+    pub paths: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct SuggestionBatchResult {
+    pub groups: usize,
+    pub files: usize,
+    pub skipped: Vec<Skipped>,
+}
+
+pub fn review_batch(repo: &Repo, c: &mut CatalogFile, input: &SuggestionBatchInput) -> Result<Edit<SuggestionBatchResult>> {
+    let mut seen = HashSet::new();
+    let mut groups = 0;
+    for id in &input.sets {
+        if !seen.insert(id) { continue; }
+        if !c.sets.get(id).is_some_and(|set| set.info.state == SetState::Proposed) {
+            return Err(crate::error::conflict(crate::tr!("server.message_180")));
+        }
+        match input.action {
+            Decision::Accept => { crate::sets::confirm(repo, c, id, &SetConfirmInput::default())?; }
+            Decision::Dismiss => { crate::sets::dissolve(c, id)?; }
+        }
+        groups += 1;
+    }
+    let reviewed = review(repo, c, Some(&input.paths), input.action, &Filter::default())?;
+    let (files, skipped) = match reviewed.item {
+        Reviewed::Accepted { accepted, skipped } => (accepted.len(), skipped),
+        Reviewed::Dismissed { dismissed, skipped } => (dismissed.len(), skipped),
+    };
+    Ok(Edit { changed: groups > 0 || reviewed.changed, item: SuggestionBatchResult { groups, files, skipped } })
+}
+
 #[derive(Default)]
 pub struct Filter {
     pub scope: Option<Scope>,

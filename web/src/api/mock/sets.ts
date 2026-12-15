@@ -3,10 +3,10 @@ import { similarSetSamples } from '../../../mock/scenarios';
 import { RequestError } from '../client';
 import type { Client } from '../client';
 import { assetItem } from './assetFacts';
-import { authorize, changed, entries, revision, trackMember } from './catalog';
+import { authorize, changed, entries, reviewSuggestions, revision, trackMember } from './catalog';
 import { equal, validateCategory } from './catalogEdits';
 import { assets, missing, nodes } from './files';
-import { hygieneState, waitForScan } from './jobs';
+import { hygieneState, requireWritable, waitForScan } from './jobs';
 import { replaceSet, roleOf, knownRole, setFacts, setOf, setSummary, sets } from './setFacts';
 import { registerUndoSource, runUndoable } from './undo';
 function invalid(message: string): never { throw new RequestError(400, 'bad_request', message); }
@@ -61,11 +61,11 @@ async function membershipKey(paths: string[]) {
 }
 
 const warmedSimilar = new Set<string>();
-export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder' | 'setCandidates' | 'createSet' | 'setCandidateDismissal' | 'stackSet' | 'patchSet' | 'confirmSet' | 'deleteSet'> = {
+export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder' | 'setCandidates' | 'createSet' | 'setCandidateDismissal' | 'stackSet' | 'patchSet' | 'confirmSet' | 'deleteSet' | 'decideSuggestionBatch'> = {
   sets: async ({ state, q } = {}, signal) => {
     await waitForScan(signal);
     const needle = q?.trim().toLowerCase();
-    const items = [...sets.values()].filter(set => (!state || set.state === state) && (!needle || set.title.toLowerCase().includes(needle)))
+    const items = [...sets.values()].filter(set => set.members.some(path => nodes.has(path)) && (!state || set.state === state) && (!needle || set.title.toLowerCase().includes(needle)))
       .sort((a, b) => a.title.localeCompare(b.title)).map(set => {
         const { cover, kinds } = setFacts(set);
         return setSummary(set, cover, kinds);
@@ -248,6 +248,33 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
       replaceSet(id, null);
       dismissedMemberships.add(key);
       return { revision: changed() };
+    });
+  },
+  decideSuggestionBatch: async (input, match) => {
+    requireWritable();
+    const selected = [...new Set(input.sets)].map(id => {
+      const set = sets.get(id);
+      if (!set || set.state !== 'proposed') throw new RequestError(409, 'conflict', '素材組提案已變更。');
+      if (input.action === 'accept') validateCategory('assets', set.category);
+      return set;
+    });
+    const keys = input.action === 'dismiss' ? await Promise.all(selected.map(set => membershipKey(set.members))) : [];
+    const failure = authorize(match);
+    if (failure) return failure;
+    return runUndoable(() => {
+      const now = new Date().toISOString();
+      for (const [index, set] of selected.entries()) {
+        if (input.action === 'accept') {
+          for (const path of set.members) trackMember(path, true, now);
+          replaceSet(set.id, { ...set, state: 'confirmed', updated_at: now });
+        } else {
+          replaceSet(set.id, null);
+          dismissedMemberships.add(keys[index]);
+        }
+      }
+      const { updated, skipped, revision: fileRevision } = reviewSuggestions(input.paths, input.action);
+      return { revision: updated.length ? fileRevision : selected.length ? changed() : fileRevision,
+        item: { groups: selected.length, files: updated.length, skipped } };
     });
   },
 };

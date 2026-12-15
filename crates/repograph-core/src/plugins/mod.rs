@@ -59,7 +59,13 @@ impl From<Version> for StoredVersion {
     }
 }
 #[derive(Deserialize, Serialize)]
-struct Installed { current: Version, previous: Option<Version>, enabled_in: BTreeSet<PathBuf> }
+struct Installed {
+    current: Version,
+    previous: Option<Version>,
+    enabled_in: BTreeSet<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    approved_permissions: Option<BTreeSet<String>>,
+}
 #[derive(Default, Deserialize, Serialize)]
 struct Inventory {
     installed: BTreeMap<String, Installed>,
@@ -93,6 +99,7 @@ pub struct PluginInfo {
     pub source_url: Option<String>,
     pub extensions: Vec<Extension>,
     pub permissions: Vec<Permission>,
+    pub permissions_approved: bool,
     pub revision: String,
     pub previous_version: Option<String>,
     pub recommended: bool,
@@ -226,7 +233,31 @@ pub fn source_origin(base: &str) -> Result<String> {
     Ok(format!("{scheme}://{host}:{port}"))
 }
 
+fn permissions_fingerprint(manifest: &Manifest) -> String {
+    let mut permissions: Vec<_> = manifest.permissions.iter().map(|permission| {
+        let target = crate::i18n::LOCALES.map(|locale| permission.target.get_in(locale));
+        let purpose = crate::i18n::LOCALES.map(|locale| permission.purpose.get_in(locale));
+        serde_json::to_string(&(permission.kind, target, purpose)).expect("permission")
+    }).collect();
+    permissions.sort_unstable();
+    hex::encode(Sha256::digest(serde_json::to_vec(&permissions).expect("permissions")))
+}
+
 impl Installed {
+    fn permissions_approved(&self) -> bool {
+        self.approved_permissions.as_ref().map_or(!self.enabled_in.is_empty(), |approved| {
+            approved.contains(&permissions_fingerprint(&self.current.manifest))
+        })
+    }
+
+    fn migrate_approvals(&mut self) {
+        if self.approved_permissions.is_none() {
+            let mut approved = BTreeSet::new();
+            if !self.enabled_in.is_empty() { approved.insert(permissions_fingerprint(&self.current.manifest)); }
+            self.approved_permissions = Some(approved);
+        }
+    }
+
     fn require_enabled(&self, root: &Path) -> Result<()> {
         if self.enabled_in.contains(root) { Ok(()) } else { Err(disabled()) }
     }
@@ -337,10 +368,14 @@ impl Registry {
             let current = Version { key, manifest: Arc::new(manifest), manifest_source: Some(manifest_source), #[cfg(not(target_os = "linux"))] bundled };
             let mut obsolete = None;
             match state.installed.entry(id.clone()) {
-                std::collections::btree_map::Entry::Vacant(entry) => { entry.insert(Installed { current, previous: None, enabled_in: BTreeSet::new() }); }
+                std::collections::btree_map::Entry::Vacant(entry) => { entry.insert(Installed { current, previous: None, enabled_in: BTreeSet::new(), approved_permissions: Some(BTreeSet::new()) }); }
                 std::collections::btree_map::Entry::Occupied(mut entry) => {
                     let p = entry.get_mut();
-                    if current.manifest.needs_consent(&p.current.manifest) { p.enabled_in.clear(); }
+                    p.migrate_approvals();
+                    if current.manifest.needs_consent(&p.current.manifest)
+                        || !p.approved_permissions.as_ref().expect("approval").contains(&permissions_fingerprint(&current.manifest)) {
+                        p.enabled_in.clear();
+                    }
                     obsolete = p.previous.replace(std::mem::replace(&mut p.current, current)).map(|v| v.key);
                 }
             }
@@ -367,9 +402,13 @@ impl Registry {
         self.write(|s| {
             let p = s.installed.get_mut(id).ok_or_else(unknown)?;
             if p.current.key.to_string() != revision { return Err(stale()); }
-            let prev = p.previous.as_mut().ok_or_else(|| conflict(crate::tr!("plugins.mod.no_rollback")))?;
-            if prev.manifest.needs_consent(&p.current.manifest) { p.enabled_in.clear(); }
-            std::mem::swap(&mut p.current, prev);
+            p.migrate_approvals();
+            let prev = p.previous.as_ref().ok_or_else(|| conflict(crate::tr!("plugins.mod.no_rollback")))?;
+            if prev.manifest.needs_consent(&p.current.manifest)
+                || !p.approved_permissions.as_ref().expect("approval").contains(&permissions_fingerprint(&prev.manifest)) {
+                p.enabled_in.clear();
+            }
+            std::mem::swap(&mut p.current, p.previous.as_mut().expect("previous"));
             Ok(())
         })
     }
@@ -377,7 +416,11 @@ impl Registry {
         self.write(|s| {
             if let Some(p) = s.installed.get_mut(id) {
                 if p.current.key.to_string() != revision { return Err(stale()); }
-                if enabled { p.enabled_in.insert(self.root.clone()); } else { p.enabled_in.remove(&self.root); }
+                p.migrate_approvals();
+                if enabled {
+                    p.approved_permissions.as_mut().expect("approval").insert(permissions_fingerprint(&p.current.manifest));
+                    p.enabled_in.insert(self.root.clone());
+                } else { p.enabled_in.remove(&self.root); }
             } else {
                 let local = self.local()?;
                 if registered_key(local.tools.get(id).ok_or_else(unknown)?) != revision { return Err(stale()); }
@@ -436,7 +479,7 @@ impl Registry {
         for (id, p) in &s.installed {
             let m = &p.current.manifest;
             list.push(PluginInfo { id: id.clone(), name: m.name.get().to_owned(), description: m.description.get().to_owned(), author: Some(m.author.clone()), author_verified: false,
-                version: Some(m.version.clone()), source_url: m.source_url.clone(), source: Source::Package, extensions: m.extensions.clone(), permissions: m.permissions.clone(), revision: p.current.key.to_string(), previous_version: p.previous.as_ref().map(|v| v.manifest.version.clone()), enabled: p.enabled_in.contains(&self.root), recommended: recommendations.contains(id),
+                version: Some(m.version.clone()), source_url: m.source_url.clone(), source: Source::Package, extensions: m.extensions.clone(), permissions: m.permissions.clone(), permissions_approved: p.permissions_approved(), revision: p.current.key.to_string(), previous_version: p.previous.as_ref().map(|v| v.manifest.version.clone()), enabled: p.enabled_in.contains(&self.root), recommended: recommendations.contains(id),
                 programs: p.programs(id, &s, &self.root, search_path.as_deref()), writable_dirs: vec![], sources: s.sources.get(id).into_iter().flat_map(|o| o.values()).cloned().collect::<BTreeSet<_>>().into_iter().collect() });
         }
         let warning = match local {
@@ -445,7 +488,7 @@ impl Registry {
                     if s.installed.contains_key(id) { continue; }
                     let (name, description) = local_name(id, p);
                     let extensions = [Point::Judge, Point::Assistant].into_iter().filter(|point| p.has(*point)).map(|point| Extension { point, version: 1, commands: if point == Point::Judge { vec!["rehome".into()] } else { vec![] } }).collect();
-                    list.push(PluginInfo { id: id.clone(), name, description, author: None, author_verified: false, version: None, source: Source::LocalRegistration, source_url: None, extensions, permissions: vec![], revision: registered_key(p), previous_version: None, recommended: recommendations.contains(id), enabled: !s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)), programs: vec![], writable_dirs: p.writable_state_dirs.clone(), sources: vec![] });
+                    list.push(PluginInfo { id: id.clone(), name, description, author: None, author_verified: false, version: None, source: Source::LocalRegistration, source_url: None, extensions, permissions: vec![], permissions_approved: true, revision: registered_key(p), previous_version: None, recommended: recommendations.contains(id), enabled: !s.disabled_local.get(id).is_some_and(|d| d.contains(&self.root)), programs: vec![], writable_dirs: p.writable_state_dirs.clone(), sources: vec![] });
                 }
                 l.invalid_entries.then(|| crate::tr!("plugins.legacy.invalid"))
             }

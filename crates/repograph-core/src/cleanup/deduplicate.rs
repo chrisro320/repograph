@@ -103,7 +103,7 @@ pub fn deduplicate(
         return Err(invalid(crate::tr!("cleanup.no_operations")));
     }
     let root = &index.repo.root;
-    store::write(root, catalog, |trash, c, audit| {
+    store::write(root, catalog, |trash, c, audit, _| {
         let repo = scan(&index.repo, catalog, None)?;
         validate_extractors(&repo)?;
         let keeper = verify(&index.repo, &repo, c, &keep, digest).map_err(|_| changed())?;

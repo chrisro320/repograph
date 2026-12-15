@@ -22,7 +22,7 @@ export const assistant: Messages['assistant'] = {
   topicName: 'Topic name',
   saveName: 'Save name',
   cancelRename: 'Cancel renaming',
-  deleteConfirm: (name: string) => `Delete “${name}”? This also deletes the conversation history and attached images.`,
+  deletedTopic: (name: string) => `Deleted “${name}”`,
   noTopics: 'No conversation topics yet.',
   resize: 'Resize assistant window',
   switchTopic: 'Switch topic',

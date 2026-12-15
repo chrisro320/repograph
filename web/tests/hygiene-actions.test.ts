@@ -43,11 +43,15 @@ test('hygiene inspector binds writes to the displayed evidence, guards stale and
   transport.undo = async revision => {
     calls.push(['undo', revision]);
     current = { ...current, catalog_revision: 'r3' };
-    return { revision: 'r3' } as never;
+    return { revision: 'r3', files: false };
   };
   transport.rewriteDrift = async input => { calls.push(['rewrite', input]); return { batch_id: 'b1', files: 1, label: 'Edit' }; };
   transport.undoChange = async id => { calls.push(['undoChange', id]); return { batch_id: id }; };
-  transport.patchAssets = async (input, revision) => { calls.push(['basket', input, revision]); return { revision: 'r4', item: { updated: input.paths, rejected: [] } }; };
+  transport.discard = async input => {
+    calls.push(['discard', input]);
+    return { batch: { id: 'tr-test', created_at: '', reason: input.reason ?? '', bytes: 10, restored: [],
+      items: input.paths.map(path => ({ path, sha256: '', size: 10, git: null, sidecars: [], acknowledged_reasons: [] })) }, skipped: [] };
+  };
   const { state } = await import('../src/api/runtime');
   const { DriftSection } = await import('../src/features/hygiene/DriftSection');
   const { Orphans } = await import('../src/features/hygiene/Orphans');
@@ -102,9 +106,9 @@ test('hygiene inspector binds writes to the displayed evidence, guards stale and
   const orphanRoute = readRoute(new URLSearchParams('section=orphans&orphan=indirect'));
   await act(async () => root.render(createElement(Orphans, { report: orphanReport, header: null, route: orphanRoute, zones: new Map() })));
   assert.ok(container.querySelector('[data-radar-inbound]')?.textContent?.includes(labels.shared.refSection.processRefs));
-  await click('.radar-basket-action button');
-  assert.deepEqual(calls.at(-1), ['basket', { paths: [asset.path], patch: { cleanup: 'to_clean' } }, 'r3']);
+  await click('.radar-discard-action button');
+  assert.deepEqual(calls.at(-1), ['discard', { paths: [asset.path], reason: 'old.png' }]);
   current = { ...meta, read_only: true };
   await act(async () => state.scan.filesChanged());
-  assert.equal(container.querySelector('.radar-basket-action button'), null);
+  assert.equal(container.querySelector('.radar-discard-action button'), null);
 });

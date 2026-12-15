@@ -1,13 +1,14 @@
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Undo2 } from 'lucide-react';
-import type { BrokenRef, CleanupSkip, DeduplicateInput, DriftReport, HygieneRepairInput, Meta } from '@contract';
+import type { BrokenRef, CleanupSkip, DeduplicateInput, DiscardInput, DriftReport, HygieneRepairInput, Meta } from '@contract';
 import { api } from '../../api';
 import { errorMessage } from '../../api/hooks';
 import { Button } from '../../design/ui';
 import { t } from '../../i18n';
 import { UndoBar } from '../../shared/UndoBar';
 import type { ManageNotice } from '../../shared/manageNotice';
+import { discardObjects } from '../../shared/objectDiscard';
 import { linkCauses } from './model';
 import type { LinkCause } from './model';
 import { radarHref } from './route';
@@ -21,6 +22,7 @@ interface Actions {
   repair(input: HygieneRepairInput): Promise<boolean>;
   repairAll(items: HygieneRepairInput[]): Promise<boolean>;
   deduplicate(input: DeduplicateInput): Promise<boolean>;
+  discard(input: DiscardInput): Promise<boolean>;
   undoButton: ReactNode;
 }
 
@@ -29,10 +31,10 @@ export function useRadarRepairs() {
   const actions = useContext(Context);
   const unavailable = () => Promise.reject(new Error(t.hygiene.text.catalogUnavailable));
   return actions ?? { writable: false, enabled: false, busy: false, cause: () => undefined, undoButton: null,
-    repair: unavailable, repairAll: unavailable, deduplicate: unavailable };
+    repair: unavailable, repairAll: unavailable, deduplicate: unavailable, discard: unavailable };
 }
 
-type Receipt = { id: string; kind: 'trash' | 'tx'; label: string };
+type Receipt = { id: string; kind: 'trash' | 'tx' | 'discard'; label: string };
 interface State { busy: boolean; history: Receipt[]; notice: ManageNotice | null }
 
 function repairSession(id: string) {
@@ -72,14 +74,14 @@ export function RadarRepairs({ meta, route, ready, drift, retry, children }: {
   const last = history.at(-1);
   const canUndo = writable && !!last;
 
-  async function perform(run: () => Promise<{ change?: Receipt; message: string; skips?: Skip[] }>) {
-    if (!enabled || store.snapshot().busy) return false;
+  async function perform(run: () => Promise<{ change?: Receipt; message: string; skips?: Skip[]; notice?: ManageNotice }>, needsEvidence = true) {
+    if (!(needsEvidence ? enabled : writable) || store.snapshot().busy) return false;
     const origin = window.location.hash;
     store.set({ busy: true, notice: null });
     try {
-      const { change, message, skips = [] } = await run();
+      const { change, message, skips = [], notice: resultNotice } = await run();
       store.set({ history: change ? [...history, change] : history,
-        notice: { message: message + skipped(skips), undoable: !!change, tone: skips.length || !change ? 'error' : undefined } });
+        notice: resultNotice ?? { message: message + skipped(skips), undoable: !!change, tone: skips.length || !change ? 'error' : undefined } });
       if (change && origin === window.location.hash && route.selected) window.location.replace(radarHref(route, { selected: null }));
       return !!change;
     } catch (error) {
@@ -106,6 +108,11 @@ export function RadarRepairs({ meta, route, ready, drift, retry, children }: {
       message: batch ? receipt.moved(batch.items.length) : receipt.noneMoved, skips: cleanupSkips(skips) };
   });
 
+  const discard = (input: DiscardInput) => perform(async () => {
+    const notice = await discardObjects(api, input);
+    return { change: notice.undoable ? { id: '', kind: 'discard', label: notice.message } : undefined, message: notice.message, notice };
+  }, false);
+
   async function undo() {
     if (!last || !canUndo || store.snapshot().busy || store.snapshot().history.at(-1) !== last) return;
     store.set({ busy: true });
@@ -118,7 +125,8 @@ export function RadarRepairs({ meta, route, ready, drift, retry, children }: {
           store.set({ notice: { message: message + skipped(cleanupSkips(result.skipped)), tone: 'error', undoable: true } });
           return;
         }
-      } else await api.undoChange(last.id);
+      } else if (last.kind === 'discard') await api.undo();
+      else await api.undoChange(last.id);
       store.set({ history: history.slice(0, -1), notice: { message, undoable: false } });
     } catch (error) {
       store.set({ notice: { message: errorMessage(error), tone: 'error', undoable: true } });
@@ -127,7 +135,7 @@ export function RadarRepairs({ meta, route, ready, drift, retry, children }: {
 
   const undoButton = canUndo && !notice?.undoable && <Button className="quiet" data-repair-undo disabled={busy} onClick={() => void undo()}
     title={`${t.hygiene.text.undoRepair} · ${last.label}`}><Undo2 size={16} aria-hidden="true" />{t.hygiene.text.undoRepair}</Button>;
-  return <Context.Provider value={{ writable, enabled, busy, repair, repairAll, deduplicate, undoButton, cause }}>
+  return <Context.Provider value={{ writable, enabled, busy, repair, repairAll, deduplicate, discard, undoButton, cause }}>
     {children}
     <UndoBar notice={notice} canUndo={canUndo && !!notice?.undoable} canJudge={false} undoing={busy}
       onUndo={() => void undo()} onDismiss={() => store.set({ notice: null })} />

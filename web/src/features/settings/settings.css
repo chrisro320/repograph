@@ -145,7 +145,6 @@
 .settings-source-fields label, .settings-manual-model label, .settings-assistant-fields label { display: grid; gap: var(--space-1); min-inline-size: 0; color: var(--muted); font-size: var(--sm); }
 .settings-source-fields :is(input, select), .settings-manual-model input, .settings-assistant-fields select { inline-size: 100%; min-block-size: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
 .settings-source-fields input[type='url'] { font-family: var(--font-code); }
-.settings-source-fields > .button { justify-self: start; }
 .settings-manual-model { display: flex; align-items: end; gap: var(--space-2); flex-wrap: wrap; }
 .settings-manual-model label { flex: 1 1 12rem; }
 .settings-source-search { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--control-border); border-radius: var(--radius); color: var(--muted); }

@@ -71,6 +71,86 @@ fn installed_manifest_retains_translations_and_reads_legacy_objects() {
 }
 
 #[test]
+fn permissions_approval_survives_disable_restart_and_project_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (registry, source) = fixture(tmp.path());
+    let initial = install(&registry, &source, PLUGIN);
+    assert!(!initial.permissions_approved);
+    registry.enable(&initial.id, true, &initial.revision).unwrap();
+
+    let other_root = tmp.path().join("other-project");
+    fs::create_dir(&other_root).unwrap();
+    let other = Registry { root: other_root.canonicalize().unwrap(), data: registry.data.clone(), file: registry.file.clone(),
+        legacy_file: registry.legacy_file.clone(), cached: Default::default(), registered: Default::default() };
+    assert!(!other.list(&[]).unwrap().0[0].enabled);
+    assert!(other.list(&[]).unwrap().0[0].permissions_approved);
+    registry.enable(&initial.id, false, &initial.revision).unwrap();
+    assert!(other.list(&[]).unwrap().0[0].permissions_approved);
+
+    let changed = install(&registry, &source, &PLUGIN.replace("permissions = []", EXEC));
+    assert!(!changed.permissions_approved);
+    registry.enable(&changed.id, true, &changed.revision).unwrap();
+    assert!(registry.list(&[]).unwrap().0[0].permissions_approved);
+    registry.rollback(&changed.id, &changed.revision).unwrap();
+    let restored = registry.list(&[]).unwrap().0.remove(0);
+    assert!(restored.permissions_approved);
+    assert!(restored.enabled);
+}
+
+#[test]
+fn changing_to_an_unapproved_permission_set_revokes_existing_project_grants() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (registry, source) = fixture(tmp.path());
+    let initial = install(&registry, &source, &PLUGIN.replace("permissions = []", EXEC));
+    registry.enable(&initial.id, true, &initial.revision).unwrap();
+    let changed = install(&registry, &source, PLUGIN);
+    assert!(!changed.permissions_approved);
+    assert!(!changed.enabled);
+    registry.enable(&changed.id, true, &changed.revision).unwrap();
+    assert!(registry.list(&[]).unwrap().0[0].permissions_approved);
+    registry.rollback(&changed.id, &changed.revision).unwrap();
+    let prior = registry.list(&[]).unwrap().0.remove(0);
+    assert!(prior.permissions_approved);
+}
+
+#[test]
+fn legacy_active_approval_is_migrated_before_disabling_or_updating() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (registry, source) = fixture(tmp.path());
+    let initial = install(&registry, &source, PLUGIN);
+    let mut old = inventory(&registry.file).unwrap();
+    let installed = old.installed.get_mut(&initial.id).unwrap();
+    installed.approved_permissions = None;
+    installed.enabled_in.insert(registry.root.clone());
+    fs::write(&registry.file, serde_json::to_vec(&old).unwrap()).unwrap();
+
+    let fresh = Registry { root: registry.root.clone(), data: registry.data.clone(), file: registry.file.clone(),
+        legacy_file: registry.legacy_file.clone(), cached: Default::default(), registered: Default::default() };
+    assert!(fresh.list(&[]).unwrap().0[0].permissions_approved);
+    fresh.enable(&initial.id, false, &initial.revision).unwrap();
+    assert!(fresh.list(&[]).unwrap().0[0].permissions_approved);
+    let changed = install(&fresh, &source, &PLUGIN.replace("permissions = []", EXEC));
+    assert!(!changed.permissions_approved);
+    fresh.rollback(&changed.id, &changed.revision).unwrap();
+    assert!(fresh.list(&[]).unwrap().0[0].permissions_approved);
+}
+
+#[test]
+fn permission_fingerprints_include_all_translations_but_not_order() {
+    let first = PLUGIN.replace("permissions = []", r#"permissions = [
+        { kind = "read", target = "project_readonly", purpose = { en = "Read", zh-TW = "讀取" } },
+        { kind = "exec", target = "report-reader-p0-test", purpose = "讀取報告" }
+    ]"#);
+    let second = first.replace(
+        "{ kind = \"read\", target = \"project_readonly\", purpose = { en = \"Read\", zh-TW = \"讀取\" } },\n        { kind = \"exec\", target = \"report-reader-p0-test\", purpose = \"讀取報告\" }",
+        "{ kind = \"exec\", target = \"report-reader-p0-test\", purpose = \"讀取報告\" },\n        { kind = \"read\", target = \"project_readonly\", purpose = { en = \"Read\", zh-TW = \"讀取\" } }",
+    );
+    let changed = first.replace("讀取\" } },", "變更\" } },");
+    assert_eq!(permissions_fingerprint(&Manifest::parse(&first).unwrap()), permissions_fingerprint(&Manifest::parse(&second).unwrap()));
+    assert_ne!(permissions_fingerprint(&Manifest::parse(&first).unwrap()), permissions_fingerprint(&Manifest::parse(&changed).unwrap()));
+}
+
+#[test]
 fn specification_manifests_and_lifecycles_match() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/architecture");
     for (folder, expected) in [("plugins", 16), ("reference-plugins", 2)] {
@@ -297,8 +377,10 @@ fn source_grants_follow_host_bindings_and_never_widen_on_upgrade() {
     registry.enable(&plugin.id, true, &plugin.revision).unwrap();
     let sources = judge.replace("permissions = []", r#"permissions = [{ kind = "read", target = "縮圖", purpose = "判讀" }, { kind = "network", target = "openrouter.ai", purpose = "查價" }, { kind = "network", target = "model_sources", purpose = "連到你加入的模型來源" }]"#).replace("\"1.0\"", "\"1.1\"");
     let upgraded = install(&registry, &source, &sources);
-    assert!(upgraded.enabled);
+    assert!(!upgraded.enabled);
+    assert!(!upgraded.permissions_approved);
     assert!(upgraded.sources.is_empty());
+    registry.enable(&upgraded.id, true, &upgraded.revision).unwrap();
     let program = registry.resolve(&plugin.id).unwrap();
     assert_eq!(&*program.domains, ["openrouter.ai"]);
     assert!(program.endpoints.is_empty());

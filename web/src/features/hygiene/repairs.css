@@ -1,5 +1,10 @@
 .radar-broken-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.radar-broken-link:where(:has(.radar-relink-direct)) { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 .radar-broken-link .signal-target { min-inline-size: 0; }
+.radar-relink-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); min-inline-size: 0; }
+.radar-relink-direct { min-inline-size: 0; max-inline-size: 100%; }
+.radar-relink-direct > :is(svg, span) { flex: none; }
+.radar-relink-direct code { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
 .radar-relink { color: var(--accent); }
 .radar-link-cause { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin: calc(-1 * var(--space-2)) 0 0; padding-inline-start: calc(16px + var(--space-2)); font-size: var(--sm); line-height: 1.5; color: var(--muted); }
 .radar-link-cause :is(code, a) { min-inline-size: 0; overflow-wrap: anywhere; }
@@ -24,5 +29,5 @@
 .radar-extension-fix details a { display: block; padding-block: var(--space-1); color: var(--accent); }
 @container (max-width: 340px) {
   .radar-broken-link { grid-template-columns: minmax(0, 1fr); }
-  .radar-relink { justify-self: end; }
+  .radar-relink-actions { justify-self: end; max-inline-size: 100%; }
 }

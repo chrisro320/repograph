@@ -9,14 +9,13 @@ import { useReflow } from './listMotion';
 import { shortcutLabel } from './shortcuts';
 import { usePageUndo } from './pageUndo';
 import { sectionLevel, useCommandSection } from './commandRegistry';
-import { SelectionOutcome } from './SelectionOutcome';
 import './undoBar.css';
 
 const DEFAULT_DURATION_MS = 8000;
 const KEPT_LIMIT = 3;
 
 function mustBeRead(notice: ManageNotice) {
-  return notice.tone === 'error' || !!notice.basket?.rejected.length;
+  return notice.tone === 'error';
 }
 
 interface Kept { key: number; notice: ManageNotice }
@@ -50,7 +49,7 @@ export function UndoBar({
   }
   const stack = useRef<HTMLDivElement>(null);
   useReflow(stack, ':scope > .manage-undo-bar', false);
-  const owner = usePageUndo(notice, canUndo && !(notice?.basket && !notice.undoable), () => { if (!undoing) onUndo(); }, notice?.undoable ? notice.message : null);
+  const owner = usePageUndo(notice, canUndo, () => { if (!undoing) onUndo(); }, notice?.undoable ? notice.message : null);
   useCommandSection(owner.active ? { title: t.shared.undoBar.edit, shortcuts: [{ keys: [shortcutLabel('Z')], label: t.shared.undoBar.undoLastStep }] } : null, sectionLevel.page);
 
   return (
@@ -101,7 +100,7 @@ function NoticeBar({ notice, held = false, onDismiss, rehome, undo, alternate }:
   const exit = usePresenceMotion<HTMLDivElement>();
 
   useEffect(() => {
-    if (notice.basket || hovered || focused || held) return;
+    if (hovered || focused || held) return;
     const timer = window.setTimeout(() => onDismissRef.current(), notice.durationMs ?? DEFAULT_DURATION_MS);
     return () => window.clearTimeout(timer);
   }, [notice, hovered, focused, held]);
@@ -137,7 +136,6 @@ function NoticeBar({ notice, held = false, onDismiss, rehome, undo, alternate }:
           <X size={16} aria-hidden="true" />
         </button>
       </div>
-      {notice.basket && <SelectionOutcome outcome={notice.basket} />}
     </div>
   );
 }

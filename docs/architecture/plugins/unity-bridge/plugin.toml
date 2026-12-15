@@ -48,7 +48,7 @@ match_extensions = ["unity", "prefab"]
 [file_action]
 actions = [
   { id = "sync_l10n_placeholders", label = "補齊缺漏語系鍵", accepts_extensions = ["csv"], multi_select = true },
-  { id = "prune_orphan_meta", label = "將孤兒 .meta 移入清理籃", accepts_extensions = ["meta"], multi_select = true }
+  { id = "prune_orphan_meta", label = "將孤兒 .meta 移到回收區", accepts_extensions = ["meta"], multi_select = true }
 ]
 
 [check]

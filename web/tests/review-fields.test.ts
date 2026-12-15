@@ -16,7 +16,7 @@ const unexpectedAction = () => assert.fail('rendering a review must never write'
 
 test('read-only review keeps saved and draft contents accessible in a disabled fieldset', () => {
   const html = renderToStaticMarkup(createElement(ReviewFields, { fields, tagInput: '尚未加入',
-    disabled: true, dirty: true, reviewFields, edit: unexpectedAction, save: unexpectedAction }));
+    disabled: true, reviewFields, edit: unexpectedAction, save: unexpectedAction }));
   assert.match(html, /<fieldset disabled="">/);
   assert.match(html, /<textarea[^>]*data-review="review_note"[^>]*>保留此草稿<\/textarea>/);
   assert.match(html, /aria-label="移除標籤：A, B"/);
@@ -26,5 +26,5 @@ test('read-only review keeps saved and draft contents accessible in a disabled f
   assert.match(html, /data-review="seed"[^>]*value="000123"/);
   assert.match(html, /data-review="field-hold"[^>]*checked=""/);
   assert.match(html, /data-review="field-owner"[^>]*value="美術指導"/);
-  assert.match(html, /data-review="save"[^>]*disabled=""/);
+  assert.doesNotMatch(html, /data-review="save"|尚未儲存的修改/);
 });

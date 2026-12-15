@@ -121,7 +121,9 @@ fn extract_fetch_routes(source: &str) -> BTreeSet<String> {
             }
         }
         if line.contains("assistant-topics/${") {
-            if line.contains("/messages") {
+            if line.contains("/restore") {
+                routes.insert("/api/assistant-topics/{param}/restore".into());
+            } else if line.contains("/messages") {
                 routes.insert("/api/assistant-topics/{param}/messages".into());
             } else if line.contains("/images/${") {
                 routes.insert("/api/assistant-topics/{param}/images/{param}".into());

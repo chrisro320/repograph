@@ -134,7 +134,7 @@ async fn unit_move_all_twelve_directions_publish_the_new_id_and_undo_byte_for_by
         id = next.to_owned();
     }
     for (old, bytes) in saved.into_iter().rev() {
-        f.undo(200).await;
+        assert_eq!(f.undo(200).await["files"], true);
         assert_eq!(f.manifest(&old), bytes);
         if id != old { assert!(!f.path(&id).exists()); }
         id = old;
@@ -221,10 +221,14 @@ async fn unit_move_shares_one_lifo_history_with_catalog_writes() {
     assert_ne!(b["revision"], a["revision"]);
     assert_eq!(serde_json::from_slice::<Value>(&moved).unwrap()["docs"]["queue/one/index.md"]["note"], "first");
     f.call("PATCH", &patch(QUEUE), b["revision"].as_str(), json!({"note":"second"}), 200).await;
-    assert_eq!(f.undo(200).await["revision"], b["revision"]);
+    let undone = f.undo(200).await;
+    assert_eq!(undone["revision"], b["revision"]);
+    assert_eq!(undone["files"], false);
     assert_eq!(fs::read(&catalog).unwrap(), moved);
     assert!(f.path(QUEUE).is_dir());
-    assert_eq!(f.undo(200).await["revision"], a["revision"]);
+    let undone = f.undo(200).await;
+    assert_eq!(undone["revision"], a["revision"]);
+    assert_eq!(undone["files"], true);
     assert_eq!(fs::read(&catalog).unwrap(), first);
     assert_eq!(f.manifest(START), ORIGINAL.as_bytes());
     assert_eq!(f.undo(200).await["revision"], "empty");

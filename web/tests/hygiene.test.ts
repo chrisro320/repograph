@@ -224,7 +224,7 @@ test('duplicate repair counts only verified copies across pages and never substi
   assert.equal(duplicateRepair({ ...group, noise: true }, copies, keep).paths.length, 0);
 });
 
-test('reclaimable bytes count only marked candidates and always leave a known copy outside the basket', () => {
+test('selected duplicate media include protected and previously marked files', () => {
   const group = real.duplicates[0];
   const [first, second, third] = group.paths;
   const copy = (path: string, cleanup: NonNullable<DuplicateCopy['asset']>['cleanup'], protect: NonNullable<DuplicateCopy['asset']>['protect'] = []): DuplicateCopy => ({
@@ -232,12 +232,12 @@ test('reclaimable bytes count only marked candidates and always leave a known co
   });
   const copies = new Map([[first, copy(first, 'to_clean')], [second, copy(second, null)], [third, copy(third, null, ['protected_zone'])]]);
   const result = duplicateSelection(group, copies, new Set([first, second, third]));
-  assert.deepEqual(result.paths, [second]);
-  assert.equal(result.bytes, group.size);
+  assert.deepEqual(result.paths, [first, second, third]);
+  assert.equal(result.bytes, group.size * 3);
   copies.set(third, { path: third });
   const incompleteGroup = duplicateSelection(group, copies, new Set([second]));
-  assert.equal(incompleteGroup.valid, false);
-  assert.equal(incompleteGroup.bytes, 0);
+  assert.deepEqual(incompleteGroup.paths, [second]);
+  assert.equal(incompleteGroup.bytes, group.size);
 });
 
 test('pending, running and failed jobs pass through usable sections and never call an unfinished empty result clean', () => {

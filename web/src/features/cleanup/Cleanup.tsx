@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Meta } from '@contract';
-import { Basket } from './Basket';
-import { cleanupLock, cleanupTab } from './model';
+import { cleanupLock } from './model';
 import { CleanupRoom } from './RoomFrame';
 import { sessionFor } from './session';
 import { Trash } from './Trash';
@@ -11,8 +10,5 @@ export default function Cleanup({ meta, params }: { meta: Meta; params: URLSearc
   const session = sessionFor(meta.repo_root);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const lock = cleanupLock(meta);
-  const room = { session, state, generation: meta.scan.version, lock };
-  const tab = cleanupTab(params);
-  return <CleanupRoom key={meta.repo_root} tab={tab}>{tab === 'trash' ? <Trash {...room} batchId={params.get('batch')} />
-    : <Basket {...room} />}</CleanupRoom>;
+  return <CleanupRoom key={meta.repo_root}><Trash session={session} state={state} generation={meta.scan.version} lock={lock} batchId={params.get('batch')} /></CleanupRoom>;
 }

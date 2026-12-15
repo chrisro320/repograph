@@ -1,0 +1,12 @@
+.set-picker, .set-picker-create { display: grid; gap: var(--space-3); }
+.set-picker > p, .set-picker-create > p { margin: 0; }
+.set-picker .gallery-field { display: grid; gap: 4px; font-size: var(--sm); font-weight: 500; color: var(--muted); min-inline-size: 0; }
+.set-picker .gallery-field input { min-inline-size: 0; width: 100%; padding: 5px 8px; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--ink); font-size: var(--body); line-height: 1.5; }
+.set-picker .gallery-field input::placeholder { color: var(--muted); }
+.set-picker-options { min-inline-size: 0; max-block-size: 240px; overflow: auto; scrollbar-gutter: stable; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.set-picker-options button { display: flex; align-items: center; inline-size: 100%; padding: var(--space-2); border: 0; background: transparent; color: inherit; text-align: start; overflow-wrap: anywhere; }
+.set-picker-options button + button { border-block-start: 1px solid var(--line); }
+.set-picker-options button:hover:not(:disabled) { background: var(--wash); }
+.set-picker-options button:focus-visible { outline-offset: -2px; }
+.set-picker-options small { display: block; color: var(--muted); }
+.set-picker .plan-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); }

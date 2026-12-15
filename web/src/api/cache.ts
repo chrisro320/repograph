@@ -427,6 +427,7 @@ export function createApiState(transport: Client) {
         return result;
       },
       acceptSuggestions: write(transport.acceptSuggestions, 1), dismissSuggestions: write(transport.dismissSuggestions, 1),
+      decideSuggestionBatch: write(transport.decideSuggestionBatch, 1),
       createAssetCategory: write(transport.createAssetCategory, 1, true),
       createDocCategory: write(transport.createDocCategory, 1, true),
       saveModuleGroup: write(transport.saveModuleGroup, 1, true),
@@ -459,7 +460,9 @@ export function createApiState(transport: Client) {
       undo: write(async (expected?: string) => {
         if (expected !== undefined && expected !== revision) throw expiredUndo();
         try {
-          return await transport.undo(expected);
+          const result = await transport.undo(expected);
+          if (result.files) await scan.filesChanged();
+          return result;
         } catch (failure) {
           if (expected !== undefined && failure instanceof RequestError && failure.status === 409) {
             scan.refresh();
@@ -494,6 +497,7 @@ export function createApiState(transport: Client) {
       },
       refreshCatalog: () => invalidate('catalog'),
       applyCleanup: fileMutation((input: Parameters<Client['applyCleanup']>[0]) => transport.applyCleanup(input)),
+      discard: fileMutation((input: Parameters<Client['discard']>[0]) => transport.discard(input)),
       planAction: transport.planAction, planImport: transport.planImport, discardPlan: transport.discardPlan,
       openAssistant: transport.openAssistant, assistantTurn: transport.assistantTurn,
       explainCommit: async (...args: Parameters<Client['explainCommit']>) => {
@@ -508,15 +512,15 @@ export function createApiState(transport: Client) {
       cancelAssistant: transport.cancelAssistant, closeAssistant: transport.closeAssistant,
       assistantTopics: transport.assistantTopics, createAssistantTopic: transport.createAssistantTopic,
       renameAssistantTopic: transport.renameAssistantTopic, deleteAssistantTopic: transport.deleteAssistantTopic,
+      restoreAssistantTopic: transport.restoreAssistantTopic,
       assistantMessages: transport.assistantMessages, uploadAssistantImage: transport.uploadAssistantImage,
       assistantImageUrl: transport.assistantImageUrl,
       applyPlan: fileMutation((id: string) => transport.applyPlan(id)),
       undoChange: fileMutation((batchId: string) => transport.undoChange(batchId)),
       restoreTrash: fileMutation((input: Parameters<Client['restoreTrash']>[0]) => transport.restoreTrash(input)),
       purgeTrash: async (input: Parameters<Client['purgeTrash']>[0]) => {
-        const result = await transport.purgeTrash(input);
-        invalidate('trash');
-        return result;
+        try { return await transport.purgeTrash(input); }
+        finally { invalidate('trash'); }
       },
       fileUrl: (path: string, version?: string | number) => transport.fileUrl(path, version ?? scan.getSnapshot().meta?.scan.version),
       blobUrl: transport.blobUrl, fileBlob: transport.fileBlob, previewFrameUrl: transport.previewFrameUrl,

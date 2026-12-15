@@ -22,7 +22,7 @@ export const assistant: Messages['assistant'] = {
   topicName: '主题名称',
   saveName: '保存名称',
   cancelRename: '取消重命名',
-  deleteConfirm: (name: string) => `删除“${name}”？此主题的对话记录和附上的图片也会被删除。`,
+  deletedTopic: (name: string) => `已删除“${name}”`,
   noTopics: '暂无对话主题。',
   resize: '调整助手窗口宽度',
   switchTopic: '切换主题',

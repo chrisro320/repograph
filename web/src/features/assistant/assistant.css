@@ -44,8 +44,6 @@
 .assistant-topic-edit small { padding-inline: var(--space-1); }
 .assistant-topic-field { display: flex; align-items: center; gap: var(--space-1); min-inline-size: 0; }
 .assistant-topic-field input { flex: 1; min-inline-size: 0; padding: 2px var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; }
-.assistant-topic-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); padding: var(--space-2); color: var(--ink); font-size: var(--sm); }
-.assistant-topic-confirm > span { flex: 1 1 100%; }
 .assistant-pick { padding: 2px var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; }
 .assistant-log { display: flex; flex-direction: column; gap: var(--space-4); min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; padding: var(--space-4); }
 .assistant-log:focus-visible { outline-offset: -2px; }
@@ -66,6 +64,11 @@ p.assistant-note:only-child, .assistant-log > .assistant-note { text-align: cent
 .assistant-shots img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
 .assistant-shots a { display: block; block-size: 100%; }
 .assistant-shots button { position: absolute; inset-block-start: 2px; inset-inline-end: 2px; display: inline-flex; padding: 2px; border: 0; border-radius: var(--radius-pill); background: var(--panel); color: var(--ink); box-shadow: var(--elevation-1); }
+.assistant-undo { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--ink); font-size: var(--sm); }
+.assistant-undo > span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.assistant-undo-action { flex: none; padding: 2px; border: 0; background: transparent; color: var(--assistant-ink); font: inherit; font-weight: 650; }
+.assistant-undo-dismiss { display: inline-flex; flex: none; padding: 2px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--muted); }
+.assistant-undo button:disabled { opacity: .45; }
 .assistant-notice { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; color: var(--alert-ink); font-size: var(--sm); }
 .assistant-notice > span { flex: 1; min-inline-size: 0; }
 .assistant-notice > button { display: inline-flex; flex: none; padding: 2px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--muted); }

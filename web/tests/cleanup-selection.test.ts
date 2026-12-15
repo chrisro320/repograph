@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { BulkAssetPatch, BulkAssetResult, WriteResult } from '@contract';
+import type { CleanupApplyResult, DiscardInput, ProtectReason } from '@contract';
 import { RequestError } from '../src/api';
 import { readQuery } from '../src/features/assets/galleryQuery';
 import { emptyPathSelection, GallerySelection, togglePathSelection, watchSelectionScope } from '../src/features/assets/gallerySelection';
-import { changeBasket } from '../src/shared/objectBasket';
+import { discardObjects } from '../src/shared/objectDiscard';
 
 type Client = ConstructorParameters<typeof GallerySelection>[0];
 const unexpected = () => assert.fail('selection must not perform implicit I/O');
@@ -14,7 +14,7 @@ function session(methods: Partial<Client> = {}, route = () => '#/assets') {
   return selection;
 }
 const picked = (selection: GallerySelection) => [...(selection.snapshot().draft?.paths ?? [])];
-const rows = (...paths: string[]) => paths.map(path => ({ path, cleanup: null, protect: [], category: null }));
+const rows = (...paths: string[]) => paths.map(path => ({ path, cleanup: null, protect: [] as ProtectReason[], category: null }));
 
 test('click toggles; Shift adds the inclusive range in wall order across appended pages in either direction', () => {
   const order = rows(...Array.from({ length: 372 }, (_, i) => `art/frame-${372 - i}.png`));
@@ -129,26 +129,27 @@ test('stale revisions and a changed href cannot write even before hashchange del
   assert.equal(s.snapshot().draft, null);
 });
 
-test('one intentional mixed PATCH pins the selection revision, submits locked paths, and keeps the full server receipt across refresh', async () => {
-  const writes: Array<[BulkAssetPatch, string | undefined]> = [];
-  const response = Promise.withResolvers<WriteResult<BulkAssetResult>>();
+test('one discard submits the whole selection and retains its undo notice across refresh', async () => {
+  const writes: DiscardInput[] = [];
+  const response = Promise.withResolvers<CleanupApplyResult>();
   const s = session();
-  const client = { patchAssets: (payload: BulkAssetPatch, revision?: string) => {
-    writes.push([payload, revision]); return response.promise;
-  } };
+  const client = { discard: (payload: DiscardInput) => { writes.push(payload); return response.promise; } };
   const files = rows('draft.png', 'protected.png', 'also-protected.png');
+  files[1].protect = ['used', 'approved'];
+  files[2].protect = ['protected_zone'];
   s.toggle(files, 0, false); s.toggle(files, 2, true);
   const draft = s.snapshot().draft!;
-  const first = s.perform(draft.revision, draft, () => changeBasket(client, s.selectedItems(draft), false, draft.revision));
+  const first = s.perform(draft.revision, draft, () => discardObjects(client, { paths: [...draft.paths] }));
   await s.perform('r1', draft, unexpected);
   s.clear();
   await s.reconcile('r2', new Map(), false, {}, new AbortController().signal);
-  assert.deepEqual(writes, [[{ paths: files.map(row => row.path), patch: { cleanup: 'to_clean' } }, 'r1']]);
-  const item: BulkAssetResult = { updated: ['draft.png'], rejected: [
-    { path: 'protected.png', reasons: ['used', 'approved'] }, { path: 'also-protected.png', reasons: ['field:keep', 'protected_zone'] },
-  ] };
-  response.resolve({ revision: 'r2', item });
-  assert.deepEqual(await first, { revision: 'r2', item });
+  assert.deepEqual(writes, [{ paths: files.map(row => row.path) }]);
+  response.resolve({ batch: { id: 'tr-one', created_at: '', reason: '', bytes: 3, restored: [],
+    items: files.map(row => ({ path: row.path, size: 1, sha256: '', git: null, sidecars: [], acknowledged_reasons: [] })) }, skipped: [] });
+  const notice = await first;
+  assert.equal(notice?.message, '已移到回收區 3 件');
+  assert.equal(notice?.queueHref, '#/cleanup?batch=tr-one');
+  assert.equal(notice?.undoable, true);
   await s.reconcile('r2', new Map(), false, {}, new AbortController().signal);
   assert.equal(s.snapshot().draft, null);
 });

@@ -1,11 +1,8 @@
-import type { BulkAssetResult, CleanupApplyResult, RestoreResult } from '@contract';
+import type { RestoreResult } from '@contract';
 
 export type Outcome =
-  | { kind: 'apply'; result: CleanupApplyResult }
-  | { kind: 'remove'; result: BulkAssetResult }
-  | { kind: 'relabel'; result: BulkAssetResult }
   | { kind: 'restore'; batch: string; result: RestoreResult }
-  | { kind: 'purge'; batch: string };
+  | { kind: 'purge'; all: boolean };
 export type Action = Outcome['kind'];
 export type Receipt = Outcome | { kind: 'failure'; action: Action; error: unknown };
 export interface OperationState { pending: Action | null; consumed: string | null; receipt: Receipt | null }

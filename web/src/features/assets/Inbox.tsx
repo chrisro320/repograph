@@ -36,7 +36,7 @@ import { isPlainNavigationClick, markSharedMediaOrigin } from '../../shared/shar
 import { drawerLabel, useDrawerPresentation } from './useDrawerPresentation';
 import type { DrawerTarget } from './useDrawerPresentation';
 import { DisputeReview } from './DisputeReview';
-import { applySuggestionBatch, splitSuggestionBatch } from './suggestionBatch';
+import { applySuggestionBatch, collectDisputes, includeSetSuggestions, splitSuggestionBatch } from './suggestionBatch';
 import './gallery.css';
 import './inbox.css';
 
@@ -140,6 +140,7 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
   const [itemMenu, setItemMenu] = useState<{ key: string; location: ActionLocation; serial: number; revision: string | null } | null>(null);
   const menuSerial = useRef(0);
   const noticeRef = useRef<ManageNotice | null>(null);
+  const bulkUndo = useRef<{ notice: ManageNotice; revision: string } | null>(null);
   const lastDecision = useRef<{ key: string; id: string; round: Pick<ReviewRound, 'scope' | 'kind'> | null; notice: ManageNotice } | null>(null);
   const latestDecision = useRef(0);
   const undoingRef = useRef(false);
@@ -400,28 +401,52 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     }, notice);
   }
   function batch(action: Decision) {
-    if (!category || !count || queue === 'review') return;
+    if (!count || queue === 'review') return;
     void run(async token => {
-      const exact = category === UNCATEGORIZED ? null : category;
       if (queue === 'docs') {
-        const paths = pendingDocs.filter(doc => action === 'dismiss' || doc.suggestion?.category === exact).map(doc => doc.path);
-        if (!paths.length) return { message: t.assets.inbox.thereAreNoSameCategorySuggestionsToAcceptInBulk, undoable: false };
-        const result = await (action === 'accept' ? api.acceptSuggestions : api.dismissSuggestions)(paths, token);
-        const n = 'accepted' in result.item ? result.item.accepted.length : result.item.dismissed.length;
-        return { message: t.assets.inbox.documentBatch(action, n, result.item.skipped.length), undoable: n > 0 };
+        const all = await loadRead('docs', []);
+        const candidates = all.docs.filter(doc => doc.suggestion && (!category || categoryMatches(doc.suggestion.category, category))
+          && !settlingRef.current.has(itemKey('suggestion', doc.path)));
+        const disputed = action === 'accept'
+          ? new Set((await collectDisputes(api, 'docs')).items.map(item => item.path)) : new Set<string>();
+        const paths = candidates.filter(doc => !disputed.has(doc.path)).map(doc => doc.path);
+        let n = 0, skipped = candidates.length - paths.length, at = token;
+        if (paths.length) {
+          const result = await (action === 'accept' ? api.acceptSuggestions : api.dismissSuggestions)(paths, token);
+          n = 'accepted' in result.item ? result.item.accepted.length : result.item.dismissed.length;
+          skipped += result.item.skipped.length;
+          at = result.revision;
+        }
+        const notice: ManageNotice = { message: t.assets.inbox.documentBatch(action, n, skipped), undoable: n > 0, affectsItem: false };
+        bulkUndo.current = n ? { notice, revision: at } : null;
+        return notice;
       }
       const all = await api.collectAssetSuggestions(suggestions, new AbortController().signal);
       if (all.revision !== token) throw new UserFacingError(t.assets.inbox.theInboxChangedCheckTheScopeAgain);
-      const batch = splitSuggestionBatch(all.items, true, action === 'accept' ? exact : undefined);
-      if (action === 'accept' && batch.proposals.length) {
+      const batch = splitSuggestionBatch(all.items, true, action === 'accept' ? true : undefined);
+      if (batch.proposals.length) {
         const sets = await Promise.all(batch.proposals.map(({ id }) => api.set(id)));
-        batch.proposals = batch.proposals.filter((_, index) => sets[index].category === exact && !sets[index].items.some(item => item.disagreement));
+        if (sets.some(set => set.revision !== token)) throw new UserFacingError(t.assets.inbox.theInboxChangedCheckTheScopeAgain);
+        if (action === 'dismiss') includeSetSuggestions(batch, sets, category);
+        else {
+          const eligible = batch.proposals.filter((_, index) => {
+            const set = sets[index];
+            return (!set.category || categories.has(set.category)) && !set.items.some(item => item.disagreement);
+          });
+          batch.skipped += batch.proposals.length - eligible.length;
+          batch.proposals = eligible;
+        }
       }
-      if (!batch.files.size && !batch.proposals.length) return { message: t.assets.inbox.thereAreNoSameCategorySuggestionsToAcceptInBulk, undoable: false };
+      if (!batch.files.size && !batch.proposals.length) {
+        bulkUndo.current = null;
+        return { message: t.assets.inbox.suggestionBatch(action, 0, batch.skipped), undoable: false, affectsItem: false };
+      }
       const result = await applySuggestionBatch(api, batch, action, token);
       const n = result.receipt.groups + result.receipt.files;
-      const skipped = result.receipt.skipped.length;
-      return { message: t.assets.inbox.suggestionBatch(action, n, skipped, result.error ? errorMessage(result.error) : ''), undoable: n > 0 };
+      const skipped = batch.skipped + result.receipt.skipped.length;
+      const notice: ManageNotice = { message: t.assets.inbox.suggestionBatch(action, n, skipped), undoable: n > 0, affectsItem: false };
+      bulkUndo.current = n ? { notice, revision: result.revision } : null;
+      return notice;
     });
   }
   async function undo() {
@@ -429,7 +454,9 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
     undoingRef.current = true;
     setUndoing(true);
     try {
-      await api.undo();
+      const bulk = bulkUndo.current;
+      await api.undo(bulk && noticeRef.current === bulk.notice ? bulk.revision : undefined);
+      bulkUndo.current = null;
       const decided = lastDecision.current;
       if (decided && noticeRef.current === decided.notice) {
         lastDecision.current = null;
@@ -642,9 +669,9 @@ function InboxQueue({ params, meta, review: ReviewDrawer }: InboxProps) {
         {ready && count > 0 && queue === 'assets' && !!snapshot?.counts.assets.none && <a className="button quiet" href={href('assets', { category: UNCATEGORIZED })}>{t.assets.inbox.organizeUnsortedAssets}</a>}
         {ready && count > 0 && queue === 'docs' && docs.resource.state === 'ready' && docs.resource.data.docs.some(doc => !doc.category && !doc.unit) &&
           <a className="button quiet" href={href('docs', { shelf: 'uncategorized' })}>{t.assets.inbox.organizeUnsortedDocuments}</a>}
-        {category && count > 1 && <>
-          <Button className="quiet" disabled={disabled} onClick={() => batch('dismiss')} title={queue === 'assets' ? t.assets.inbox.dismissSetProposalsAndIgnoreIndividualFileSuggestionsInThisCategory : undefined}>{t.assets.inbox.ignoreAll}</Button>
-          <Button className="quiet" disabled={disabled} onClick={() => batch('accept')} title={t.assets.inbox.acceptSuggestionsInTheSameCategoryWithoutModelDisagreement}>{t.assets.inbox.acceptAll}</Button>
+        {ready && count > 0 && queue !== 'review' && <>
+          <Button className="quiet" disabled={disabled || undoing || changingRoute} onClick={() => batch('dismiss')}>{t.assets.inbox.ignoreAll}</Button>
+          <Button className="quiet" disabled={disabled || undoing || changingRoute} onClick={() => batch('accept')}>{t.assets.inbox.acceptAll}</Button>
         </>}
         {ready && count > 0 && <Button className="primary" disabled={!revision || busy || undoing || changingRoute} onClick={() => void startRound(queue, category,
           queue === 'assets' ? groupCount >= count ? 'set' : groupCount > 0 ? kindChoice : 'suggestion' : undefined)}>

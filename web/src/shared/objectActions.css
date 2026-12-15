@@ -6,4 +6,3 @@
 .object-command.primary kbd { color: inherit; }
 .context-menu-item kbd { margin-inline-start: auto; }
 .object-context { display: contents; }
-.object-protection { margin-block: 5px 0; color: var(--muted); font-size: var(--xs); line-height: 1.45; }

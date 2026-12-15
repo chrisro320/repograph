@@ -81,6 +81,7 @@ fn http_annotations_coverage_and_bulk_review_share_revision_and_readonly_rules()
                 ("PATCH", u),
                 ("POST", "/api/suggestions/accept"),
                 ("POST", "/api/suggestions/dismiss"),
+                ("POST", "/api/suggestions/batch"),
             ] {
                 assert_eq!(send(a, m, u, "", "{}").await.status, 403);
             }
@@ -88,6 +89,64 @@ fn http_annotations_coverage_and_bulk_review_share_revision_and_readonly_rules()
         });
     assert_eq!(fs::read_to_string(r.join("docs/a.md")).unwrap(), "# A\n");
     assert!(!r.join(".repograph").exists());
+}
+
+#[test]
+fn suggestion_batch_is_one_atomic_undo_for_sets_and_files() {
+    use repograph_core::api::{AssetMeta, CatalogFile};
+    for action in ["accept", "dismiss"] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("repograph.toml"), "[[taxonomy.assets]]\nid='art'\nlabel='Art'\n").unwrap();
+        let mut catalog = CatalogFile::default();
+        let suggestion = json!({"category":"art","maturity":null,"tags":[],"reason":"test","confidence":0.9,"needs_vision":false,"by":"agent","at":"now"});
+        for path in ["one.png", "two.png", "three.png", "four.png", "loose.png"] {
+            fs::write(root.join(path), b"image").unwrap();
+            catalog.assets.insert(path.into(), AssetMeta {
+                suggestion: Some(serde_json::from_value(suggestion.clone()).unwrap()),
+                ..AssetMeta::default()
+            });
+        }
+        for (id, members) in [("set-first", ["one.png", "two.png"]), ("set-second", ["three.png", "four.png"])] {
+            catalog.sets.insert(id.into(), serde_json::from_value(json!({"id":id,"title":id,"state":"proposed","category":"art","members":members,"cover":null,"roles":{},"note":"","reason":"test","confidence":0.9,"by":"agent","created_at":"now","updated_at":"now"})).unwrap());
+        }
+        let path = root.join("catalog.json");
+        fs::write(&path, serde_json::to_vec(&catalog).unwrap()).unwrap();
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let router = repograph_server::router(root.into(), None, Some(&path), addr.port(), false, None).unwrap();
+            let server = tokio::spawn(repograph_server::listen(listener, router));
+            let initial = send(addr, "GET", "/api/catalog/planned", "", "").await.json();
+            let before: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            let header = format!("If-Match: \"{}\"\r\n", initial["revision"].as_str().unwrap());
+            let body = json!({"action":action,"sets":["set-first","set-second"],"paths":if action == "dismiss" { vec!["loose.png","one.png","three.png","missing.png"] } else { vec!["loose.png","missing.png"] }}).to_string();
+            assert_eq!(send(addr, "POST", "/api/suggestions/batch", "If-Match: stale\r\n", &body).await.status, 409);
+            let invalid = json!({"action":action,"sets":["set-first","missing-set"],"paths":["loose.png"]}).to_string();
+            assert_eq!(send(addr, "POST", "/api/suggestions/batch", &header, &invalid).await.status, 409);
+            assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(), before);
+            let response = send(addr, "POST", "/api/suggestions/batch", &header, &body).await;
+            assert_eq!(response.status, 200);
+            let result = response.json();
+            assert_eq!(result["item"], json!({"groups":2,"files":if action == "dismiss" { 3 } else { 1 },"skipped":[{"path":"missing.png","reason":"not_found"}]}));
+            let changed: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            assert!(changed["assets"]["loose.png"]["suggestion"].is_null());
+            if action == "accept" {
+                assert_eq!(changed["sets"]["set-first"]["state"], "confirmed");
+                assert_eq!(changed["sets"]["set-second"]["state"], "confirmed");
+                assert!(changed["assets"]["one.png"]["suggestion"].is_null());
+            } else {
+                assert!(changed["sets"]["set-first"].is_null());
+                assert!(changed["sets"]["set-second"].is_null());
+                assert!(changed["assets"]["one.png"]["suggestion"].is_null());
+                assert!(changed["assets"]["three.png"]["suggestion"].is_null());
+            }
+            let undo_header = format!("If-Match: \"{}\"\r\n", result["revision"].as_str().unwrap());
+            assert_eq!(send(addr, "POST", "/api/undo", &undo_header, "{}").await.status, 200);
+            assert_eq!(serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(), before);
+            server.abort();
+        });
+    }
 }
 
 #[test]

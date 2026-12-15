@@ -40,5 +40,5 @@ export function moveMockUnit(unit: Pick<UnitSummary, 'type' | 'id' | 'group'>, g
     const revision = changed();
     scanAfterMove();
     return { revision, item: { id: unit.id } };
-  });
+  }, false, 'unit');
 }

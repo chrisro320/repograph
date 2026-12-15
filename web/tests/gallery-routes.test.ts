@@ -137,6 +137,7 @@ test('bad enum values neither filter the data nor light up a filter indicator', 
   const query = readQuery(parseHash('#/assets?kind=nope&status=draft,fake,draft&cleanup=none&sort=bad&ref=none').params);
   assert.deepEqual(query.kind, []);
   assert.deepEqual(query.status, ['draft']);
+  assert.equal(query.cleanup, undefined);
   assert.deepEqual(activeFilters(query), ['status']);
   assert.equal(query.sort, '-mtime');
 });

@@ -1,11 +1,8 @@
 import { t } from '../i18n';
-import type { BulkAssetResult, ReviewField } from '@contract';
-
 export interface ManageNotice {
   message: string;
   undoable: boolean;
   affectsItem?: false;
-  basket?: { rejected: BulkAssetResult['rejected']; fields: ReviewField[]; admit?: (paths: string[]) => Promise<unknown> };
   rehomeTarget?: { id: string; label: string; sources?: string[] };
   queueHref?: string;
   queueLabel?: string;

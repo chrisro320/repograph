@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Folder, FolderOpen } from 'lucide-react';
+import { Check, ChevronRight, Folder, FolderOpen, Minus } from 'lucide-react';
 import type { AssetItem, CoverPreview, TaxNode } from '@contract';
 import type { AssetQuery } from '../../api';
 import { assetPageSize, useAssetPage, useAssetWindow } from '../../api/hooks';
@@ -63,8 +63,15 @@ interface FolderActions extends GroupActions {
   openAsset: (item: AssetItem, location: ActionLocation, release?: () => void) => void;
 }
 
-export function GalleryFolders({ nodes, unsorted, sample, params, drag, onDropAssets, assetsLabel, ...actions }:
-  GalleryFolderList & FolderActions & { drag: DragPayload | null }) {
+interface FolderSelection {
+  active: boolean;
+  disabled: boolean;
+  picked: (node: TaxNode) => boolean | 'mixed';
+  toggle: (node: TaxNode) => void;
+}
+
+export function GalleryFolders({ nodes, unsorted, sample, params, drag, onDropAssets, assetsLabel, selection, ...actions }:
+  GalleryFolderList & FolderActions & { drag: DragPayload | null; selection?: FolderSelection }) {
   const root = useRef<HTMLElement>(null);
   const hover = useHoverPreview<HTMLAnchorElement>(actions.hoverEnabled && !drag);
   const entries: readonly TaxNode[] = unsorted > 0 ? [...nodes, {
@@ -81,34 +88,48 @@ export function GalleryFolders({ nodes, unsorted, sample, params, drag, onDropAs
     const Icon = id === UNCATEGORIZED ? FolderOpen : Folder;
     const covers = folderArt(node);
     const expandable = count > 0 || node.children.length > 0;
-    return <a key={id} className="gallery-folder" data-folder-id={id} href={categoryUrl(params, id)} draggable={false}
-      aria-label={`${label} · ${t.assets.gallery.folderTotalAccessible(count)}`} data-pointer-drop={moving ? id : undefined}
-      onPointerEnter={expandable ? hover.trigger : undefined} onPointerLeave={hover.leave}
-      onFocus={expandable ? hover.focus : undefined} onBlur={hover.leave}>
-      <span className="gallery-folder-art" data-covers={covers.length} aria-hidden="true">
-        {covers.length ? covers.map((image, index) => <span className="gallery-folder-image" data-fit={cutout(image) || undefined} key={image.path}>
-          <ContactImage path={image.path} kind="image" mtime={image.mtime} w={index === 0 || covers.length === 2 ? 320 : 160} />
-        </span>) : <Icon size={32} strokeWidth={1.5} />}
-      </span>
-      <span className="gallery-folder-info">
-        <span className="gallery-folder-name">{label}</span>
-        <span className="gallery-folder-count">{number.format(count)}</span>
-      </span>
-      {moving && <span className="category-drop-label" data-pointer-feedback>{pointerDropLabel({ action: 'rehome', target: label, count: moving.count })}</span>}
-    </a>;
+    const picked = selection?.picked(node) ?? false;
+    return <div key={id} className="gallery-folder-card">
+      <a className="gallery-folder" data-folder-id={id} href={categoryUrl(params, id)} draggable={false}
+        aria-label={`${label} · ${t.assets.gallery.folderTotalAccessible(count)}`} data-pointer-drop={moving ? id : undefined}
+        onPointerEnter={expandable ? hover.trigger : undefined} onPointerLeave={hover.leave}
+        onFocus={expandable ? hover.focus : undefined} onBlur={hover.leave}
+        onKeyDown={event => {
+          if (!selection || selection.disabled || !count || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+            event.key.toLowerCase() !== 'x') return;
+          event.preventDefault();
+          selection.toggle(node);
+        }}>
+        <span className="gallery-folder-art" data-covers={covers.length} aria-hidden="true">
+          {covers.length ? covers.map((image, index) => <span className="gallery-folder-image" data-fit={cutout(image) || undefined} key={image.path}>
+            <ContactImage path={image.path} kind="image" mtime={image.mtime} w={index === 0 || covers.length === 2 ? 320 : 160} />
+          </span>) : <Icon size={32} strokeWidth={1.5} />}
+        </span>
+        <span className="gallery-folder-info">
+          <span className="gallery-folder-name">{label}</span>
+          <span className="gallery-folder-count">{number.format(count)}</span>
+        </span>
+        {moving && <span className="category-drop-label" data-pointer-feedback>{pointerDropLabel({ action: 'rehome', target: label, count: moving.count })}</span>}
+      </a>
+      {selection && count > 0 && <button type="button" className="plate-select" role="checkbox" aria-checked={picked}
+        aria-label={t.assets.sets.selectNamed(label)} data-folder-select={id} data-active={selection.active || undefined}
+        disabled={selection.disabled} onClick={() => selection.toggle(node)}>
+        <span className="plate-check" aria-hidden="true">{picked === 'mixed' ? <Minus size={14} strokeWidth={2.5} /> : <Check size={14} strokeWidth={2.5} />}</span>
+      </button>}
+    </div>;
   }
   return <>
     <nav className="gallery-folders" aria-label={t.assets.gallery.folders} ref={root} data-pointer-zone="">
       <h2>{t.assets.gallery.folders} <span>{number.format(entries.length)}</span></h2>
       <div className="gallery-folder-grid" onKeyDown={folderKeys}>{entries.map(card)}</div>
-      {active && <ExpandedFolder key={active.id} node={active} params={params} hover={hover} {...actions} />}
+      {active && <ExpandedFolder key={active.id} node={active} params={params} hover={hover} selection={selection} {...actions} />}
     </nav>
     {assetsLabel && <h2>{assetsLabel}</h2>}
   </>;
 }
 
-function ExpandedFolder({ node, params, query, hover, hoverEnabled, memberHref, rememberOrigin, openAsset }:
-  FolderActions & { node: TaxNode; params: URLSearchParams; hover: GroupHover }) {
+function ExpandedFolder({ node, params, query, hover, hoverEnabled, memberHref, rememberOrigin, openAsset, selection }:
+  FolderActions & { node: TaxNode; params: URLSearchParams; hover: GroupHover; selection?: FolderSelection }) {
   const folders = useMemo(() => node.children.map(child => ({
     label: child.label, count: child.count, href: categoryUrl(params, child.id), cover: folderArt(child)[0],
   })), [node.children, params]);
@@ -123,6 +144,7 @@ function ExpandedFolder({ node, params, query, hover, hoverEnabled, memberHref, 
   const pending = offsets.includes(next);
   const error = pending && pages.error(next);
   return <ExpandedGroup hover={hover} title={node.label} count={node.count} folders={folders} items={items}
+    selection={selection && node.count > 0 ? { picked: selection.picked(node), disabled: selection.disabled, toggle: () => selection.toggle(node) } : undefined}
     ready={!direct || resource.state === 'error' || !!first && (folders.length > 0 || first.total > 0)}
     memberHref={memberHref} rememberOrigin={rememberOrigin} paused={!hoverEnabled}
     openMenu={(item, location, release) => { if (item) openAsset(item, location, release); }}

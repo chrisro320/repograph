@@ -1,20 +1,17 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { t } from '../../i18n';
-import { Archive, CheckSquare, Files, LockKeyhole, Shield, ShieldCheck, Trash2 } from 'lucide-react';
+import { CheckSquare, Files, LockKeyhole, Shield, ShieldCheck, Trash2 } from 'lucide-react';
 import type { DuplicateGroup, ReviewField } from '@contract';
-import { api } from '../../api';
-import { errorMessage, useHeld, useMeta } from '../../api/hooks';
+import { useHeld, useMeta } from '../../api/hooks';
 import { useSwitchMotion } from '../../design/motion';
-import { ArrowLink, Button, Skeleton } from '../../design/ui';
+import { Button, Skeleton } from '../../design/ui';
 import { href } from '../../routes';
 import { AccessNote, accessIssue } from '../../shared/AccessNote';
 import { bytes, number, roles } from '../../shared/format';
 import { assetComparisonImage, ComparisonTrigger } from '../../shared/ImageComparison';
-import type { ManageNotice } from '../../shared/manageNotice';
 import { ContactImage } from '../../shared/previews';
 import { protectionText } from '../../shared/protection';
 import { referenceGroups } from '../../shared/referenceGroups';
-import { UndoBar } from '../../shared/UndoBar';
 import { zoneName } from '../../shared/zones';
 import { duplicateRepair, duplicateSelection, duplicateThumb, prepareDuplicates, preparedDuplicates } from './duplicateData';
 import type { DuplicateContext, DuplicateCopy, Evidence } from './duplicateData';
@@ -48,23 +45,17 @@ export function DuplicateEvidence({ group, route, zones, access, position }: Evi
   const content = useRef<HTMLDivElement>(null);
   useSwitchMotion(content, shown.data ? shown.group.hash : undefined);
   return <div ref={held.state === 'ready' ? content : undefined}><DuplicateContent key={shown.group.hash} group={shown.group} route={shown.route} zones={zones}
-    access={access} data={shown.data} fresh={!transitioning && fresh} transitioning={transitioning} redraw={redraw} /></div>;
+    access={access} data={shown.data} fresh={!transitioning && fresh} /></div>;
 }
 
-function DuplicateContent({ group, route, zones, access, data, fresh, transitioning, redraw }: EvidenceProps & {
-  data: Evidence | undefined; fresh: boolean; transitioning: boolean; redraw: () => void;
+function DuplicateContent({ group, route, zones, access, data, fresh }: EvidenceProps & {
+  data: Evidence | undefined; fresh: boolean;
 }) {
-  const { revision, scanVersion, writable, reviewFields } = access;
+  const { revision, writable, reviewFields } = access;
   const { meta } = useMeta();
-  const { busy: repairing, enabled, deduplicate } = useRadarRepairs();
+  const { busy: repairing, enabled, deduplicate, discard } = useRadarRepairs();
   const [choice, setChoice] = useState<string>();
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
-  const [notice, setNotice] = useState<ManageNotice | null>(null);
-  const [actionError, setActionError] = useState('');
-  const [rejections, setRejections] = useState<ReadonlyMap<string, string>>(() => new Map());
-  const [action, setAction] = useState<'add' | 'undo' | null>(null);
-  const busy = useRef(false);
-  const revisionToUndo = useRef<string>(undefined);
   const { copies, cover } = data ?? {};
   const repair = useMemo(() => duplicateRepair(group, copies, choice), [group, copies, choice]);
   const { keep } = repair;
@@ -82,67 +73,27 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
     return images;
   }, [copies, keep, keeperLabel]);
 
-  const selected = duplicateSelection(group, copies, picked, keep);
+  const selected = duplicateSelection(group, copies, picked);
   const page = paginate(group.paths, route.detailPage, DETAIL_SIZE);
   const list = useRef<HTMLOListElement>(null);
   useSwitchMotion(list, page.page);
-  const active = writable && !!revision && fresh && !action && !repairing;
-  const canAdd = active && selected.valid && selected.paths.length > 0;
+  const active = writable && !!revision && fresh && !repairing;
+  const canDiscard = writable && fresh && !repairing && selected.paths.length > 0;
   const canRecycle = active && enabled && !!keep && repair.paths.length > 0 && !selected.paths.length;
 
   function choose(path: string) {
     setChoice(path);
     setPicked(previous => { const next = new Set(previous); next.delete(path); return next; });
-    setActionError('');
   }
 
   function recycle() {
-    if (!canRecycle || !keep || busy.current) return;
-    setNotice(null);
-    setActionError('');
+    if (!canRecycle || !keep) return;
     void deduplicate({ hash: group.hash, keep, paths: repair.paths });
   }
 
-  async function add() {
-    if (!canAdd || !revision || busy.current) return;
-    setActionError('');
-    setNotice(null);
-    busy.current = true;
-    setAction('add');
-    try {
-      const { revision: saved, item } = await api.patchAssets({ paths: selected.paths, patch: { cleanup: 'to_clean' } }, revision);
-      const { updated, rejected } = item;
-      const names = rejected.map(({ path, reasons }) => t.hygiene.dynamic.rejection(path, protectionText(reasons, reviewFields)));
-      setRejections(new Map(rejected.map(({ path, reasons }) => [path, protectionText(reasons, reviewFields)])));
-      const added = updated.length > 0;
-      revisionToUndo.current = added ? saved : undefined;
-      setNotice({ message: t.hygiene.dynamic.duplicateUpdate(updated.length, t.hygiene.dynamic.reasonList(names)),
-        undoable: added, tone: names.length ? 'error' : undefined, durationMs: names.length ? 12000 : undefined,
-        queueHref: added ? href('cleanup') : undefined, queueLabel: t.hygiene.text.viewBasket });
-      await prepareDuplicates(group, { scanVersion, revision: saved });
-      setPicked(new Set());
-      redraw();
-    } catch (error) {
-      setActionError(errorMessage(error));
-    } finally { busy.current = false; setAction(null); }
-  }
-
-  async function undo() {
-    if (transitioning || !notice?.undoable || !writable || busy.current || repairing) return;
-    busy.current = true;
-    setAction('undo');
-    try {
-      if ((await api.planned()).revision !== revisionToUndo.current) {
-        setNotice({ message: t.hygiene.text.catalogChanged, undoable: false, tone: 'error' });
-        return;
-      }
-      const { revision: restored } = await api.undo();
-      setNotice({ message: t.hygiene.text.undoRemoved, undoable: false });
-      await prepareDuplicates(group, { scanVersion, revision: restored });
-      redraw();
-    } catch (error) {
-      setNotice({ message: errorMessage(error), undoable: false, tone: 'error' });
-    } finally { busy.current = false; setAction(null); }
+  async function discardSelected() {
+    if (!canDiscard) return;
+    if (await discard({ paths: selected.paths, reason: t.hygiene.text.duplicateFiles })) setPicked(new Set());
   }
 
   return <div className="radar-duplicates">
@@ -185,16 +136,14 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
         const checked = picked.has(path) && selected.eligible.has(path);
         const eligible = selected.eligible.has(path);
         const kept = path === keep;
-        const locked = !!copy && !repair.movable.has(path);
         return <li key={path} className="select-row" data-file-path={path} data-row-selected={checked || undefined} data-kept={kept || undefined}>
-          {eligible ? <input type="checkbox" aria-label={t.hygiene.dynamic.addPath(path)} data-row-primary checked={checked}
-            disabled={!fresh || !!action || repairing || (!checked && selected.paths.length >= selected.limit)} onChange={event => {
-              setActionError('');
+          {eligible ? <input type="checkbox" aria-label={t.hygiene.dynamic.selectDiscardPath(path)} data-row-primary checked={checked}
+            disabled={!fresh || repairing} onChange={event => {
               const on = event.currentTarget.checked;
               setPicked(previous => { const next = new Set(previous); if (on) next.add(path); else next.delete(path); return next; });
             }} /> : <span aria-hidden="true" />}
           <RadarFileVisual path={path} kind={copy?.asset?.kind ?? copy?.file?.kind ?? undefined} />
-          <CopyDetails path={path} copy={copy} locked={locked} zones={zones} reviewFields={reviewFields} rejection={rejections.get(path)} />
+          <CopyDetails path={path} copy={copy} zones={zones} reviewFields={reviewFields} />
           {repair.keepers.has(path) && <button type="button" className="icon-button radar-keep-copy"
             aria-label={`${t.hygiene.text.keepCopy} · ${path}`} title={kept ? keeperLabel : t.hygiene.text.keepCopy}
             aria-pressed={kept} disabled={!active || !enabled} onClick={() => choose(path)}>
@@ -209,22 +158,18 @@ function DuplicateContent({ group, route, zones, access, data, fresh, transition
         <div aria-live="polite" aria-atomic="true"><span className="visually-hidden">{t.hygiene.dynamic.selectedCopies(selected.paths.length)}</span>
           <CheckSquare size={16} aria-hidden="true" /><b aria-hidden="true">{number.format(selected.paths.length)}</b>
           <strong title={exactBytes(selected.bytes)}>{bytes(selected.bytes)}</strong></div>
-        <Button disabled={!canAdd} onClick={() => void add()}><Archive size={16} aria-hidden="true" />{t.hygiene.text.addBasket}</Button>
+        <Button disabled={!canDiscard} onClick={() => void discardSelected()}><Trash2 size={16} aria-hidden="true" />{t.shared.objectDiscard.action(false)}</Button>
       </div>
-      {actionError && <p role="alert">{actionError}</p>}
-      {!action && (!fresh || !revision) && <p>{t.hygiene.text.catalogNotLoaded}</p>}
+      {!fresh && <p>{t.hygiene.text.catalogNotLoaded}</p>}
       <AccessNote meta={meta} />
       {!writable && !accessIssue(meta) && <p>{t.hygiene.text.catalogUnavailable}</p>}
-      <ArrowLink to={href('cleanup')}>{t.hygiene.text.viewBasket}</ArrowLink>
     </div>
     <details className="radar-technical"><summary>{t.hygiene.text.comparisonBasis}</summary><div className="radar-hash"><b>SHA-256</b><code>{group.hash}</code></div></details>
-    <UndoBar notice={notice} canUndo={!transitioning && !repairing && !!notice?.undoable && writable} canJudge={false} undoing={action === 'undo'}
-      onUndo={() => void undo()} onDismiss={() => setNotice(null)} />
   </div>;
 }
 
-function CopyDetails({ path, copy, locked, zones, reviewFields, rejection }: {
-  path: string; copy?: DuplicateCopy; locked: boolean; zones: ReadonlyMap<string, string>; reviewFields: ReviewField[]; rejection?: string;
+function CopyDetails({ path, copy, zones, reviewFields }: {
+  path: string; copy?: DuplicateCopy; zones: ReadonlyMap<string, string>; reviewFields: ReviewField[];
 }) {
   const { asset, file, refs } = copy ?? {};
   const role = file?.role;
@@ -244,10 +189,7 @@ function CopyDetails({ path, copy, locked, zones, reviewFields, rejection }: {
         {path.includes('/') && <code>{path.slice(0, path.lastIndexOf('/') + 1)}</code>}
         <strong>{path.slice(path.lastIndexOf('/') + 1)}</strong>
       </a>
-      {locked && <LockKeyhole size={16} className="radar-duplicate-lock" aria-label={asset?.protect.length ? t.hygiene.text.cannotAddBasket : t.cleanup.risks.protected} />}
-      {asset?.cleanup === 'to_clean' && <Archive size={16} className="radar-duplicate-in-basket" aria-label={t.hygiene.text.inBasket} />}
     </div>
-    {rejection && <p className="radar-duplicate-reason" role="alert">{rejection}</p>}
     {reasons && <p className="radar-duplicate-reason">{reasons}</p>}
     <div className="radar-duplicate-ref">
       {(zone || role) && <span>{zone ? zoneName(zones, zone) : role ? roles[role] : ''}</span>}
