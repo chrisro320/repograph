@@ -14,6 +14,7 @@ import { replaceSet, setOf, sets } from './setFacts';
 import { addDocNode, assetRuleCategory, classified, currentAssetNodes, currentDocNodes, knownCategory, replaceAssetNodes, ruleOverrides } from './taxonomy';
 import type { AssetNodeDef } from './taxonomy';
 import { applyUndo, registerUndoSource, runUndoable } from './undo';
+import { membersFollow } from './sets';
 
 let renames: { from: string; to: string }[][] = [];
 registerUndoSource({
@@ -108,6 +109,7 @@ function applyMove(category: string | null, rawPaths: readonly string[], rawSets
     const current = sets.get(id)!;
     if (current.state === 'proposed') for (const member of current.members) trackMember(member, true, now);
     const updated: AssetSet = { ...current, category, state: 'confirmed', updated_at: now };
+    membersFollow(updated, now);
     replaceSet(id, updated);
   }
   return uniquePaths.length + uniqueSets.length;

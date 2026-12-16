@@ -40,7 +40,7 @@ export function memberSelection(paths: ReadonlySet<string>, members: readonly st
 interface Draft extends PathSelection { route: string; revision: string }
 type Operation = 'collect' | 'submit';
 type Notice = { kind: 'stale' | 'error' | 'marquee'; text: string };
-type SelectedItem = Pick<AssetItem, 'path' | 'cleanup' | 'protect' | 'category'>;
+type SelectedItem = Pick<AssetItem, 'path' | 'cleanup' | 'protect' | 'category' | 'linked'>;
 export interface SelectionState { draft: Draft | null; working: Operation | null; notice: Notice | null }
 const idle: SelectionState = { draft: null, working: null, notice: null };
 const stale: Notice = { kind: 'stale', text: t.assets.selection.theAssetIndexOrCatalogChangedSoTheSelectionWasClearedReviewAndSelectAgain };

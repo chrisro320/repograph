@@ -238,10 +238,13 @@ impl CatalogFile {
         if !FileKind::of(&p).media() || !checked(root, rules, &p)?.is_file() {
             return Err(crate::error::missing(path));
         }
-        Ok(match self.assets.entry(p.into_owned()) {
+        Ok(self.asset_record(p.into_owned()))
+    }
+    fn asset_record(&mut self, path: String) -> (&mut AssetMeta, bool) {
+        match self.assets.entry(path) {
             Entry::Occupied(e) => (e.into_mut(), false),
             Entry::Vacant(e) => (e.insert(AssetMeta::default()), true),
-        })
+        }
     }
     pub(crate) fn patch_asset(
         &mut self,
@@ -251,7 +254,12 @@ impl CatalogFile {
     ) -> Result<Edit<&AssetMeta>> {
         let cfg = &repo.settings.config;
         super::metadata::validate_asset(cfg, patch)?;
-        let (m, created) = self.asset_entry(&repo.root, &cfg.scan, path)?;
+        let (m, created) = if repo.file(path).is_some_and(|f| f.is_linked()) {
+            repo.open_media(path)?;
+            self.asset_record(path.to_owned())
+        } else {
+            self.asset_entry(&repo.root, &cfg.scan, path)?
+        };
         let mut changed = super::metadata::apply_asset(m, patch);
         match patch.status {
             Change::Set(s) => changed = set_asset_status(m, s, repo.live_hash(path)?, changed)?,

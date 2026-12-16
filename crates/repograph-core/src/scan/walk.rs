@@ -5,6 +5,7 @@ pub struct Inventory {
     pub files: Vec<FileEntry>,
     pub dirs: BTreeMap<Arc<str>, DirInfo>,
     pub ignored_dirs: Vec<IgnoredDir>,
+    pub linked_media: Vec<Arc<LinkedMedia>>,
     pub(super) pruned: std::collections::HashSet<Box<str>>,
 }
 
@@ -69,6 +70,7 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
     };
     let mut subdirs = Vec::new();
     let mut files = Vec::new();
+    let mut linked_child = false;
     let mut header_buffer = [0; header::LIMIT];
     for entry in dir {
         let entry = match entry {
@@ -105,17 +107,15 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
             walk.pruned(&path);
             match checked(root, &settings.config.scan, &path) {
                 Ok(p) => p,
-                Err(e)
-                    if matches!(
-                        e.downcast_ref::<crate::error::DomainError>(),
-                        Some(
-                            crate::error::DomainError::BadPath(_)
-                                | crate::error::DomainError::Excluded(_)
-                        )
-                    ) =>
-                {
+                Err(e) if matches!(e.downcast_ref(), Some(crate::error::DomainError::BadPath(_))) => {
+                    if alias.is_none() && (!settings.config.scan.gitignore || !ctx.matches(&entry.path(), true)
+                        || walk.tracked(&path, true) || ignores.included(&path, true))
+                    {
+                        linked_child |= linked::visit(walk, &path);
+                    }
                     continue;
                 }
+                Err(e) if matches!(e.downcast_ref(), Some(crate::error::DomainError::Excluded(_))) => continue,
                 Err(e) => return Err(e),
             }
         } else {
@@ -199,6 +199,7 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
                 .or_else(|| Scope::of(kind)).filter(|_| !private_key);
             files.push(FileEntry {
                 kind,
+                linked: None,
                 git_ignored,
                 verify_pem,
                 private_key,
@@ -227,7 +228,7 @@ pub(super) fn visit(walk: &Walk<'_>, disk: &Path, rel: &str, ancestors: Option<&
         .try_reduce(|| false, |a, b| Ok(a || b))?;
     let included = ignores.included(rel, false);
     let ignored = dir_ignored && !walk.tracked(rel, true) && !included;
-    if ignored && settings.config.scan.gitignore && files.is_empty() && !children {
+    if ignored && settings.config.scan.gitignore && files.is_empty() && !children && !linked_child {
         walk.skipped(rel, disk);
         return Ok(false);
     }

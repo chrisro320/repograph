@@ -98,6 +98,7 @@ export interface Meta {
   cache_dir: string; // absolute
   scan: ScanStatus;
   composition: FileComposition | null;
+  linked_media: LinkedMedia[];
   watch: WatchStatus;
   hygiene: Progress;
   checks: { running: boolean; finished: number; plugins: string[] };
@@ -158,6 +159,11 @@ export interface KeyDocsInput {
 }
 export interface ScanIncludeInput {
   path: string;
+}
+export interface LinkedMedia {
+  path: string;
+  target: string;
+  enabled: boolean;
 }
 
 export interface PackInfo {
@@ -1086,6 +1092,7 @@ export interface AssetPage {
 
 export interface AssetItem extends FileClassification {
   path: string;
+  linked?: true;
   name: string;
   kind: MediaKind;
   ext: string; // lowercase, no dot

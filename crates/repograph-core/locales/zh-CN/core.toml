@@ -226,6 +226,11 @@ catalog = "无法确定图录记录的归属"
 pending = "引用扫描未完成"
 mixed = "一次只能修正同一类问题"
 
+[import]
+invalid = "请选择 1 至 512 个非空素材文件，总计不超过 2 GiB。"
+hidden = "项目已将 {path} 排除在画廊外。"
+unsupported = "不支持的素材文件：{name}"
+
 [rename]
 changed = "文件已更改，未覆盖"
 destination_exists = "目标位置已有文件或图录记录：{path}"

@@ -130,10 +130,18 @@ export const api: Client = {
   createProjectConfig: input => request('project/config', undefined, write('POST', input)),
   setKeyDocs: (input, revision) => request('project/key-docs', undefined, write('PUT', input, revision)),
   includeInScan: (input, revision) => request('project/scan-include', undefined, write('POST', input, revision)),
+  setLinkedMedia: input => request('project/linked-media', undefined, write('PUT', input)),
   patchAssetCategory: (id, patch, revision) => request('taxonomy/assets', { id }, write('PATCH', patch, revision)),
   deleteAssetCategory: (id, revision) => request('taxonomy/assets', { id }, write('DELETE', undefined, revision)),
   moveAssets: (input, revision) => request('assets/move', undefined, write('POST', input, revision)),
   renameAsset: (input, revision) => request('assets/rename', undefined, write('POST', input, revision)),
+  importAssets: ({ files, category }, revision) => {
+    const body = new FormData();
+    for (const file of files) body.append('files', file);
+    const headers = new Headers(write('POST', undefined, revision).headers);
+    headers.delete('Content-Type');
+    return request('assets/import', { category: category ?? undefined }, { method: 'POST', headers, body });
+  },
   undo: revision => request('undo', undefined, write('POST', undefined, revision)),
   startRehome: input => request('judge/rehome', undefined, write('POST', input)),
   judge: signal => read('judge', undefined, signal),

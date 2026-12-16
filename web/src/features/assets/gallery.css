@@ -13,6 +13,11 @@
 :where(.gallery-feature) .gallery-page .page-heading { margin-bottom: var(--space-3); }
 :where(.gallery-feature) .gallery-page .heading-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 :where(.gallery-feature) .gallery-page .heading-tools .saved-view-trigger { border-color: transparent; }
+:where(.gallery-feature) .linked-folder-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding-block: var(--space-3); border-block-start: 1px solid var(--line); }
+:where(.gallery-feature) .linked-folder-path { display: grid; gap: var(--space-1); flex: 1 1 18rem; min-inline-size: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+:where(.gallery-feature) .linked-folder-target { display: flex; gap: var(--space-1); align-items: baseline; color: var(--muted); font: var(--sm)/1.5 var(--font-code); }
+:where(.gallery-feature) .linked-folder-target svg { flex: none; align-self: start; margin-block-start: .2em; }
+:where(.gallery-feature) .linked-folder-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); margin-inline-start: auto; }
 :where(.gallery-feature) .gallery-page .heading-tools .judge-entry-btn { background: transparent; border-color: transparent; color: var(--muted); }
 :where(.gallery-feature) .gallery-page .heading-tools .judge-entry-btn:hover { background: var(--wash); color: var(--ink); }
 :where(.gallery-feature) .gallery-page .heading-tools .judge-entry-btn > svg { color: inherit; }

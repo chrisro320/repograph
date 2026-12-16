@@ -10,6 +10,9 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use std::{collections::{BTreeMap, BTreeSet}, fs::File, path::{Path, PathBuf}};
 
+mod import;
+pub use import::AssetImports;
+
 struct Move {
     from: String,
     to: String,
@@ -19,6 +22,7 @@ struct Move {
 pub(crate) struct AssetRename {
     root: PathBuf,
     moves: Vec<Move>,
+    _imports: Option<AssetImports>,
 }
 
 pub(crate) struct RenamedAsset {
@@ -135,6 +139,7 @@ impl AssetRename {
         Ok((result, Some(Self {
             root: repo.root.clone(),
             moves: pairs.into_iter().map(|(from, to, identity)| Move { from, to, identity }).collect(),
+            _imports: None,
         })))
     }
 
@@ -212,7 +217,7 @@ mod tests {
         let moves = [("one.png", "two.png"), ("one.png.import", "two.png.import")].into_iter().map(|(from, to)| {
             Move { from: from.into(), to: to.into(), identity: Identity::path(&root.join(from)).unwrap() }
         }).collect();
-        AssetRename { root: root.into(), moves }
+        AssetRename { root: root.into(), moves, _imports: None }
     }
 
     #[test]

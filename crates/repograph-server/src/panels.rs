@@ -66,6 +66,7 @@ pub(crate) async fn inspect(app: App, path: String, mount: MountPoint) -> Result
         let (app, path, mount_name) = (app.clone(), path.clone(), mount_name.clone());
         tokio::task::spawn_blocking(move || -> Result<Vec<Found>> {
             let file = generation.repo.file(&path).ok_or_else(|| missing(repograph_core::tr!("server.message_000")))?;
+            if file.is_linked() { return Ok(Vec::new()); }
             let ext = extension(&path);
             let sha = generation.repo.hash(file).map(|hash| hash.to_string());
             Ok(available(&app)?.into_iter()

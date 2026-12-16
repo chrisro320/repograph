@@ -168,6 +168,7 @@ enum Answer { Keep, Suggest { confidence: f64, reason: String } }
 fn preview(app: &App, path: &str, dest: &Path) -> plugins::Result<()> {
     let problem = || Fault(StatusCode::UNPROCESSABLE_ENTITY, "bad_request", repograph_core::tr!("server.message_024").into());
     let i = app.current_index();
+    if i.repo.file(path).is_some_and(|f| f.is_linked()) { return Err(problem()); }
     match app.0.thumbs.get(&i.repo, &app.0.cache_dir, path, 640).map_err(|_| problem())? {
         Thumbnail::Cached(p) => {
             let next = dest.join("next");

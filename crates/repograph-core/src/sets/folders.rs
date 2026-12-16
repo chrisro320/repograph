@@ -4,11 +4,12 @@ use crate::{
     catalog::Edit,
     error::invalid,
     index::Index,
-    paths::name,
+    paths::{name, parent},
+    scan::Repo,
 };
 use anyhow::Result;
 use sha2::{Digest, Sha256};
-use std::time::SystemTime;
+use std::{collections::HashSet, time::SystemTime};
 
 const FOLDER_RULE: &str = "rule:subject-folder";
 
@@ -33,13 +34,27 @@ pub fn set_candidate_dismissal(c: &mut CatalogFile, key: &str, dismissed: bool) 
     Ok(Edit { item: (), changed })
 }
 
-pub(super) fn remember_dissolution(c: &mut CatalogFile, mut set: AssetSet) {
-    set.members.sort_unstable();
-    c.dismissed_folder_sets.insert(membership_key(set.members.iter().map(String::as_str)));
+pub(super) fn remember_released(repo: &Repo, c: &mut CatalogFile, released: &[String]) {
+    if released.is_empty() || repo.settings.config.sets.tool_default_words.is_empty() {
+        return;
+    }
+    let directories: HashSet<_> = released.iter()
+        .filter_map(|path| repo.file(path))
+        .filter(|f| f.kind.media() && !f.noise)
+        .map(|f| parent(&f.path))
+        .filter(|dir| !dir.is_empty())
+        .collect();
+    if directories.is_empty() {
+        return;
+    }
+    let (files, groups) = structural(repo, c, false, true, Some(&directories));
+    for group in groups {
+        c.dismissed_folder_sets.insert(membership_key(group.paths.iter().map(|&n| files[n].path.as_ref())));
+    }
 }
 
 pub fn propose_folders(index: &Index, c: &mut CatalogFile) -> Result<Edit<()>> {
-    let (files, groups) = structural(&index.repo, c, false, true);
+    let (files, groups) = structural(&index.repo, c, false, true, None);
     let mut changed = false;
     let mut now = None;
     for group in groups {

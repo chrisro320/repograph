@@ -46,7 +46,11 @@ fn read(
     snapshot: bool,
     cancel: &AtomicBool,
 ) -> Result<Option<ContentHash>> {
-    let mut disk = access::open(root, rules, path)?;
+    let linked = file.and_then(|f| f.linked.as_ref().map(|link| (link, f)));
+    let mut disk = match linked {
+        Some((link, f)) => link.open(root, f)?,
+        None => access::open(root, rules, path)?,
+    };
     let id = Identity::file(&disk)?;
     let same = file.filter(|f| f.identity == id);
     if snapshot && same.is_none() {
@@ -74,9 +78,11 @@ fn read(
         }
         digest.update(&buf[..n]);
     }
-    if Identity::file(&disk)? != id
-        || !Identity::path(&access::checked(root, rules, path)?).is_ok_and(|m| m == id)
-    {
+    let current = match linked {
+        Some((link, f)) => link.open(root, f).is_ok(),
+        None => Identity::path(&access::checked(root, rules, path)?).is_ok_and(|m| m == id),
+    };
+    if Identity::file(&disk)? != id || !current {
         return Ok(None);
     }
     let hash = ContentHash(digest.finalize().into());
@@ -97,7 +103,7 @@ impl Repo {
             "superseded hygiene generation"
         );
         if f.private_key { return Ok(None); }
-        if let Some(hash) = f.sha256.get() {
+        if !f.is_linked() && let Some(hash) = f.sha256.get() {
             return Ok(Some(*hash));
         }
         match read(

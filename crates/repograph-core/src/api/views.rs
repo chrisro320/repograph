@@ -78,6 +78,8 @@ pub struct TreeResponse<'a> {
 #[derive(Serialize)]
 pub struct AssetItem<'a> {
     pub path: &'a str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub linked: bool,
     pub name: &'a str,
     pub kind: FileKind,
     pub ext: String,

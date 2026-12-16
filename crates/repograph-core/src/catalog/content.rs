@@ -155,6 +155,7 @@ fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> Result<us
     {
         if let Some(hash) = hash
             && repo.file(path).is_none()
+            && !repo.linked_media.iter().any(|link| crate::paths::below(path, &link.path))
         {
             if scope == Scope::Assets {
                 let paths = match &held {
@@ -184,7 +185,7 @@ fn carry(c: &mut CatalogFile, repo: &Repo, previous: Option<&Repo>) -> Result<us
             Some(Scope::Docs) if docs && !c.docs.contains_key(path) => Scope::Docs,
             _ => continue,
         };
-        if previous.is_some_and(|old| old.file(path).is_some()) {
+        if f.is_linked() || previous.is_some_and(|old| old.file(path).is_some()) {
             continue;
         }
         if let Some(hash) = repo.hash(f)

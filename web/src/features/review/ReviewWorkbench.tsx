@@ -507,7 +507,7 @@ export function ReviewWorkbench({ path, asset, revision, original, originalSize,
     <div className="review-workbench" data-review="workbench" ref={root} tabIndex={-1} onContextMenu={openMenu}>
       <div className="bench-main">
         <header className="bench-tools"><SourceLink /><div className="bench-file" data-file-path={asset?.path}><strong title={asset?.path}>{asset
-          ? <InlineName target={{ kind: 'asset', path: asset.path }} name={asset.name} revision={revision} writable={writable && !locked}
+          ? <InlineName target={{ kind: 'asset', path: asset.path }} name={asset.name} revision={revision} writable={writable && !locked && !asset.linked}
             beforeWrite={beforeWrite} onNotice={onManageAction} onBusy={setBusy} /> : t.review.assetPreview}</strong>
           <small>{asset && <>{kinds[asset.kind]} · {asset.ext.toUpperCase()} · {bytes(asset.size)}{asset.width && asset.height ? ` · ${asset.width} × ${asset.height}` : ''}</>}</small></div>
           <div className="bench-views"><SlidingSelection className="atlas-switch bench-grounds" role="group" aria-label={t.review.previewBackground}>

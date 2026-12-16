@@ -89,7 +89,7 @@ impl RefIndex {
             .files
             .par_iter()
             .map(|f| {
-                if f.private_key || repo.settings.is_metadata(&f.path) {
+                if f.is_linked() || f.private_key || repo.settings.is_metadata(&f.path) {
                     return Ok((Vec::new(), None, None));
                 }
                 let ext = extension(&f.path);

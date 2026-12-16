@@ -2,14 +2,14 @@ import { t } from '../../i18n';
 import type { EffectiveStatus, MediaKind, PlannedItem, ZoneSummary } from '@contract';
 import type { AssetQuery } from '../../api';
 import { assetPageSize } from '../../api/hooks';
-import { mediaExtensions as sharedMediaExtensions } from '../../shared/mediaTypes';
+import { matchesMediaKind, mediaExtensions as sharedMediaExtensions } from '../../shared/mediaTypes';
 import { categoryMatches } from '../../shared/taxonomy';
 import { planningLabel, withoutPlanningStatus } from '../../shared/planning';
 
 const fileStatuses = { unreviewed: t.assets.gallery.notReviewed, in_review: t.assets.gallery.pendingReview, draft: t.assets.gallery.draft, approved: t.assets.gallery.approved2, rejected: t.assets.shared.sendBack, archived: t.assets.gallery.archived } as const;
 export const statusOptions: Record<EffectiveStatus, string> = { planned: planningLabel, ...fileStatuses };
 export const galleryStatusOptions = (label: string | null): Record<string, string> => label === null ? fileStatuses : { planned: label, ...fileStatuses };
-export const kindOptions: Record<MediaKind, string> = { image: t.assets.gallery.images, model: t.assets.gallery.label3dModel, video: t.assets.gallery.video, audio: t.assets.gallery.audio };
+export const kindOptions = { image: t.assets.gallery.images, psd: 'PSD / PSB', model: t.assets.gallery.label3dModel, video: t.assets.gallery.video, audio: t.assets.gallery.audio };
 export const refOptions = { referenced: t.assets.gallery.used, orphan: t.assets.gallery.orphanedAssets, duplicate: t.assets.gallery.duplicateAssets } as const;
 export const sortOptions: Record<NonNullable<AssetQuery['sort']>, string> = { '-mtime': t.assets.gallery.recentlyModified, mtime: t.assets.gallery.oldestModified, path: t.assets.gallery.pathAZ, '-path': t.assets.gallery.pathZA, '-size': t.assets.gallery.largestFirst, size: t.assets.gallery.smallestFirst, '-inbound': t.assets.gallery.mostReferencedFirst, inbound: t.assets.gallery.leastReferencedFirst };
 export const filterKeys = ['q', 'kind', 'zone', 'status', 'category', 'tag', 'suggested', 'suggestion', 'ref', 'sort', 'orphan'] as const;
@@ -80,7 +80,7 @@ export function filteredPlans(items: PlannedItem[], query: AssetQuery, zones: Zo
     .sort((a, b) => b.path.length - a.path.length) : [];
   return items.filter(item => {
     if (query.status?.length && !query.status.includes(item.status)) return false;
-    if (query.kind?.length && !query.kind.some(kind => kind === plannedKind(item.target_path))) return false;
+    if (!matchesMediaKind(item.target_path, query.kind)) return false;
     if (query.category?.length && !query.category.some(filter => categoryMatches(item.category, filter, query.descendants))) return false;
     if (query.zone?.length && !query.zone.includes(prefixes.find(p => item.target_path === p.path || item.target_path.startsWith(`${p.path}/`))?.id ?? '_unzoned')) return false;
     return !needle || [item.target_path, item.category, item.title, item.note, item.prompt_brief, item.used_in_hint].some(v => v?.toLocaleLowerCase().includes(needle));

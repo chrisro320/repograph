@@ -170,6 +170,22 @@ test('the sets scenario returns matching representatives and dispatches batch wr
   const confirmed = await mock.set(keyArt.id);
   assert.equal(confirmed.items.find(item => item.path === keyArt.members[0])?.category_source, 'set');
   assert.equal(confirmed.items.find(item => item.path === keyArt.members.at(-1))?.category_source, 'human');
+  await t.test('dissolving a moved set expands its cards under the same filters and undo collapses them', async () => {
+    const category = 'crew/pilot';
+    const query = { ...wallQuery, category: [category], descendants: false, q: 'design/covers/' };
+    const moved = await cache.api.moveAssets({ paths: [], sets: [keyArt.id], category }, confirmed.revision);
+    const grouped = await cache.loadAssetPage(query, { offset: 0 });
+    assert.equal(grouped.total, 1);
+    assert.equal(grouped.items[0].set?.matching_size, keyArt.members.length);
+    const removed = await cache.api.deleteSet(keyArt.id, moved.revision);
+    const ungrouped = await cache.loadAssetPage(query, { offset: 0 });
+    assert.deepEqual(ungrouped.items.map(item => item.path), keyArt.members);
+    assert.ok(ungrouped.items.every(item => !item.set && item.category === category && item.category_source === 'human'));
+    assert.equal((await cache.api.undo(removed.revision)).revision, moved.revision);
+    assert.deepEqual((await cache.loadAssetPage(query, { offset: 0 })).items, grouped.items);
+    assert.equal((await cache.api.undo(moved.revision)).revision, confirmed.revision);
+    assert.deepEqual(await mock.set(keyArt.id), confirmed);
+  });
   await t.test('stacking in the gallery fixture always has one undo and retains the surviving state', async () => {
     const baseline = (await mock.sets()).revision;
     const files = similarSetSamples.slice(0, 2).map(item => ({ path: item.path }));
@@ -316,7 +332,12 @@ test('the sets scenario returns matching representatives and dispatches batch wr
   mockControls.toggleReadOnly();
   const dissolved = await mock.patchSet(created.id, { remove: [selected[0]] }, created.revision);
   assert.equal(dissolved.item, null);
-  assert.equal((await mock.asset(selected[0])).set, null);
+  for (const path of selected) {
+    const item = await mock.asset(path);
+    assert.equal(item.set, null);
+    assert.equal(item.category, created.items.find(member => member.path === path)!.category);
+    assert.equal(item.category_source, 'human');
+  }
 
   const matches = await mock.sets({ q: beacon.title });
   assert.deepEqual(matches.items.map(item => item.id), [beacon.id]);

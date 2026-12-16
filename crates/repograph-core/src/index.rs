@@ -190,7 +190,7 @@ impl Index {
 fn score_image_pixels(repo: &Repo, file: &FileEntry) -> Option<CoverScore> {
     const SW: u32 = 48;
     const SH: u32 = 27;
-    let fd = crate::access::open(&repo.root, &repo.settings.config.scan, &file.path).ok()?;
+    let fd = repo.open_media(&file.path).ok()?;
     if Identity::file(&fd).ok()? != file.identity {
         return None;
     }

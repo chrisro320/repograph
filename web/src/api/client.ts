@@ -14,12 +14,12 @@ import type {
   PlannedList, PlannedPatch, PurgeInput, RefsResponse, RehomeInput, RestoreInput, RestoreResult, SuggestionAcceptResult, SuggestionDismissResult, SuggestionBatchInput, SuggestionBatchResult,
   SetCandidateDismissalInput, SetCandidateReview,
   SetConfirmInput, SetCreateInput, SetDetail, SetList, SetPatch, SetSimilar, SetStackInput, SetStackResult, SetState,
-  KeyDocsInput, ProjectConfigCreated, ProjectConfigInput, ScanIncludeInput,
+  KeyDocsInput, LinkedMedia, ProjectConfigCreated, ProjectConfigInput, ScanIncludeInput,
   SpaceLevel, StructureFile, TaxCreateInput, TaxNodeRef, TaxPatchInput, Taxonomy, TextFile, TrashList, TreeResponse, UndoResult, UnitDetail, UnitList, UnitMoveInput, WriteResult,
 } from '@contract';
 
 export interface AssetQuery {
-  kind?: MediaKind[];
+  kind?: (MediaKind | 'psd')[];
   zone?: string[];
   status?: EffectiveStatus[];
   category?: string[];
@@ -118,6 +118,7 @@ export interface Client extends ReadTransport {
   createDocCategory(input: TaxCreateInput, revision?: string): Promise<WriteResult<TaxNodeRef>>;
   setKeyDocs(input: KeyDocsInput, revision?: string): Promise<WriteResult<KeyDocsInput>>;
   includeInScan(input: ScanIncludeInput, revision?: string): Promise<WriteResult<{ include: string[] }>>;
+  setLinkedMedia(input: LinkedMedia): Promise<LinkedMedia>;
   addPlan(input: PlannedInput, revision?: string): Promise<WriteResult<PlannedItem>>;
   patchPlan(id: string, patch: PlannedPatch, revision?: string): Promise<WriteResult<PlannedItem>>;
   deletePlan(id: string, revision?: string): Promise<{ revision: string }>;
@@ -140,6 +141,7 @@ export interface Client extends ReadTransport {
   deleteAssetCategory(id: string, revision?: string): Promise<WriteResult<TaxNodeRef | null>>;
   moveAssets(input: MoveInput, revision?: string): Promise<WriteResult<{ moved: number }>>;
   renameAsset(input: RenameAssetInput, revision: string): Promise<WriteResult<RenameAssetResult>>;
+  importAssets?(input: { files: File[]; category: string | null }, revision: string): Promise<WriteResult<{ paths: string[] }>>;
   saveModuleGroup(input: ModuleGroupInput, revision?: string): Promise<WriteResult<{ id: string }>>;
   deleteModuleGroup(id: string, revision?: string): Promise<{ revision: string }>;
   saveBoundaryRule(input: BoundaryRuleInput, revision?: string): Promise<WriteResult<BoundaryRule>>;

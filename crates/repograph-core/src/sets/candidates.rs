@@ -451,6 +451,7 @@ pub(super) fn structural<'a>(
     c: &CatalogFile,
     include_noise: bool,
     folders_only: bool,
+    directories: Option<&HashSet<&str>>,
 ) -> (Vec<&'a FileEntry>, Vec<Cluster<'a>>) {
     if folders_only && repo.settings.config.sets.tool_default_words.is_empty() {
         return (Vec::new(), Vec::new());
@@ -467,7 +468,7 @@ pub(super) fn structural<'a>(
                 break;
             }
         }
-        if !owned.contains_key(f.path.as_ref()) {
+        if directories.is_none_or(|dirs| dirs.contains(parent(&f.path))) && !owned.contains_key(f.path.as_ref()) {
             files.push(f);
         }
     }
@@ -481,7 +482,7 @@ pub fn candidates<'a>(
     include_noise: bool,
     fingerprints: &FingerprintIndex,
 ) -> SetCandidateBatch<'a> {
-    let (files, mut groups) = structural(repo, c, include_noise, false);
+    let (files, mut groups) = structural(repo, c, include_noise, false, None);
     visual::extend(&files, fingerprints, &mut groups);
     groups.sort_unstable_by(|a, b| a.key.cmp(&b.key));
     let items = groups

@@ -52,7 +52,7 @@ impl Checks {
         for plugin in plugins {
             if runs.contains_key(&plugin.id) { continue; }
             let paths = scope.get_or_insert_with(|| generation.repo.files.iter()
-                .filter(|f| !f.noise && !generation.repo.settings.is_metadata(&f.path))
+                .filter(|f| !f.is_linked() && !f.noise && !generation.repo.settings.is_metadata(&f.path))
                 .map(|f| f.path.to_string()).collect()).clone();
             let cancel = self.cancel.child_token();
             runs.insert(plugin.id.clone(), PluginCheck {

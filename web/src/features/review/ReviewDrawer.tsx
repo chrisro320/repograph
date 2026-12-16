@@ -483,7 +483,7 @@ function ReviewDrawerContent({ path, writable, expanded, setPage, quickLook, onE
   return <div onKeyDown={handleKeys}>
     <div ref={heading} tabIndex={-1}><PanelHeading kicker={t.review.collectionFilesAssets} onClose={() => requestLeave()}>{asset
       ? <InlineName target={{ kind: 'asset', path: asset.path }} name={asset.name} revision={copy?.revision ?? observed?.revision ?? null}
-        writable={writable && !drawerLocked && !expanded} beforeWrite={beforeWrite} onNotice={onManageAction} onBusy={setActing} />
+          writable={writable && !drawerLocked && !expanded && !asset.linked} beforeWrite={beforeWrite} onNotice={onManageAction} onBusy={setActing} />
       : path.split('/').at(-1)}</PanelHeading></div>
     <code className="panel-path">{path}</code>
     {reviewDecisions(false)}

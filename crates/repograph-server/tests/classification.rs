@@ -140,6 +140,9 @@ fn suggestion_batch_is_one_atomic_undo_for_sets_and_files() {
                 assert!(changed["sets"]["set-second"].is_null());
                 assert!(changed["assets"]["one.png"]["suggestion"].is_null());
                 assert!(changed["assets"]["three.png"]["suggestion"].is_null());
+                assert!(changed["assets"]["one.png"]["category"].is_null());
+                assert_eq!(changed["assets"]["two.png"], before["assets"]["two.png"]);
+                assert_eq!(changed["assets"]["four.png"], before["assets"]["four.png"]);
             }
             let undo_header = format!("If-Match: \"{}\"\r\n", result["revision"].as_str().unwrap());
             assert_eq!(send(addr, "POST", "/api/undo", &undo_header, "{}").await.status, 200);

@@ -16,7 +16,13 @@ pub fn patch_one<'a>(
     patch: &AssetMetaPatch,
 ) -> Result<Edit<&'a AssetMeta>> {
     let path = normalize(path)?;
-    repo.disk(&path)?;
+    if repo.file(&path).is_some_and(|f| f.is_linked()) {
+        if !matches!(patch.cleanup, Change::Keep) {
+            return Err(DomainError::BadPath(path.into_owned()).into());
+        }
+    } else {
+        repo.disk(&path)?;
+    }
     if matches!(patch.cleanup, Change::Set(Some(Cleanup::ToClean))) {
         let f = repo
             .file(&path)

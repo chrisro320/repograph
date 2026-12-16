@@ -35,7 +35,13 @@ pub fn stage_jpeg(path: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 pub fn cached_preview(cache: &Path, f: &crate::scan::FileEntry, width: usize) -> Option<PathBuf> {
-    hit(&stem(cache, &f.path, f.size, f.mtime, width), super::encode::OUTPUTS)
+    hit(&media_stem(cache, f, f.size, f.mtime, width), super::encode::OUTPUTS)
+}
+pub(super) fn media_stem(cache: &Path, f: &crate::scan::FileEntry, size: u64, mtime: SystemTime, w: usize) -> PathBuf {
+    if f.is_linked() {
+        return stem(cache, &format!("linked\0{}\0{:x?}", f.path, f.identity.stamp()), size, mtime, w);
+    }
+    stem(cache, &f.path, size, mtime, w)
 }
 pub(super) fn stem(cache: &Path, path: &str, size: u64, mtime: SystemTime, w: usize) -> PathBuf {
     let stamp = mtime

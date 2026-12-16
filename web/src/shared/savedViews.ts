@@ -6,7 +6,7 @@ import type { AssetQuery } from '../api';
 import { href } from '../routes';
 import { maturityLabels } from './documentMaturity';
 import { orphanLabels } from './format';
-import { mediaKind } from './mediaTypes';
+import { matchesMediaKind } from './mediaTypes';
 import { planningLabel, withoutPlanningStatus } from './planning';
 import { categoryMatches, indexCategories } from './taxonomy';
 
@@ -34,7 +34,7 @@ const keys = {
 } as const;
 const lists = { kind: true, zone: true, status: true, category: true, tag: true, ref: true };
 const statuses = { planned: planningLabel, unreviewed: t.shared.general.statuses.unreviewed, in_review: t.shared.general.statuses.in_review, draft: t.shared.general.statuses.draft, approved: t.shared.general.statuses.approved, rejected: t.shared.general.statuses.rejected, archived: t.shared.general.statuses.archived } as const;
-const kinds = { image: t.shared.general.image, model: t.shared.savedViews.threeDModel, video: t.shared.general.video, audio: t.shared.general.audio } as const;
+const kinds = { image: t.shared.general.image, psd: 'PSD / PSB', model: t.shared.savedViews.threeDModel, video: t.shared.general.video, audio: t.shared.general.audio } as const;
 const refs = { referenced: t.shared.savedViews.used, orphan: t.shared.savedViews.orphanAsset, duplicate: t.shared.savedViews.duplicateAsset } as const;
 const sorts = { '-mtime': t.shared.savedViews.recentlyModified, mtime: t.shared.savedViews.earliestModified, path: t.shared.savedViews.pathAscending, '-path': t.shared.savedViews.pathDescending, '-size': t.shared.savedViews.sizeDescending, size: t.shared.savedViews.sizeAscending, '-inbound': t.shared.savedViews.refsDescending, inbound: t.shared.savedViews.refsAscending } as const;
 const visibleStatuses = (Object.keys(statuses) as Array<keyof typeof statuses>).filter(status => status !== 'archived');
@@ -135,10 +135,7 @@ export function countMatchingPlans(items: readonly PlannedItem[], query: AssetQu
   let count = 0;
   for (const item of items) {
     if (query.status?.length && !query.status.includes(item.status)) continue;
-    if (query.kind?.length) {
-      const kind = mediaKind(item.target_path);
-      if (!kind || !query.kind.includes(kind)) continue;
-    }
+    if (!matchesMediaKind(item.target_path, query.kind)) continue;
     if (query.category?.length && !query.category.some(id => categoryMatches(item.category, id, query.descendants))) continue;
     if (query.zone?.length && !query.zone.includes(prefixes.find(p => item.target_path === p.path || item.target_path.startsWith(`${p.path}/`))?.id ?? '_unzoned')) continue;
     if (needle && ![item.target_path, item.category, item.title, item.note, item.prompt_brief, item.used_in_hint].some(value => value?.toLocaleLowerCase().includes(needle))) continue;

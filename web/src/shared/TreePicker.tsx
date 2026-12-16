@@ -4,6 +4,7 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import { ChevronDown, ChevronRight, Plus, Search, X } from 'lucide-react';
 import type { TaxNode } from '@contract';
 import { errorMessage } from '../api/hooks';
+import { useBlankCommit } from './blankCommit';
 import { number } from './format';
 import { ALL_CATEGORIES, categoryPath, categoryRows, CREATE_CATEGORY, indexCategories, matchingText, pickerChange, pickerKey, pickerOptions, UNCATEGORIZED } from './taxonomy';
 import type { CategoryRow, PickerAction } from './taxonomy';
@@ -140,14 +141,18 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
     setCreating(null);
     setError('');
   }
-  async function create() {
+  useBlankCommit(root, open && !!creating && !!name, () => { void create(true); });
+  async function create(dismiss = false) {
     if (!name || !onCreate || saving || reveal) return;
     const current = session.current;
     setSaving(true);
     setError('');
     try {
       const created = await onCreate(name, creating?.parent ?? null);
-      if (current === session.current) setReveal(created);
+      if (current === session.current) {
+        if (dismiss) close(false);
+        else setReveal(created);
+      }
     } catch (reason) {
       if (current === session.current) setError(errorMessage(reason));
     } finally {
@@ -225,7 +230,7 @@ export function TreePicker({ label, nodes, maxLeaf, value, onChange, disabled, c
     popup.showPopover();
     input.current?.focus({ preventScroll: true });
     const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) close(false);
+      if (!event.defaultPrevented && event.target instanceof Node && !root.current?.contains(event.target)) close(false);
     };
     document.addEventListener('pointerdown', outside, true);
     window.addEventListener('resize', place);

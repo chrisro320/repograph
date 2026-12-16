@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import type { CSSProperties, FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { SlidingSelection } from '../../shared/SlidingSelection';
+import { useBlankCommit } from '../../shared/blankCommit';
 import { ArrowUpToLine, FolderInput, GripVertical, LoaderCircle, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { JudgeJob, Taxonomy, TaxNode } from '@contract';
 import { AtlasDirectory, AtlasDirectoryCount, AtlasDirectoryDisclosure, AtlasDirectorySearch } from '../../shared/AtlasDirectory';
@@ -76,14 +77,19 @@ function InlineCategoryForm({
   const [nameError, setNameError] = useState(false);
   const nameErrorId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  useBlankCommit(formRef, !saving, () => {
+    if (label.trim()) void handleSubmit();
+    else onCancel();
+  });
 
   useEffect(() => {
     inputRef.current?.focus();
     if (initialLabel) inputRef.current?.select();
   }, [initialLabel]);
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
+  async function handleSubmit(event?: FormEvent) {
+    event?.preventDefault();
     if (saving) return;
     const trimmed = label.trim();
     if (!trimmed) {
@@ -108,9 +114,10 @@ function InlineCategoryForm({
   return (
     <form
       className="category-inline-form"
+      ref={formRef}
       style={{ '--category-depth': depth } as CSSProperties}
       onSubmit={handleSubmit}
-      onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); onCancel(); } }}
+      onKeyDown={event => { if (event.key === 'Escape' && !saving && !event.nativeEvent.isComposing) { event.stopPropagation(); onCancel(); } }}
       data-category-inline-form="true"
     >
       <div className="category-inline-head">{heading}</div>
@@ -260,6 +267,7 @@ export function GalleryCategoryRail({
 
   const option = (id: string | null, label: string, count: number, dropLabel?: string) => <a
     className="atlas-directory-shortcut select-row"
+    data-category-id={id ?? ''}
     href={categoryUrl(params, id)}
     aria-current={value === id ? 'location' : undefined}
     data-pointer-drop={dropLabel && id !== null ? id : undefined}

@@ -268,17 +268,18 @@ pub struct SuggestionBatchResult {
 
 pub fn review_batch(repo: &Repo, c: &mut CatalogFile, input: &SuggestionBatchInput) -> Result<Edit<SuggestionBatchResult>> {
     let mut seen = HashSet::new();
-    let mut groups = 0;
     for id in &input.sets {
-        if !seen.insert(id) { continue; }
+        if !seen.insert(id.as_str()) { continue; }
         if !c.sets.get(id).is_some_and(|set| set.info.state == SetState::Proposed) {
             return Err(crate::error::conflict(crate::tr!("server.message_180")));
         }
-        match input.action {
-            Decision::Accept => { crate::sets::confirm(repo, c, id, &SetConfirmInput::default())?; }
-            Decision::Dismiss => { crate::sets::dissolve(c, id)?; }
+        if input.action == Decision::Accept {
+            crate::sets::confirm(repo, c, id, &SetConfirmInput::default())?;
         }
-        groups += 1;
+    }
+    let groups = seen.len();
+    if input.action == Decision::Dismiss && groups > 0 {
+        crate::sets::dissolve_indexed(repo, c, seen)?;
     }
     let reviewed = review(repo, c, Some(&input.paths), input.action, &Filter::default())?;
     let (files, skipped) = match reviewed.item {
@@ -332,10 +333,10 @@ pub fn review(
         if !seen.insert(path.clone()) {
             continue;
         }
-        let disk = repo.disk(&path)?;
+        let present = repo.media_present(&path)?;
         let scope = repo
             .file(&path)
-            .filter(|_| disk.is_file())
+            .filter(|_| present)
             .and_then(|f| f.scope);
         if scope.is_some() && filter.scope.is_some() && scope != filter.scope {
             continue;

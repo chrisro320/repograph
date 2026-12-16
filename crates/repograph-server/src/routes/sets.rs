@@ -61,7 +61,7 @@ pub(crate) async fn similar(State(app): State<App>, Query(q): Query<Params>) -> 
 pub(crate) async fn folder(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
         let (revision, c) = app.read_catalog(i)?;
-        let path = q.path(&i.repo)?;
+        let path = q.media_path(&i.repo)?;
         Ok(ok(&sets::folder_preview(
             i,
             &i.hygiene.view(),
@@ -198,7 +198,7 @@ pub(crate) async fn dissolve(
         let id = q.required("id")?;
         let (revision, ()) = app
             .catalog(i)?
-            .update(expected(&h)?, |c| sets::dissolve(c, id))?;
+            .update(expected(&h)?, |c| sets::dissolve_indexed(&i.repo, c, [id]))?;
         Ok(ok(&serde_json::json!({"revision": revision})))
     })
     .await

@@ -43,7 +43,7 @@ fn category(config: &Config, c: Option<&str>) -> Result<()> {
 pub(crate) fn require_media(repo: &Repo, path: &str) -> Result<()> {
     if normalize(path)?.as_ref() != path
         || !repo.file(path).is_some_and(|f| f.kind.media())
-        || !repo.disk(path)?.is_file()
+        || !repo.media_present(path)?
     {
         return Err(invalid(crate::tr!("sets.media_not_indexed", path = path)));
     }
@@ -102,26 +102,65 @@ pub(super) fn new_id(c: &CatalogFile) -> String {
         }
     }
 }
-fn remove_members(set: &mut AssetSet, paths: &HashSet<&str>, now: &str) -> bool {
-    let count = set.members.len();
-    set.members.retain(|p| !paths.contains(p.as_str()));
-    if set.members.len() == count {
-        return false;
+fn keep_inherited(
+    assets: &mut BTreeMap<String, AssetMeta>,
+    set: &AssetSet,
+    paths: &[String],
+    now: &str,
+) {
+    let Some(category) = super::inherited(Some(set)) else { return };
+    for path in paths {
+        let meta = assets.entry(path.clone()).or_default();
+        if meta.category.is_some() && meta.category_source.is_some() {
+            continue;
+        }
+        meta.category = Some(category.to_owned());
+        meta.category_source = Some(CatalogSource::Human);
+        now.clone_into(&mut meta.updated_at);
+    }
+}
+fn remove_members(set: &mut AssetSet, paths: &HashSet<&str>, now: &str) -> Vec<String> {
+    let removed: Vec<_> = set.members.extract_if(.., |p| paths.contains(p.as_str())).collect();
+    if removed.is_empty() {
+        return removed;
     }
     set.roles.retain(|p, _| !paths.contains(p.as_str()));
     if set.cover.as_deref().is_some_and(|p| paths.contains(p)) {
         set.cover = None;
     }
     now.clone_into(&mut set.info.updated_at);
-    true
+    removed
 }
-fn move_out(c: &mut CatalogFile, paths: &HashSet<&str>, except: Option<&str>, now: &str) {
+fn move_out(
+    c: &mut CatalogFile,
+    paths: &HashSet<&str>,
+    except: Option<&str>,
+    destination_categorized: bool,
+    now: &str,
+) -> Vec<String> {
+    let mut released = Vec::new();
     if paths.is_empty() {
-        return;
+        return released;
     }
-    c.sets.retain(|id, s| {
-        Some(id.as_str()) == except || !remove_members(s, paths, now) || s.members.len() >= 2
+    c.sets.retain(|id, set| {
+        if Some(id.as_str()) == except {
+            return true;
+        }
+        let moved = remove_members(set, paths, now);
+        if moved.is_empty() {
+            return true;
+        }
+        if !destination_categorized {
+            keep_inherited(&mut c.assets, set, &moved, now);
+        }
+        if set.members.len() >= 2 {
+            return true;
+        }
+        keep_inherited(&mut c.assets, set, &set.members, now);
+        released.append(&mut set.members);
+        false
     });
+    released
 }
 fn track_member(
     repo: &Repo,
@@ -182,10 +221,11 @@ pub fn create(repo: &Repo, c: &mut CatalogFile, input: &SetCreateInput) -> Resul
 
 fn insert_confirmed(repo: &Repo, c: &mut CatalogFile, title: String, category: Option<String>, paths: Vec<String>) -> Result<Edit<String>> {
     let now = timestamp(SystemTime::now());
-    move_out(
+    let released = move_out(
         c,
         &paths.iter().map(String::as_str).collect(),
         None,
+        category.is_some(),
         &now,
     );
     let set = AssetSet {
@@ -210,6 +250,7 @@ fn insert_confirmed(repo: &Repo, c: &mut CatalogFile, title: String, category: O
     }
     let id = set.info.id.clone();
     c.sets.insert(id.clone(), set);
+    super::folders::remember_released(repo, c, &released);
     Ok(Edit {
         item: id,
         changed: true,
@@ -244,11 +285,13 @@ pub fn stack(index: &Index, c: &mut CatalogFile, input: &SetStackInput) -> Resul
             }
             require_media(repo, path)?;
             let now = timestamp(SystemTime::now());
-            move_out(c, &HashSet::from([path.as_str()]), Some(id), &now);
+            let categorized = super::inherited(Some(set)).is_some();
+            let released = move_out(c, &HashSet::from([path.as_str()]), Some(id), categorized, &now);
             track_member(repo, &mut c.assets, path, false, &now)?;
             let set = c.sets.get_mut(id).expect("receiver was excluded from removal");
             set.members.push(path.clone());
             set.info.updated_at = now;
+            super::folders::remember_released(repo, c, &released);
             Ok(Edit { item: id.clone(), changed: true })
         }
         (StackItem::Set(from), StackItem::Set(to)) => {
@@ -259,9 +302,13 @@ pub fn stack(index: &Index, c: &mut CatalogFile, input: &SetStackInput) -> Resul
             let (keep, remove) = if size(from)? > size(to)? { (from, to) } else { (to, from) };
             let donor = c.sets.remove(remove).expect("both sets exist");
             let set = c.sets.get_mut(keep).expect("sets are distinct");
+            let now = timestamp(SystemTime::now());
+            if super::inherited(Some(set)).is_none() {
+                keep_inherited(&mut c.assets, &donor, &donor.members, &now);
+            }
             set.members.extend(donor.members);
             set.roles.extend(donor.roles);
-            set.info.updated_at = timestamp(SystemTime::now());
+            set.info.updated_at = now;
             Ok(Edit { item: keep.clone(), changed: true })
         }
     }
@@ -303,9 +350,23 @@ pub fn confirm(
     }
     Ok(Edit { changed, item: () })
 }
+fn release_set(c: &mut CatalogFile, id: &str, now: &str) -> Result<Vec<String>> {
+    let mut set = c.sets.remove(id).ok_or_else(|| missing(id))?;
+    keep_inherited(&mut c.assets, &set, &set.members, now);
+    set.members.sort_unstable();
+    c.dismissed_folder_sets.insert(super::membership_key(set.members.iter().map(String::as_str)));
+    Ok(set.members)
+}
 pub fn dissolve(c: &mut CatalogFile, id: &str) -> Result<()> {
-    let set = c.sets.remove(id).ok_or_else(|| missing(id))?;
-    super::folders::remember_dissolution(c, set);
+    release_set(c, id, &timestamp(SystemTime::now())).map(drop)
+}
+pub fn dissolve_indexed<'a>(repo: &Repo, c: &mut CatalogFile, ids: impl IntoIterator<Item = &'a str>) -> Result<()> {
+    let now = timestamp(SystemTime::now());
+    let mut released = Vec::new();
+    for id in ids {
+        released.extend(release_set(c, id, &now)?);
+    }
+    super::folders::remember_released(repo, c, &released);
     Ok(())
 }
 pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Result<Edit<bool>> {
@@ -354,21 +415,24 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
     }
     let dissolves = members.len() < 2 && set.members.iter().any(|path| remove.contains(path.as_str()));
     let now = timestamp(SystemTime::now());
-    if !add.is_empty() {
-        move_out(c, &add.iter().copied().collect(), Some(id), &now);
-    }
+    let categorized = !dissolves && super::inherited(Some(set)).is_some();
+    let mut released = move_out(c, &add.iter().copied().collect(), Some(id), categorized, &now);
     for path in &add {
         track_member(repo, &mut c.assets, path, false, &now)?;
     }
     if dissolves {
-        dissolve(c, id)?;
+        released.extend(release_set(c, id, &now)?);
+        super::folders::remember_released(repo, c, &released);
         return Ok(Edit {
             item: false,
             changed: true,
         });
     }
     let set = c.sets.get_mut(id).expect("target not moved");
-    let mut changed = remove_members(set, &remove, &now) || !add.is_empty();
+    let removed = remove_members(set, &remove, &now);
+    let mut changed = !removed.is_empty() || !add.is_empty();
+    keep_inherited(&mut c.assets, set, &removed, &now);
+    released.extend(removed);
     set.members.extend(add.into_iter().map(str::to_owned));
     changed |= patch.title.apply(&mut set.info.title);
     changed |= patch.category.apply(&mut set.info.category);
@@ -393,6 +457,7 @@ pub fn patch(repo: &Repo, c: &mut CatalogFile, id: &str, patch: &SetPatch) -> Re
     if changed {
         set.info.updated_at = now;
     }
+    super::folders::remember_released(repo, c, &released);
     Ok(Edit {
         item: true,
         changed,
@@ -492,7 +557,7 @@ fn propose_inner(
         verified.retain(|path, _| p.input.paths.contains(path));
     }
     if !protect_proposed {
-        move_out(c, &taken, None, &now);
+        move_out(c, &taken, None, false, &now);
     }
     for (p, mut verified) in valid.into_iter().filter(|(p, _)| p.input.paths.len() >= 2) {
         let set = AssetSet {

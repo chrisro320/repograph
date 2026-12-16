@@ -5,6 +5,7 @@ import { errorMessage } from '../api/hooks';
 import { t } from '../i18n';
 import { href, parseHash } from '../routes';
 import type { ManageNotice } from './manageNotice';
+import { useBlankCommit } from './blankCommit';
 import './inlineName.css';
 
 export type InlineNameTarget = { kind: 'asset'; path: string } | { kind: 'set'; id: string };
@@ -131,6 +132,7 @@ export function InlineName({ target, name, revision, writable, onNotice, beforeW
     input.current.setSelectionRange(0, target.kind === 'asset' ? filenameParts(draft).stem.length : draft.length);
   }, [editing]);
   useLayoutEffect(() => () => { window.clearTimeout(timer.current); }, []);
+  useBlankCommit(root, editing && !saving, () => input.current?.blur());
   async function commit() {
     if (busy.current || cancelled.current) return;
     const next = target.kind === 'asset' ? filenameStem(draft, name) : draft.trim();

@@ -401,7 +401,7 @@ export function createApiState(transport: Client) {
       collectAssetPaths: async (query: AssetQuery, signal: AbortSignal) =>
         (await collectAssets(query, signal, item => item.path)).items,
       collectAssetSelection: async (query: AssetQuery, signal: AbortSignal) =>
-        (await collectAssets(query, signal, ({ path, cleanup, protect, category }) => ({ path, cleanup, protect, category }))).items,
+        (await collectAssets(query, signal, ({ path, cleanup, protect, category, linked }) => ({ path, cleanup, protect, category, ...(linked && { linked }) }))).items,
       collectAssetSuggestions: (query: AssetQuery, signal: AbortSignal) =>
         collectAssets({ ...query, suggested: true }, signal, ({ path, suggestion, set, disagreement }) => ({ path, suggestion, set, ...(disagreement ? { disagreement } : {}) })),
       collectAssetMemberships: async (query: AssetQuery, signal: AbortSignal) =>
@@ -447,6 +447,7 @@ export function createApiState(transport: Client) {
         await scan.filesChanged();
         return result;
       },
+      setLinkedMedia: fileMutation((input: Parameters<Client['setLinkedMedia']>[0]) => transport.setLinkedMedia(input)),
       includeInScan: async (...args: Parameters<Client['includeInScan']>) => {
         const result = await transport.includeInScan(...args);
         await scan.filesChanged();
@@ -461,6 +462,7 @@ export function createApiState(transport: Client) {
       deleteAssetCategory: write(transport.deleteAssetCategory, 1, true),
       moveAssets: write(transport.moveAssets, 1),
       renameAsset: write(transport.renameAsset, 1, false, () => scan.filesChanged()),
+      importAssets: transport.importAssets && write(transport.importAssets, 1, false, () => scan.filesChanged()),
       undo: write(async (expected?: string) => {
         if (expected !== undefined && expected !== revision) throw expiredUndo();
         try {

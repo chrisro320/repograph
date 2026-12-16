@@ -284,6 +284,20 @@ impl CatalogStore {
         })
         .map(|(revision, _, (id, moved))| (revision, id, moved))
     }
+    pub fn import_assets(
+        &self,
+        expected: &str,
+        index: &crate::index::Index,
+        category: Option<String>,
+        batch: crate::rename::AssetImports,
+    ) -> Result<(String, Vec<String>)> {
+        self.history.as_ref().context(crate::tr!("catalog.unit_move_no_history"))?;
+        self.transact_files(self.parent(true)?, Some(expected), |catalog, _| {
+            let (paths, files) = batch.prepare(index, catalog, category)?;
+            Ok((Edit::new(paths, true), None, Some(FileMove::Asset(files))))
+        })
+        .map(|(revision, _, paths)| (revision, paths))
+    }
     pub fn rename_asset(
         &self,
         expected: &str,

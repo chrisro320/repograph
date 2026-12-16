@@ -28,7 +28,7 @@ fn validate_source(
     version: crate::identity::Identity,
 ) -> Result<()> {
     if crate::identity::Identity::file(input)? != version
-        || crate::identity::Identity::file(&repo.open(p)?)? != version
+        || crate::identity::Identity::file(&repo.open_media(p)?)? != version
     {
         return Err(crate::error::DomainError::SourceChanged(p.into()).into());
     }
@@ -57,7 +57,7 @@ impl Thumbnails {
         if !matches!(f.kind, FileKind::Image | FileKind::Video) || full && f.kind != FileKind::Image {
             return Err(missing(crate::tr!("thumbs.no_preview")));
         }
-        let input = repo.open(p)?;
+        let input = repo.open_media(p)?;
         let format = Format::probe(&input)?;
         if format == Some(Format::Svg) || full && format == Some(Format::Avif) {
             return Ok(Thumbnail::Original(input));
@@ -67,7 +67,7 @@ impl Thumbnails {
         };
         let m = input.metadata()?;
         let version = crate::identity::Identity::file(&input)?;
-        let stem = cache::stem(cache, p, m.len(), m.modified()?, w);
+        let stem = cache::media_stem(cache, f, m.len(), m.modified()?, w);
         if let Some(path) = cache::hit(&stem, encode::OUTPUTS) {
             return Ok(Thumbnail::Cached(path));
         }
@@ -93,7 +93,7 @@ impl Thumbnails {
             Err(error) if format == Some(Format::Avif)
                 && !matches!(error.downcast_ref::<crate::error::DomainError>(), Some(crate::error::DomainError::SourceChanged(_))) => {
                 validate_source(repo, p, &input, version)?;
-                Ok(Thumbnail::Original(repo.open(p)?))
+                Ok(Thumbnail::Original(repo.open_media(p)?))
             }
             Err(error) => Err(error),
         }

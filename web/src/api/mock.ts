@@ -194,6 +194,7 @@ export const api: Client = {
     scanAfterMove();
     return { revision: revision(), item: { paths: next } };
   },
+  setLinkedMedia: async ({ path }) => missing(path),
   includeInScan: async ({ path }) => {
     requireWritable();
     throw new RequestError(400, 'bad_request', `「${path}」目前沒有被略過，請重新整理後再試。`);
@@ -219,7 +220,7 @@ export const api: Client = {
     const needle = query.q?.trim().toLowerCase();
     const inventory = assetItems();
     const matches = (asset: AssetItem) => {
-      return (!query.kind?.length || query.kind.includes(asset.kind))
+      return (!query.kind?.length || query.kind.includes(asset.kind) || query.kind.includes('psd') && ['psd', 'psb'].includes(asset.ext))
         && (!query.zone?.length || query.zone.includes(asset.zone ?? '_unzoned'))
         && (!query.status?.length || (asset.status !== 'planned' && query.status.includes(asset.status)))
         && (!query.category?.length || query.category.some(id => id === '_none' ? asset.category === null :

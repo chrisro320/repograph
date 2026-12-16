@@ -125,6 +125,7 @@ impl<'a> Row<'a> {
         let f = self.file;
         AssetItem {
             path: &f.path,
+            linked: f.is_linked(),
             name: name(&f.path),
             kind: f.kind,
             ext: extension(&f.path).to_ascii_lowercase(),
@@ -167,7 +168,8 @@ fn matching_row<'a>(
 ) -> Option<Row<'a>> {
     if !f.kind.media()
         || f.noise && (!q.include_noise || q.suggestion.is_some())
-        || !matches(q.kind, Some(f.kind.as_str()))
+        || !matches(q.kind, Some(f.kind.as_str())) && !(matches(q.kind, Some("psd"))
+            && ["psd", "psb"].iter().any(|ext| extension(&f.path).eq_ignore_ascii_case(ext)))
     {
         return None;
     }

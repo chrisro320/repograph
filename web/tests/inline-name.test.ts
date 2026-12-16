@@ -125,6 +125,27 @@ test('escape, empty names and unchanged names do not write; blur commits a chang
   assert.deepEqual(calls, [[{ path: 'art/hero.png', name: 'new' }, 'r1']]);
 });
 
+test('a gallery background press commits the name once before marquee capture, without Enter or a card click', async t => {
+  const calls: unknown[] = [];
+  t.mock.method(api, 'patchSet', async (...args) => { calls.push(args); return { revision: 'r2', item: null }; });
+  const mount = await render(createElement(InlineName, { target: { kind: 'set', id: 'set-1' }, name: 'Set',
+    revision: 'r1', writable: true, onNotice: () => {} }));
+  const input = await editName(mount);
+  await type(input, 'lowpoly');
+  const blank = document.createElement('div');
+  mount.append(blank);
+  let marquee = false;
+  blank.addEventListener('pointerdown', event => { marquee = !event.defaultPrevented; event.preventDefault(); });
+  const press = () => new window.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, isPrimary: true });
+  await act(async () => { input.dispatchEvent(press()); });
+  assert.equal(calls.length, 0);
+  await act(async () => { blank.dispatchEvent(press()); });
+  assert.equal(marquee, false);
+  assert.equal(mount.querySelector('input'), null);
+  assert.equal(mount.textContent, 'lowpoly');
+  assert.deepEqual(calls, [['set-1', { title: 'lowpoly' }, 'r1']]);
+});
+
 test('undo clears a pending optimistic set title even before the source refreshes', async t => {
   t.mock.method(api, 'patchSet', async () => ({ revision: 'r2', item: null }));
   const mount = await render(createElement(InlineName, { target: { kind: 'set', id: 'set-1' }, name: 'Set',

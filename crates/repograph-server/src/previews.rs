@@ -93,7 +93,7 @@ pub(crate) async fn render(app: &App, path: String, page: usize) -> Result<(Prev
     let (plugin, sha, base, metadata, cached) = {
         let (app, path) = (app.clone(), path.clone());
         tokio::task::spawn_blocking(move || -> Result<_> {
-            let file = generation.repo.file(&path).ok_or_else(|| missing(repograph_core::tr!("server.message_000")))?;
+            let file = generation.repo.file(&path).filter(|f| !f.is_linked()).ok_or_else(|| missing(repograph_core::tr!("server.message_000")))?;
             let ext = extension(&path);
             let plugin = available(&app)?.into_iter().find(|p| p.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
                 .ok_or_else(|| missing(repograph_core::tr!("server.message_003")))?;

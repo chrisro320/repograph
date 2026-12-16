@@ -25,7 +25,7 @@ import { CreateSet } from './CreateSet';
 import './objectActions.css';
 
 export type ActionTarget = { kind: 'asset'; item: AssetItem } | { kind: 'set'; set: SetRef | SetDetail } |
-  { kind: 'selection'; items: readonly (Pick<AssetItem, 'path' | 'cleanup' | 'protect' | 'category'> & Partial<Pick<AssetItem, 'set'>>)[]; parent?: SetDetail };
+  { kind: 'selection'; items: readonly (Pick<AssetItem, 'path' | 'cleanup' | 'protect' | 'category' | 'linked'> & Partial<Pick<AssetItem, 'set'>>)[]; parent?: SetDetail };
 export type ObjectChange = 'approve' | 'dissolve' | 'remove' | 'move' | 'edit' | 'discard';
 export interface ActionLocation { x: number; y: number; trigger: HTMLElement; move?: boolean }
 type Action = { id: string; label: string; icon: LucideIcon; select: (anchor: HTMLElement) => void; reason?: string; key?: string; primary?: boolean };
@@ -55,6 +55,7 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
   const token = group ? set?.revision : revision;
   const items = group ? set?.items : target.kind === 'selection' ? target.items : [target.item];
   const count = group ? set?.items.length ?? 0 : target.kind === 'selection' ? target.items.length : 1;
+  const linked = items?.some(item => item.linked);
   const paths = () => target.kind === 'selection' ? target.items.map(item => item.path) : asset ? [asset.path] : [];
   const title = group ? t.shared.objectActions.setTitle(membership!.title) : asset ? t.shared.objectActions.quotedName(asset.name) : t.shared.objectActions.assetCount(count);
   const root = useRef<HTMLDivElement>(null);
@@ -156,7 +157,7 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     ...await api.confirmSet(membership.id, {}, token!), message: t.shared.objectActions.approvedTitle(title),
   }), 'approve'), readOnly, true, 'Enter');
   add('move', t.shared.objectActions.moveToCategory, FolderInput, setPicker, readOnly || (!group && !count ? t.shared.general.selectAssetsFirst : !tree ? t.shared.objectActions.noCategoriesYet : undefined), true, 'M');
-  add('discard', t.shared.objectDiscard.action(group), Trash2, () => void run(async () => {
+  if (!linked) add('discard', t.shared.objectDiscard.action(group), Trash2, () => void run(async () => {
     const reason = group ? membership!.title : asset ? asset.name : target.kind === 'selection' ? target.parent?.title ?? '' : '';
     const notice = await discardObjects(api, { paths: group ? set!.members : items!.map(item => item.path), reason });
     return { revision: token ?? '', message: notice.message, notice };
@@ -175,13 +176,13 @@ export function ObjectActions({ target, revision, writable, blocked, shortcuts =
     if (asset?.path.includes('/')) add('folder', t.shared.objectActions.createSetFromFolderEllipsis, Layers3, () => openForm('folder'), readOnly);
   }
   if (items?.length) {
-    const commands = copyCommands(items.map(item => item.path));
+    const commands = copyCommands(items.map(item => item.path), !linked);
     for (const command of commands) {
       const reason = command.id === 'copy-file' && group && set?.missing.length ? t.shared.contextMenu.setIncomplete : undefined;
       add(command.id, command.label, command.icon, command.select, reason, false, command.key);
     }
   }
-  if (group || asset) add('rename', t.shared.objectActions.renameAction, Pencil, anchor => {
+  if (group || asset && !asset.linked) add('rename', t.shared.objectActions.renameAction, Pencil, anchor => {
     const subject = group ? { kind: 'set' as const, id: membership!.id } : { kind: 'asset' as const, path: asset!.path };
     if (requestInlineRename(subject, anchor)) return;
     setName(group ? membership!.title : asset!.name); setNameError(false); openForm('rename');

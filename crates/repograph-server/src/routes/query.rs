@@ -16,6 +16,14 @@ impl Params {
     pub(super) fn path<'a>(&'a self, r: &Repo) -> Result<Cow<'a, str>> {
         safe(r, self.required("path")?)
     }
+    pub(super) fn media_path<'a>(&'a self, r: &Repo) -> Result<Cow<'a, str>> {
+        let raw = self.required("path")?;
+        if r.file(raw).is_some_and(|f| f.is_linked()) {
+            r.open_media(raw)?;
+            return Ok(Cow::Borrowed(raw));
+        }
+        safe(r, raw)
+    }
     pub(super) fn number(&self, k: &str, default: usize) -> Result<usize> {
         self.get(k).map_or(Ok(default), |v| {
             v.parse().map_err(|_| bad(repograph_core::tr!("server.invalid_parameter", name = k)))

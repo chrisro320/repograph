@@ -54,7 +54,7 @@ impl Index {
         let owners = crate::sets::ownership(c);
         self.repo.files.iter().filter_map(move |f| {
             let scope = self.indexed_scope(f, Scope::of(f.kind))?;
-            if f.private_key { return None; }
+            if f.private_key || f.is_linked() { return None; }
             let set = owners.get(f.path.as_ref()).copied().filter(|_| scope == Scope::Assets);
             Some((f, scope, self.classification(c, f, scope, set)))
         })

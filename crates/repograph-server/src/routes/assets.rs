@@ -51,14 +51,14 @@ pub(crate) async fn list(State(app): State<App>, Query(q): Query<Params>) -> Res
 }
 pub(crate) async fn detail(State(app): State<App>, Query(q): Query<Params>) -> Response {
     run(app, move |app, i| {
-        let p = q.path(&i.repo)?;
+        let p = q.media_path(&i.repo)?;
         let (_, c) = app.read_catalog(i)?;
         Ok(ok(&assets::detail(
             i,
             &i.hygiene.view(),
             &c,
             &p,
-            git::last(&i.repo.root, &p)?,
+            if i.repo.file(&p).is_some_and(|f| f.is_linked()) { None } else { git::last(&i.repo.root, &p)? },
         )?))
     })
     .await

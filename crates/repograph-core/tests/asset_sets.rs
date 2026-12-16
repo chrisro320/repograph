@@ -562,6 +562,104 @@ fn proposals_move_only_valid_members_and_missing_files_survive_edits() {
     assert!(!c.sets.contains_key(id));
 }
 #[test]
+fn dissolution_preserves_explicit_categories_and_file_metadata_but_never_accepts_a_proposal() {
+    let paths = ["lab/a.png", "lab/b.png", "lab/c.png", "lab/d.png"];
+    let (_dir, i, store) = fixture(&paths);
+    let (_, mut c, id) = store.patch_snapshot(None, |c| sets::create(&i.repo, c, &input(json!({
+        "title":"Group", "category":"art/a", "paths":paths
+    })))).unwrap();
+    let m = c.assets.get_mut(paths[0]).unwrap();
+    m.status = EffectiveStatus::Status(AssetStatus::Approved);
+    m.status_sha256 = m.sha256;
+    m.tags.push("ink".into());
+    m.review_note = "Keep".into();
+    m.suggestion = Some(suggestion("art/b"));
+    m.updated_at = "before".into();
+    for (path, source) in [(paths[1], CatalogSource::Human), (paths[2], CatalogSource::Agent)] {
+        let meta = c.assets.get_mut(path).unwrap();
+        meta.category = Some("art/b".into());
+        meta.category_source = Some(source);
+    }
+    c.assets.remove(paths[3]);
+    let mut expected = payload(&c.assets);
+    sets::dissolve(&mut c, &id).unwrap();
+    let after = payload(&c.assets);
+    assert_ne!(after[paths[0]]["updated_at"], "before");
+    expected[paths[0]]["updated_at"] = after[paths[0]]["updated_at"].clone();
+    expected[paths[0]]["category"] = json!("art/a");
+    expected[paths[0]]["category_source"] = json!("human");
+    assert_eq!(after[paths[0]], expected[paths[0]]);
+    assert_eq!(after[paths[1]], expected[paths[1]]);
+    assert_eq!(after[paths[2]], expected[paths[2]]);
+    assert_eq!(after[paths[3]]["category"], "art/a");
+    assert_eq!(after[paths[3]]["category_source"], "human");
+
+    let mut c = CatalogFile::default();
+    sets::propose(&i.repo, &mut c, &input(json!({"items":[proposal(&paths, "art/a")]})), "bot").unwrap();
+    let id = c.sets.keys().next().unwrap().clone();
+    c.assets.get_mut(paths[0]).unwrap().suggestion = Some(suggestion("art/b"));
+    let before = payload(&c.assets);
+    sets::patch(&i.repo, &mut c, &id, &input(json!({"remove":[paths[0]]}))).unwrap();
+    sets::dissolve(&mut c, &id).unwrap();
+    assert_eq!(payload(&c.assets), before);
+    assert_eq!(i.taxonomy(&c).counts.assets.rule, paths.len());
+}
+
+#[test]
+fn removing_members_keeps_their_current_subcategory_including_the_last_member() {
+    let paths = ["lab/a.png", "lab/b.png", "lab/c.png"];
+    let (_dir, i, store) = fixture(&paths);
+    let (_, mut c, id) = store.patch_snapshot(None, |c| sets::create(&i.repo, c, &input(json!({
+        "title":"Group", "category":"art/a", "paths":paths
+    })))).unwrap();
+    let set = c.sets.get_mut(&id).unwrap();
+    set.cover = Some(paths[0].into());
+    set.roles.insert(paths[0].into(), "concept".into());
+    sets::patch(&i.repo, &mut c, &id, &input(json!({
+        "remove":[paths[0]], "category":"art/b"
+    }))).unwrap();
+    assert_eq!(c.assets[paths[0]].category.as_deref(), Some("art/a"));
+    assert!(c.sets[&id].cover.is_none() && c.sets[&id].roles.is_empty());
+    assert_eq!(i.taxonomy(&c).counts.assets.set, 2);
+    sets::patch(&i.repo, &mut c, &id, &input(json!({"remove":[paths[1]]}))).unwrap();
+    assert!(c.sets.is_empty());
+    for path in &paths[1..] {
+        assert_eq!(c.assets[*path].category.as_deref(), Some("art/b"));
+    }
+    assert_eq!(i.taxonomy(&c).counts.assets.human, 3);
+}
+
+#[test]
+fn transfers_keep_inheritance_when_the_receiver_has_no_confirmed_category() {
+    let paths = ["a.png", "b.png", "c.png", "d.png"];
+    let (_dir, i, _) = fixture(&paths);
+    for merge in [false, true] {
+        let mut c = CatalogFile::default();
+        sets::create(&i.repo, &mut c, &input(json!({
+            "title":"Donor", "category":"art/a", "paths":&paths[..2]
+        }))).unwrap();
+        let donor = c.sets.keys().next().unwrap().clone();
+        sets::propose(&i.repo, &mut c, &input(json!({
+            "items":[proposal(&paths[2..], "art/b")]
+        })), "bot").unwrap();
+        let receiver = c.sets.keys().find(|id| **id != donor).unwrap().clone();
+        if merge {
+            sets::stack(&i, &mut c, &input(json!({
+                "source":{"set":donor}, "target":{"set":receiver}
+            }))).unwrap();
+        } else {
+            sets::patch(&i.repo, &mut c, &receiver, &input(json!({"add":[paths[0]]}))).unwrap();
+        }
+        assert!(!c.sets.contains_key(&donor));
+        assert_eq!(c.sets[&receiver].info.state, SetState::Proposed);
+        sets::dissolve(&mut c, &receiver).unwrap();
+        assert_eq!(c.assets[paths[0]].category.as_deref(), Some("art/a"));
+        assert_eq!(c.assets[paths[1]].category.as_deref(), Some("art/a"));
+        assert_eq!(i.taxonomy(&c).counts.assets.none, 2);
+    }
+}
+
+#[test]
 fn structural_candidates_cross_folders_without_grouping_unrelated_icons() {
     let paths = [
         "lab/astrolabe-study/render/front.png",
@@ -947,6 +1045,9 @@ fn stacking_two_files_uses_only_a_shared_subject_folder_and_the_drop_targets_cat
     let (_, c, new) = stack(paths[0], paths[3]);
     assert_eq!(c.sets[&new].info.category.as_deref(), Some("art"));
     assert_eq!(c.sets.len(), 1, "the old two-member groups cannot keep a single member");
+    assert_eq!(c.assets[paths[1]].category.as_deref(), Some("misc"));
+    assert_eq!(c.assets[paths[2]].category.as_deref(), Some("art"));
+    assert_eq!(index.taxonomy(&c).counts.assets.set, 2);
     let request = input(json!({"source":{"path":paths[0]},"target":{"set":new}}));
     let repeated = store.patch_snapshot(None, |c| sets::stack(&index, c, &request)).unwrap_err();
     assert_eq!(repeated.to_string(), "這個檔案已在這個素材組裡，不需要再加入。");

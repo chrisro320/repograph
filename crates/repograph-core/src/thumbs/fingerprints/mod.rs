@@ -70,6 +70,8 @@ impl FingerprintWorker {
 
 #[derive(Serialize, Deserialize)]
 struct Cached {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    linked: Option<[u64; 4]>,
     mtime: SystemTime,
     size: u64,
     hash: Option<Fingerprint>,
@@ -82,7 +84,7 @@ fn preview(dir: &Path, f: &FileEntry) -> Option<PathBuf> {
     })
 }
 fn compute(repo: &Repo, f: &FileEntry, preview: Option<&Path>) -> Result<Option<Fingerprint>> {
-    let source = repo.open(&f.path)?;
+    let source = repo.open_media(&f.path)?;
     let thumbnail;
     let input = if let Some(p) = preview {
         thumbnail = File::open(p)?;
@@ -131,6 +133,7 @@ impl State {
         cached.retain(|p, entry| {
             let Some(f) = repo.file(p) else { return false };
             let current = (f.mtime, f.size) == (entry.mtime, entry.size)
+                && entry.linked == f.is_linked().then(|| f.identity.stamp())
                 && (f.kind == FileKind::Image || preview(dir, f).is_some());
             if current {
                 self.publish(f, entry.hash);
@@ -158,7 +161,7 @@ impl State {
                 self.publish(f, hash);
                 if disk {
                     cached.insert(f.path.as_ref().into(), Cached {
-                        mtime: f.mtime, size: f.size, hash,
+                        linked: f.is_linked().then(|| f.identity.stamp()), mtime: f.mtime, size: f.size, hash,
                     });
                     dirty = true;
                 }

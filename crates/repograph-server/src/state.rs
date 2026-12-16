@@ -695,6 +695,7 @@ impl App {
           "config_source":idx.map_or(self.0.config_source,|x|x.repo.settings.source),"config_path":idx.map_or(&self.0.config_path,|x|&x.repo.settings.path),"catalog_path":self.0.catalog_path,
           "catalog_version":version,"catalog_revision":revision,
           "composition":idx.map(|i|i.repo.composition),
+          "linked_media":idx.map_or(&[][..], |i| i.repo.linked_media.as_slice()),
           "set_roles":customization.set_roles,
           "packs":customization.packs,"review_fields":customization.review_fields,"reference_patterns":customization.reference_patterns,
           "planning":customization.planning,

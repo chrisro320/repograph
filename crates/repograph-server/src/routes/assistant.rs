@@ -164,7 +164,7 @@ pub(crate) async fn turn(State(app): State<App>, Path(id): Path<String>, b: Byte
             }).collect::<Result<Vec<_>>>()
         }).await?;
         let generation = app.index().await?;
-        let previews = input.paths.iter().filter(|p| generation.repo.file(p).is_some_and(|f| matches!(f.kind, FileKind::Image | FileKind::Video))).take(PREVIEWS).cloned().collect();
+        let previews = input.paths.iter().filter(|p| generation.repo.file(p).is_some_and(|f| !f.is_linked() && matches!(f.kind, FileKind::Image | FileKind::Video))).take(PREVIEWS).cloned().collect();
         let (packed, paths, focus, drift) = (generation.clone(), input.paths.clone(), input.focus, app.0.drift.latest());
         let context = tokio::task::spawn_blocking(move || -> Result<Value> {
             let mut packet = repograph_core::context::packet(&packed.repo, &packed.refs, &paths)?;

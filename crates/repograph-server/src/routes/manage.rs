@@ -11,7 +11,7 @@ use crate::{
 use anyhow::Result;
 use axum::{
     body::Bytes,
-    extract::{Query, State},
+    extract::{Multipart, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
@@ -94,6 +94,36 @@ pub(crate) async fn delete(
         edit(app, i, &h, Scope::Assets, Operation::Delete(q.required("id")?))
     })
     .await
+}
+pub(crate) async fn import_assets(State(app): State<App>, Query(q): Query<Params>, h: HeaderMap, mut data: Multipart) -> Response {
+    use repograph_core::catalog::AssetImports;
+    use tokio::io::AsyncWriteExt;
+    let staged = async {
+        let revision = expected(&h)?.ok_or_else(|| crate::error::bad(repograph_core::tr!("server.invalid_if_match")))?;
+        let index = app.index().await?;
+        let category = q.get("category").map(str::to_owned);
+        index.repo.settings.config.taxonomy.check_category(Scope::Assets, category.as_deref())?;
+        let mut files = AssetImports::new(&index.repo.root)?;
+        let invalid = || crate::error::bad(repograph_core::tr!("import.invalid"));
+        while let Some(mut field) = data.next_field().await.map_err(|_| invalid())? {
+            let name = field.file_name().filter(|_| field.name() == Some("files")).ok_or_else(invalid)?;
+            let mut file = tokio::fs::File::from_std(files.stage(name)?);
+            while let Some(bytes) = field.chunk().await.map_err(|_| invalid())? {
+                file.write_all(&bytes).await?;
+            }
+            file.flush().await?;
+            file.sync_all().await?;
+        }
+        Ok::<_, anyhow::Error>((revision.to_owned(), category, files))
+    }.await;
+    let (revision, category, files) = match staged {
+        Ok(input) => input,
+        Err(error) => return classify(error).into_response(),
+    };
+    with_unit_refresh(app, move |app, i| {
+        let (revision, paths) = app.catalog(i)?.import_assets(&revision, i, category, files)?;
+        Ok((ok(&WriteResult { revision, item: json!({ "paths": paths }) }), true))
+    }).await
 }
 pub(crate) async fn rename_asset(State(app): State<App>, h: HeaderMap, b: Bytes) -> Response {
     with_unit_refresh(app, move |app, i| {

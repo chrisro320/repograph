@@ -15,7 +15,8 @@ pub(super) fn check(read_only: bool, req: &Request, host: &str) -> Result<(), Fa
             .and_then(|s| s.strip_suffix("/suggestion")).is_some_and(|id| !id.is_empty() && !id.contains('/'));
         let discard_plan = req.method() == Method::DELETE && path.strip_prefix("/api/plans/")
             .is_some_and(|id| !id.is_empty() && !id.contains('/'));
-        if read_only && !assistant && !suggestion && !discard_plan && !(req.method() == Method::POST && (matches!(path, "/api/rescan" | "/api/search/rerank") || tool_test)) {
+        let media_preference = req.method() == Method::PUT && path == "/api/project/linked-media";
+        if read_only && !assistant && !suggestion && !media_preference && !discard_plan && !(req.method() == Method::POST && (matches!(path, "/api/rescan" | "/api/search/rerank") || tool_test)) {
             return Err(Fault(
                 StatusCode::FORBIDDEN,
                 "read_only",
@@ -31,22 +32,19 @@ pub(super) fn check(read_only: bool, req: &Request, host: &str) -> Result<(), Fa
                 repograph_core::tr!("server.untrusted_origin"),
             ));
         }
-        if !req
-            .headers()
-            .get(header::CONTENT_TYPE)
+        let importing = path == "/api/assets/import" && req.method() == Method::POST;
+        let content_type = if importing { "multipart/form-data" } else { "application/json" };
+        if importing && !req.headers().contains_key(header::IF_MATCH) {
+            return Err(Fault(StatusCode::BAD_REQUEST, "bad_request", repograph_core::tr!("server.invalid_if_match").into()));
+        }
+        if !req.headers().get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
-            .is_some_and(|s| {
-                s.split(';')
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .eq_ignore_ascii_case("application/json")
-            })
+            .is_some_and(|s| s.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case(content_type))
         {
             return Err(Fault(
                 StatusCode::BAD_REQUEST,
                 "bad_request",
-                repograph_core::tr!("server.json_required"),
+                if importing { repograph_core::tr!("import.invalid") } else { repograph_core::tr!("server.json_required") },
             ));
         }
     }

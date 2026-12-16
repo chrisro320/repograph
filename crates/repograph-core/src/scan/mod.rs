@@ -5,6 +5,8 @@ mod git_state;
 mod families;
 mod header;
 mod ignores;
+mod linked;
+pub use linked::LinkedMedia;
 pub use ignores::IgnoreRules;
 pub use families::LogicalFamily;
 pub use header::{private_file, private_key_header};
@@ -47,6 +49,7 @@ pub struct FileEntry {
     pub kind: FileKind,
     pub git_ignored: bool,
     pub private_key: bool,
+    pub(crate) linked: Option<Arc<LinkedMedia>>,
     pub(crate) verify_pem: bool,
     header_ready: bool,
     pub(crate) scope: Option<Scope>,
@@ -152,9 +155,11 @@ impl Repo {
             mut files,
             mut dirs,
             mut ignored_dirs,
+            mut linked_media,
             pruned,
         } = inventory.into_inner().expect("inventory lock");
         ignored_dirs.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        linked_media.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         files.par_sort_unstable_by(|a, b| a.path.cmp(&b.path));
         for f in &files {
             let tracked = git.as_ref().and_then(|g| g.get(f.path.as_ref())) == Some(&GitFileState::Tracked);
@@ -180,7 +185,7 @@ impl Repo {
             f.zone = settings.config.owner(&f.path).map(|(i, _)| i);
             f.ordinal = ordinal;
             f.noise |= settings.noise(&f.path, false, f.zone);
-            if let Some(git) = &git {
+            if !f.is_linked() && let Some(git) = &git {
                 let state = git
                     .get(f.path.as_ref())
                     .copied()
@@ -190,7 +195,7 @@ impl Repo {
                     .unwrap_or(GitFileState::Ignored);
                 f.git = Some(state);
             }
-            if !f.private_key && f.kind == FileKind::Image && f.width.is_none()
+            if !f.private_key && !f.is_linked() && f.kind == FileKind::Image && f.width.is_none()
                 && let Ok(path) = checked(&root, &settings.config.scan, &f.path)
                 && let Some((width, height)) = dimensions(&path, extension(&f.path))
             {
@@ -203,7 +208,7 @@ impl Repo {
         Ok(Self {
             root,
             settings,
-            inventory: Arc::new(Inventory { files, dirs, ignored_dirs, pruned }),
+            inventory: Arc::new(Inventory { files, dirs, ignored_dirs, linked_media, pruned }),
             probes: Default::default(),
             omitted: None,
             ignores,

@@ -4,10 +4,13 @@ use std::{
     path::Path,
 };
 pub(super) fn dimensions(path: &Path, ext: &str) -> Option<(usize, usize)> {
+    from_file(&fs::File::open(path).ok()?, ext)
+}
+pub(super) fn from_file(file: &fs::File, ext: &str) -> Option<(usize, usize)> {
     if !ext.eq_ignore_ascii_case("svg") {
-        return imagesize::size(path).ok().map(|s| (s.width, s.height));
+        return imagesize::reader_size(io::BufReader::new(file)).ok().map(|s| (s.width, s.height));
     }
-    let input = io::BufReader::new(fs::File::open(path).ok()?.take(64 * 1024));
+    let input = io::BufReader::new(file.take(64 * 1024));
     let mut reader = quick_xml::Reader::from_reader(input);
     let mut buf = Vec::new();
     loop {

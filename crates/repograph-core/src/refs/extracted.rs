@@ -73,7 +73,7 @@ pub fn scoped_cache_dir(cache: &Path, id: &str, revision: &str, repo: &Repo, sec
     let mut digest = Sha256::new();
     let cancel = std::sync::atomic::AtomicBool::new(false);
     for f in &repo.files {
-        if matcher.is_match(f.path.as_ref()) && let Some(hash) = repo.indexed_hash(f, &cancel)? {
+        if !f.is_linked() && matcher.is_match(f.path.as_ref()) && let Some(hash) = repo.indexed_hash(f, &cancel)? {
             digest.update(f.path.as_bytes());
             digest.update([0]);
             digest.update(hash.0);
@@ -84,7 +84,7 @@ pub fn scoped_cache_dir(cache: &Path, id: &str, revision: &str, repo: &Repo, sec
 
 pub fn eligible<'a>(repo: &'a Repo, section: &'a ExtractorSection) -> impl Iterator<Item = &'a FileEntry> {
     let limit = section.max_file_mb.map_or(u64::MAX, |mb| u64::from(mb) << 20);
-    repo.files.iter().filter(move |f| !f.private_key && !f.noise && f.size <= limit && !repo.settings.is_metadata(&f.path)
+    repo.files.iter().filter(move |f| !f.is_linked() && !f.private_key && !f.noise && f.size <= limit && !repo.settings.is_metadata(&f.path)
         && section.extensions.iter().any(|e| e.eq_ignore_ascii_case(extension(&f.path))))
 }
 
@@ -97,7 +97,7 @@ pub fn same_inputs(old: &Repo, new: &Repo, section: &ExtractorSection) -> anyhow
     }
     if section.context.is_empty() { return Ok(true); }
     let matcher = section.context_matcher()?;
-    let context = |f: &&FileEntry| matcher.is_match(f.path.as_ref());
+    let context = |f: &&FileEntry| !f.is_linked() && matcher.is_match(f.path.as_ref());
     Ok(old.files.iter().filter(context).map(key).eq(new.files.iter().filter(context).map(key)))
 }
 

@@ -809,6 +809,14 @@ test('category forms explain empty names, close unchanged edits, and save note c
   await setInput(note, '新的說明');
   await act(async () => { submit.click(); });
   assert.deepEqual(renamed, [['building/tower', '塔樓', '新的說明']]);
+  await rename();
+  await setInput(input, '改名');
+  const press = () => new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, isPrimary: true });
+  await act(async () => { form.querySelectorAll('input')[1].dispatchEvent(press()); });
+  assert.equal(renamed.length, 1);
+  await act(async () => { doc.body.dispatchEvent(press()); });
+  assert.equal(renamed[1][1], '改名');
+  assert.equal(mount.querySelector('[data-category-inline-form]'), null);
 });
 
 test('rehome preselects hinted sources and validates an empty selection beside the enabled button', async () => {

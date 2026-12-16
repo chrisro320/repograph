@@ -43,7 +43,7 @@ export function AssetPlate({ asset, stamp, navigation, reviewFields, drag, menu,
       {stamp?.path === asset.path && stamp.status === asset.status && <Stamp key={stamp.revision} label={statusOptions[asset.status]} positive={asset.status === 'approved'} />}
     </span>
     {reason && <span id={id} className="visually-hidden">{reason}</span>}
-    <span className="plate-caption">{rename ? <InlineName className="plate-name" target={{ kind: 'asset', path: asset.path }} name={asset.name} {...rename} />
+    <span className="plate-caption">{rename && !asset.linked ? <InlineName className="plate-name" target={{ kind: 'asset', path: asset.path }} name={asset.name} {...rename} />
       : <span className="plate-name" title={asset.name}>{asset.name}</span>}<StatusDot quiet label={status} tone={tones[asset.status]} /></span>
   </>;
   return <StackPlate card={{ path: asset.path, title: asset.name, category: asset.category, memberOf: asset.set }} className={`atlas-card plate${drag?.dragging ? ' is-dragging' : ''}`}>

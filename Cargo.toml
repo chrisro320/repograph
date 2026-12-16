@@ -13,7 +13,7 @@ debug = "line-tables-only"
 debug = false
 
 [workspace.package]
-version = "0.2.19"
+version = "0.2.20"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/chrisro320/repograph"
@@ -22,7 +22,7 @@ repository = "https://github.com/chrisro320/repograph"
 repograph-core = { path = "crates/repograph-core" }
 repograph-server = { path = "crates/repograph-server" }
 anyhow = "1"
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "original-uri"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "original-uri", "multipart"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive"] }

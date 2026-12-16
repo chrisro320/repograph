@@ -30,6 +30,7 @@ import type { CardStamp } from './GalleryPlates';
 import { CreatePlan, PlanPanel } from './Planned';
 import { FilterSelect, FilterText, GalleryTags } from './GalleryFilters';
 import { GalleryCategoryRail } from './GalleryTaxonomy';
+import { LinkedFolders } from './LinkedFolders';
 import { GalleryPath } from './GalleryFolders';
 import { densityLabels, useGalleryLayout } from './galleryLayout';
 import { galleryCardLinks, gallerySelectionClear, galleryUrl, navigateFilters, quickLookChanges, setChanges } from './galleryRoutes';
@@ -39,6 +40,7 @@ import { SetCandidateReview } from './SetCandidateReview';
 import { SetDrawer } from './SetDrawer';
 import { StackGallery, stackSession } from './StackDrag';
 import { GalleryTrash } from './GalleryTrash';
+import { useGalleryImport } from './GalleryImport';
 import { PointerDragOverlay, usePointerDrag } from '../../shared/pointerDrag';
 import { RehomePopover } from './RehomePopover';
 import { UndoBar } from '../../shared/UndoBar';
@@ -115,6 +117,14 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
   const categories = useMemo(() => indexCategories(nodes), [nodes]);
   const suggestionMode = !!(query.suggestion || query.suggested);
   const category = query.category?.length ? query.category.join(',') : null;
+  const [imported, setImported] = useState<string | null>(null);
+  const fileDrop = useGalleryImport({
+    category, categories, revision: catalog?.revision, blocked: access, onNotice: showNotice,
+    onImported(path) {
+      setClearSelectionSignal(count => count + 1);
+      setImported(path);
+    },
+  });
   const branch = useMemo(() => category ? findCategoryNode(nodes, category)?.children ?? emptyCategories : nodes, [nodes, category]);
   const showOrphans = !!query.ref?.includes('orphan');
   const hygiene = useRead('hygiene', showOrphans ? [] : null);
@@ -563,7 +573,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       </div>
     </div>
   </>;
-  return <div className="atlas-layout gallery-feature">
+  return <div className="atlas-layout gallery-feature" {...fileDrop.handlers}>
     <PointerDragOverlay drag={dragSession} ghost={ghost} className="gallery-feature" />
     {taxonomy ? <GalleryCategoryRail open={directoryOpen} taxonomy={taxonomy} categories={categories} params={params} value={category}
       editable={taxonomyEditable || !writable} writable={writable} canJudge={meta.judge} drag={drag} judgeJob={judgeJob}
@@ -573,11 +583,17 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
       : <AtlasDirectory id="assets-directory" open={directoryOpen}>{taxonomyResult.resource.state === 'error' ? <p className="muted">{t.assets.gallery.couldNotLoadTheDirectory}</p> : <Skeleton variant="tree" label={t.assets.gallery.loadingCategories} />}</AtlasDirectory>}
     <div className="atlas-workspace gallery-workspace">
     <section className="work-main gallery-page" aria-label={t.assets.gallery.gallery2}>
+      {fileDrop.feedback}
       <PageHeading name={plannedOnly ? t.assets.gallery.planCount(plans.length, planLabel) : page ? t.assets.gallery.assetAndPlanCounts(page.total, !!query.sets, plans.length, planLabel) : t.assets.gallery.assetCatalog}
         title={category ? <><GalleryPath category={category} categories={categories} params={params} />{plannedOnly && ` · ${planLabel}`}</>
           : plannedOnly ? planLabel : t.assets.gallery.gallery2}
         tools={<>
           {savedViews.picker}
+          {!!meta.linked_media?.length && <LinkedFolders folders={meta.linked_media} onBrowse={(path, snapshot) => {
+            navigateFilters({ ...gallerySelectionClear, ...resetSearch, q: `${path}/`, category: null, descendants: null, status: null, sets: 'files' }, false, snapshot);
+          }} onRevoke={(path, snapshot) => {
+            if (query.q === `${path}/`) navigateFilters({ ...gallerySelectionClear, q: null }, true, snapshot);
+          }} />}
           {canFindCandidates && <button type="button" className="button quiet" aria-haspopup="dialog"
             onClick={() => setCandidateProject(meta.repo_root)}>{t.assets.gallery.findPossibleAssetSets}</button>}
           <JudgeEntryButton meta={meta} scope="assets" taxonomy={taxonomy} />
@@ -602,7 +618,7 @@ export function Assets({ meta, params, hash, requestedHash, directoryOpen, revie
               revision={catalog?.revision ?? null} readonlyReason={access ? t.assets.gallery.catalogReadonly(access) : null}
               selected={setId || reviewPath || planId} assetUrl={assetUrl} planUrl={planUrl} rememberOrigin={rememberOrigin}
               onOpenSet={(id, snapshot) => navigateFilters(setChanges(id), false, snapshot)}
-              drag={drag} clearSelectionSignal={clearSelectionSignal}
+              drag={drag} clearSelectionSignal={clearSelectionSignal} imported={imported} onRevealed={() => setImported(null)}
               startDrag={startDrag}
               onManageAction={showNotice} />
         </StackGallery>

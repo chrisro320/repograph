@@ -367,9 +367,92 @@ async fn serve_sets(root: &std::path::Path, cat: &std::path::Path, read_only: bo
     (addr, tokio::spawn(async move { repograph_server::listen(l, router).await.unwrap() }))
 }
 
+async fn rescan(addr: std::net::SocketAddr) {
+    use std::time::Duration;
+    let version = send(addr, "GET", "/api/meta", "", "").await.json()["scan"]["version"].as_u64().unwrap();
+    assert!(send(addr, "POST", "/api/rescan", "", "").await.status < 300);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let meta = send(addr, "GET", "/api/meta", "", "").await.json();
+            if meta["scan"]["version"].as_u64().unwrap() > version { break; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+}
+
+#[tokio::test]
+async fn dissolving_a_moved_folder_keeps_ten_cards_in_the_same_subcategory_and_undo_restores_the_set() {
+    let repo = tempfile::tempdir().unwrap();
+    let ext = tempfile::tempdir().unwrap();
+    let cat = ext.path().join("catalog.json");
+    let root = repo.path();
+    fs::write(root.join("repograph.toml"), "use=['visual-assets']\n[taxonomy]\n\
+        assets=[{id='art',label='Art'},{id='art/device',label='Device'},{id='misc',label='Other'}]\n\
+        rules=[{scope='assets',glob='Compass/**',category='misc'}]\n").unwrap();
+    fs::create_dir(root.join("Compass")).unwrap();
+    let paths: Vec<_> = (0..10).map(|n| format!("Compass/Layer {n}.png")).collect();
+    for path in &paths {
+        fs::write(root.join(path), path).unwrap();
+    }
+    let (addr, server) = serve_sets(root, &cat, false).await;
+    let initial = send(addr, "GET", "/api/sets", "", "").await.json();
+    let proposal = &initial["items"][0];
+    assert_eq!(proposal["state"], "proposed");
+    assert_eq!(proposal["category"], "misc");
+    let id = proposal["id"].as_str().unwrap();
+    let url = format!("/api/set?id={id}");
+    let body = json!({"sets":[id], "paths":[], "category":"art/device"});
+    let moved = send(addr, "POST", "/api/assets/move", "", &body.to_string()).await.json();
+    let match_moved = format!("If-Match: {}\r\n", moved["revision"].as_str().unwrap());
+    let grouped = fs::read(&cat).unwrap();
+    let gallery = "/api/assets?category=art%2Fdevice&descendants=0&kind=image&sets=collapse&sort=path";
+    let before = send(addr, "GET", gallery, "", "").await.json();
+    assert_eq!(before["total"], 1);
+    assert_eq!(before["items"][0]["set"]["matching_size"], 10);
+    assert_eq!(before["items"][0]["category_source"], "set");
+
+    let check_cards = |page: Value| {
+        assert_eq!(page["total"], 10);
+        let cards = page["items"].as_array().unwrap();
+        assert_eq!(cards.len(), paths.len());
+        for (card, path) in cards.iter().zip(&paths) {
+            assert_eq!(card["path"], path.as_str());
+            assert!(card["set"].is_null());
+            assert_eq!(card["category"], "art/device");
+            assert_eq!(card["category_source"], "human");
+            assert_eq!(fs::read_to_string(root.join(path)).unwrap(), *path);
+        }
+    };
+    let removed = send(addr, "DELETE", &url, &match_moved, "").await.json();
+    check_cards(send(addr, "GET", gallery, "", "").await.json());
+    rescan(addr).await;
+    check_cards(send(addr, "GET", gallery, "", "").await.json());
+    let token = format!("If-Match: {}\r\n", removed["revision"].as_str().unwrap());
+    let undo = send(addr, "POST", "/api/undo", &token, "").await.json();
+    assert_eq!(undo["files"], false);
+    assert_eq!(undo["revision"], moved["revision"]);
+    assert_eq!(fs::read(&cat).unwrap(), grouped);
+    let restored = send(addr, "GET", gallery, "", "").await.json();
+    assert_eq!(restored["total"], 1);
+    assert_eq!(restored["items"][0]["set"], before["items"][0]["set"]);
+
+    let remove = json!({"remove":&paths[..2]});
+    let partial = send(addr, "PATCH", &url, &match_moved, &remove.to_string()).await.json();
+    assert_eq!(partial["item"]["members"].as_array().unwrap().len(), 8);
+    rescan(addr).await;
+    let split = send(addr, "GET", gallery, "", "").await.json();
+    assert_eq!(split["total"], 3);
+    assert_eq!(split["items"][0]["set"]["size"], 8);
+    assert!(split["items"].as_array().unwrap()[1..].iter().all(|item| item["set"].is_null()));
+    assert_eq!(send(addr, "DELETE", &url, "", "").await.status, 200);
+    server.abort();
+    let (addr, server) = serve_sets(root, &cat, false).await;
+    check_cards(send(addr, "GET", gallery, "", "").await.json());
+    server.abort();
+}
+
 #[tokio::test]
 async fn folder_proposals_respect_dissolution_on_rescan_restart_and_content_edits() {
-    use std::time::Duration;
     let repo = tempfile::tempdir().unwrap();
     let ext = tempfile::tempdir().unwrap();
     let cat = ext.path().join("catalog.json");
@@ -397,16 +480,8 @@ async fn folder_proposals_respect_dissolution_on_rescan_restart_and_content_edit
     assert_eq!(catalog["version"], 3);
     assert_eq!(catalog["dismissed_folder_sets"].as_array().unwrap().len(), 1);
 
-    let version = send(addr, "GET", "/api/meta", "", "").await.json()["scan"]["version"].as_u64().unwrap();
     fs::write(dir.join("Layer 0.png"), "a later rendering").unwrap();
-    assert!(send(addr, "POST", "/api/rescan", "", "").await.status < 300);
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let meta = send(addr, "GET", "/api/meta", "", "").await.json();
-            if meta["scan"]["version"].as_u64().unwrap() > version { break; }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    }).await.unwrap();
+    rescan(addr).await;
     assert_eq!(send(addr, "GET", "/api/sets", "", "").await.json()["items"], json!([]));
     assert_eq!(fs::read(&cat).unwrap(), dismissed);
     server.abort();

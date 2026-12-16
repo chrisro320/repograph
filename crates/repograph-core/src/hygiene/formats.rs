@@ -13,7 +13,7 @@ pub(super) fn mismatches(repo: &Repo, cancelled: &AtomicBool) -> Result<Vec<Form
                     !cancelled.load(Ordering::Relaxed),
                     "superseded hygiene generation"
                 );
-                let input = match repo.open(&f.path) {
+                let input = match repo.open_media(&f.path) {
                     Err(e) if crate::error::vanished(&e) => return Ok(None),
                     r => r?,
                 };

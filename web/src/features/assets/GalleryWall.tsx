@@ -250,7 +250,9 @@ const GalleryTile = memo(function GalleryTile({ asset, set, stamp, reviewFields,
 
 export function GalleryWall({ query, plans, planLabel, revision, readonlyReason, stamp, selected, assetUrl, planUrl, rememberOrigin,
   categories, reviewFields, folders, tools, popovers, density, arrange, tagClearHref, medialess, page: collapsedPage, pages, onOpenSet,
-  drag, clearSelectionSignal, startDrag, onManageAction, filterKey }: {
+  drag, clearSelectionSignal, startDrag, onManageAction, filterKey, imported, onRevealed }: {
+  imported?: string | null;
+  onRevealed?: () => void;
   filterKey: string;
   folders: GalleryFolderList | null;
   tools: ReactNode; popovers: ReactNode; density: Density; arrange: Arrangement; revision: string | null; readonlyReason: string | null; categories: CategoryIndex; reviewFields: ReviewField[];
@@ -726,6 +728,13 @@ export function GalleryWall({ query, plans, planLabel, revision, readonlyReason,
     const next = top < host.scrollTop ? top : bottom > host.scrollTop + host.clientHeight ? Math.min(top, bottom - host.clientHeight) : host.scrollTop;
     if (Math.abs(next - host.scrollTop) >= 1) host.scrollTo({ top: next, behavior: motionEnabled() ? 'smooth' : 'instant' });
   }
+  useLayoutEffect(() => {
+    if (!imported || !page || !wallShape.cells.length || !scroller.current?.clientHeight) return;
+    const index = page.items.findIndex(item => item.path === imported);
+    if (index < 0 || !wallShape.cells[index]) return;
+    reveal(index);
+    onRevealed?.();
+  }, [imported, page, wallShape, onRevealed]);
   function focusCell(index: number) {
     const target = wall.current?.querySelector<HTMLElement>(`:scope > .plate-cell[data-index="${index}"] .plate-link`);
     if (!target || target.matches(':disabled')) { pendingFocus.current = index; return; }

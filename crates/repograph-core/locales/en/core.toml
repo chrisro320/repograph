@@ -226,6 +226,11 @@ catalog = "Cannot transfer the catalog entry unambiguously"
 pending = "Reference scan incomplete"
 mixed = "Repair one kind of issue at a time"
 
+[import]
+invalid = "Choose 1–512 nonempty media files, up to 2 GiB in total."
+hidden = "The project excludes {path} from the gallery."
+unsupported = "Unsupported media file: {name}"
+
 [rename]
 changed = "The file changed and was not overwritten"
 destination_exists = "A file or catalog entry already exists at the destination: {path}"

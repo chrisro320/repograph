@@ -5,7 +5,10 @@ import type { Taxonomy } from '@contract';
 import { deferFilterEdit, galleryUrl, navigateFilters } from './galleryRoutes';
 
 export function FilterSelect({ name, label, all, value, choices }: { name: string; label: string; all: string; value: string; choices: Record<string, string> }) {
-  return <label className="gallery-field">{label}<select aria-label={label} value={value} onChange={e => navigateFilters(name === 'ref' ? { ref: e.target.value, orphan: null } : { [name]: e.target.value })}>
+  return <label className="gallery-field">{label}<select aria-label={label} value={value} onChange={e => {
+    const next = e.target.value;
+    navigateFilters({ [name]: next, ...(name === 'ref' && { orphan: null }), ...(name === 'kind' && next === 'psd' && { sets: 'files' }) });
+  }}>
     <option value="">{all}</option>{value && !Object.hasOwn(choices, value) && <option value={value}>{value.split(',').map(v => choices[v] ?? v).join('、')}</option>}
     {Object.entries(choices).map(([key, text]) => <option value={key} key={key}>{text}</option>)}
   </select></label>;

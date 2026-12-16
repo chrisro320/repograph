@@ -101,7 +101,7 @@ pub(crate) async fn asset(
     b: Bytes,
 ) -> Response {
     run(app, move |app, i| {
-        let p = q.path(&i.repo)?;
+        let p = q.media_path(&i.repo)?;
         let patch = body(&b)?;
         let (revision, mut m) = app.catalog(i)?.patch(expected(&h)?, |c| {
             repograph_core::cleanup::patch_one(&i.repo, &i.refs, c, &p, &patch)

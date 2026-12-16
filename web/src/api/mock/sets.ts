@@ -9,6 +9,7 @@ import { assets, missing, nodes } from './files';
 import { hygieneState, requireWritable, waitForScan } from './jobs';
 import { replaceSet, roleOf, knownRole, setFacts, setOf, setSummary, sets } from './setFacts';
 import { registerUndoSource, runUndoable } from './undo';
+import { assetMeta } from '../../../mock/catalog';
 function invalid(message: string): never { throw new RequestError(400, 'bad_request', message); }
 
 function detail(set: AssetSet, rev = revision()): SetDetail {
@@ -33,17 +34,46 @@ function removePaths(set: AssetSet, paths: ReadonlySet<string>, now: string): As
   return { ...set, members, roles, cover: set.cover && paths.has(set.cover) ? null : set.cover, updated_at: now };
 }
 
-function movePaths(id: string, paths: string[], now: string) {
+function inherited(set: AssetSet | null) {
+  return set?.state === 'confirmed' ? set.category : null;
+}
+
+function keepInherited(set: AssetSet, paths: Iterable<string>, now: string) {
+  const category = inherited(set);
+  if (!category) return;
+  for (const path of paths) {
+    const entry = entries.get(path);
+    if (entry?.category && entry.category_source) continue;
+    entries.set(path, assetMeta({ ...entry, category, category_source: 'human', updated_at: now }));
+  }
+}
+
+export function membersFollow(set: AssetSet, now: string) {
+  let changed = false;
+  if (set.state !== 'confirmed') return false;
+  for (const path of set.members) {
+    const entry = entries.get(path);
+    if (!entry || !(entry.category || entry.category_source || entry.suggestion)) continue;
+    entries.set(path, { ...entry, category: null, category_source: null, suggestion: null, updated_at: now });
+    changed = true;
+  }
+  return changed;
+}
+
+function movePaths(target: AssetSet | null, paths: string[], now: string) {
   const previousSets = new Map<string, Set<string>>();
   for (const path of paths) {
     const owner = setOf(path);
-    if (!owner || owner.id === id) continue;
+    if (!owner || owner.id === target?.id) continue;
     const previous = previousSets.get(owner.id);
     if (previous) previous.add(path);
     else previousSets.set(owner.id, new Set([path]));
   }
   for (const [previousId, removals] of previousSets) {
-    const previous = removePaths(sets.get(previousId)!, removals, now);
+    const original = sets.get(previousId)!;
+    const previous = removePaths(original, removals, now);
+    if (!inherited(target)) keepInherited(original, removals, now);
+    if (previous.members.length < 2) keepInherited(original, previous.members, now);
     replaceSet(previousId, previous.members.length >= 2 ? previous : null);
   }
 }
@@ -149,7 +179,7 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
       const id = `set-${crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0')}`;
       const set: AssetSet = { id, title: title.trim(), category, members, cover: null, roles: {}, note: '', reason: '', confidence: null,
         by: 'human', state: 'confirmed', created_at: now, updated_at: now };
-      movePaths(id, members, now);
+      movePaths(set, members, now);
       for (const path of members) trackMember(path, true, now);
       replaceSet(id, set);
       const rev = changed();
@@ -182,6 +212,7 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
     const [winner, donor] = from.members.length > to.members.length ? [from, to] : [to, from];
     return runUndoable(() => {
       const set = { ...winner, members: [...winner.members, ...donor.members], roles: { ...winner.roles, ...donor.roles }, updated_at: new Date().toISOString() };
+      if (!inherited(winner)) keepInherited(donor, donor.members, set.updated_at);
       replaceSet(donor.id, null);
       replaceSet(set.id, set);
       return stacked(set, changed());
@@ -192,7 +223,8 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
     if (failure) return failure;
     const current = sets.get(id) ?? missing(id);
     const { title = current.title, category = current.category, note = current.note, add = [], remove = [] } = patch;
-    const set = removePaths(current, new Set(remove), current.updated_at);
+    const removals = new Set(remove);
+    const set = removePaths(current, removals, current.updated_at);
     if (!title.trim()) invalid('請輸入組名。');
     validateCategory('assets', patch.category);
     validatePaths(add);
@@ -208,12 +240,19 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
       if (!set.members.includes(path) || (role !== null && !knownRole(role))) invalid('角色只能設定在有效組員上。');
       if (role === null) delete set.roles[path]; else set.roles[path] = role;
     }
-    if (equal(set, current)) return { revision: revision(), item: detail(current) };
-    const dissolved = set.members.length < 2 && current.members.some(path => remove.includes(path)) ? await membershipKey(current.members) : null;
+    const removed = current.members.filter(path => removals.has(path));
+    const dissolved = set.members.length < 2 && removed.length ? await membershipKey(current.members) : null;
     return runUndoable(() => {
-      set.updated_at = new Date().toISOString();
-      movePaths(id, add, set.updated_at);
-      for (const path of add) trackMember(path, false, set.updated_at);
+      const now = new Date().toISOString();
+      const modified = !equal(set, current);
+      if (modified) {
+        movePaths(dissolved ? null : set, add, now);
+        for (const path of add) trackMember(path, false, now);
+        keepInherited(current, dissolved ? current.members : removed, now);
+      }
+      const followed = !dissolved && patch.category !== undefined && membersFollow(set, now);
+      if (!followed && !modified) return { revision: revision(), item: detail(current) };
+      set.updated_at = now;
       replaceSet(id, dissolved ? null : set);
       if (dissolved) dismissedMemberships.add(dissolved);
       const rev = changed();
@@ -245,6 +284,7 @@ export const setMethods: Pick<Client, 'sets' | 'set' | 'setSimilar' | 'setFolder
     const set = sets.get(id) ?? missing(id);
     const key = await membershipKey(set.members);
     return runUndoable(() => {
+      keepInherited(set, set.members, new Date().toISOString());
       replaceSet(id, null);
       dismissedMemberships.add(key);
       return { revision: changed() };

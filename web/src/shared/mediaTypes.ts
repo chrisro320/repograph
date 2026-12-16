@@ -21,5 +21,11 @@ export function mediaKind(path: string): MediaKind | undefined {
   return (Object.keys(mediaExtensions) as MediaKind[]).find(kind => mediaExtensions[kind].has(ext));
 }
 
+export function matchesMediaKind(path: string, kinds?: readonly (MediaKind | 'psd')[]) {
+  if (!kinds?.length) return true;
+  const kind = mediaKind(path);
+  return !!kind && (kinds.includes(kind) || kinds.includes('psd') && ['psd', 'psb'].includes(extension(path)));
+}
+
 export function browserDecodable(ext: string) { return browserImages.has(ext.toLowerCase()); }
 export function animatedCapable(ext: string) { return animatedImages.has(ext.toLowerCase()); }

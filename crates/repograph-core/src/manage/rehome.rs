@@ -67,6 +67,7 @@ pub fn order(
         .iter()
         .filter_map(|f| {
             if f.noise
+                || f.is_linked()
                 || f.kind != FileKind::Image
                 || extension(&f.path).eq_ignore_ascii_case("svg")
                 || owners.contains_key(f.path.as_ref())

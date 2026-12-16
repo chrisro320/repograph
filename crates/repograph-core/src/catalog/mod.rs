@@ -4,6 +4,7 @@ mod ops;
 mod store;
 pub mod suggestions;
 pub use ops::fulfilled;
+pub use crate::rename::AssetImports;
 pub use store::{CatalogClock, CatalogStore, CatalogUndoResult, DiscardUndo, UndoHistory};
 pub(crate) use store::backup_path;
 

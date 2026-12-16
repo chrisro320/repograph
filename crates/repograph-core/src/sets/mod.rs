@@ -17,7 +17,7 @@ pub use candidates::candidates;
 pub(crate) use candidates::grouping_key_changes;
 pub(crate) use roles::{kind_role, role};
 pub(crate) use edit::{confirm_members, members_follow, require_media, validate_catalog};
-pub use edit::{confirm, create, dissolve, patch, propose, propose_unowned, stack};
+pub use edit::{confirm, create, dissolve, dissolve_indexed, patch, propose, propose_unowned, stack};
 pub use folders::{membership_key, propose_folders, set_candidate_dismissal};
 pub use similar::{folder_preview, similar};
 use std::collections::{HashMap, HashSet};
@@ -243,7 +243,7 @@ pub fn detail<'a>(
     let mut files = Vec::with_capacity(set.members.len());
     let v = Presentation::build(&i.repo, set, None, |p| {
         if let Some(f) = i.repo.file(p)
-            && i.repo.disk(p).is_ok_and(|disk| disk.is_file())
+            && i.repo.media_present(p).unwrap_or(false)
         {
             files.push(f);
             Some(f.kind)

@@ -139,6 +139,10 @@ pub(crate) async fn file(
     h: HeaderMap,
 ) -> Response {
     run(app, move |_, i| {
+        let p = q.required("path")?;
+        if i.repo.file(p).is_some_and(|f| f.is_linked()) {
+            return raw(i.repo.open_media(p)?, p, None, &h, false);
+        }
         worktree(&i.repo, &q.path(&i.repo)?, &h, false)
     })
     .await
